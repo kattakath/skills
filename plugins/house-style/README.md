@@ -65,5 +65,7 @@ keeping a copy.
 ## Requirements
 
 `pandoc`; Python 3 with `python-docx` for Docs; `typst` (command or Python package) for PDF;
-`pdfminer.six` for the probe. Uploading needs a route into Google Drive that converts on
-upload, such as the Google Drive connector.
+`pdfminer.six` for the probe. Uploading goes through the `kattakath-workspace` plugin's
+`drive_create_file`, which converts a .docx to a native Doc by default (measured 2026-11-28).
+Its hook refuses the other Google connectors' writes: one upload through the claude.ai Google
+Drive connector landed in a different account.

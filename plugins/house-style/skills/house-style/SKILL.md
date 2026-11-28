@@ -44,16 +44,27 @@ that has them; use it for every script here.
 ${HOUSE_STYLE_PYTHON:-python3} scripts/gdoc.py report.md report.docx
 ```
 
-- **Import it.** Upload the `.docx` to Drive with conversion on. With the Google Drive
-  connector: `create_file`, `contentMimeType`
-  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`. Drive returns a
-  native Google Doc.
+- **Import it through the `kattakath-workspace` plugin's connector, and only that one:**
+  `drive_create_file` with `title`, `base64Content` (the .docx) and `contentMimeType`
+  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
+  - **Leave `disableConversionToGoogleType` unset.** Conversion is the default, and Drive
+    returns `mimeType: application/vnd.google-apps.document`, a native Doc. Measured
+    2026-11-28: this converts, and so does the deprecated `content` + `mimeType` pair. Only
+    `disableConversionToGoogleType: true` keeps a `.docx`, and a `pregeneratedId` requires that
+    flag.
+  - **No other Google connector writes the Doc.** The claude.ai Google Drive connector can be
+    signed in to a different account. One upload through it landed there (2026-11-28), and
+    kattakath-workspace's hook now refuses its write tools.
+  - **The route is kattakath-workspace's job.** Its skill names it; don't copy the steps here.
 - **Check the owner.** The script prints the account it expects to own the Doc. A different
   `owner` in Drive's reply means the upload went to the wrong account.
 - **Check the rendered result, not the API reply.** Export the Doc to PDF and run
   `python3 scripts/font_probe.py exported.pdf`. Every diagram page must list **one** monospace
   font with **one** width for letters and for each of `─ │ ┌ ┐ └ ┘ ┬ ┴ ▼ ▲ →`. Then look at the
   first pages.
+  - **A known failure to look for:** in a 2026-11-28 probe, Google's renderer drew one
+    diagram glyph in **MS-Gothic** at width 1000 against the mono's 600. The body and code fonts
+    survived. A second font in a diagram means its borders drift, so check, don't assume.
 
 ## 2b. PDF
 

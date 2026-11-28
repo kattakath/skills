@@ -1,5 +1,5 @@
 {
-  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); search_corpus gated by locator_mode and reduced to a locator table",
+  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); deny the write tools of other Google connectors (foreign-guard); search_corpus gated by locator_mode and reduced to a locator table",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,7 +8,10 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/corpus-locator.js", "gate"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/corpus-locator.js",
+              "gate"
+            ],
             "timeout": 10,
             "onFailure": "block",
             "statusMessage": "Kattakath: cross-app search gate"
@@ -21,10 +24,27 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/write-guard.js"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/write-guard.js"
+            ],
             "timeout": 5,
             "onFailure": "block",
             "statusMessage": "Kattakath: checking write"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__.*([Gg]oogle|[Gg]mail|[Gg]drive).*__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/foreign-guard.js"
+            ],
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Kattakath: other Google connectors write nothing"
           }
         ]
       }
@@ -36,7 +56,10 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/corpus-locator.js", "reduce"],
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/corpus-locator.js",
+              "reduce"
+            ],
             "timeout": 15
           }
         ]

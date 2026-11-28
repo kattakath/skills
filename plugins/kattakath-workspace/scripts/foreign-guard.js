@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * foreign-guard: a PreToolUse adapter that DENIES the write tools of every other Google
+ * connector (the claude.ai Google Drive and Gmail connectors, or any MCP server whose name says
+ * Google/Gmail but is not Kattakath Workspace). Reads stay allowed.
+ *
+ * Why: those connectors can be signed in to a DIFFERENT account. On 2026-11-28 a house-style Doc
+ * uploaded through the claude.ai Google Drive connector landed in the operator's personal Gmail
+ * account, not the Workspace one. Kattakath Workspace is the one write path; this names it.
+ *
+ * Read vs write: READ_VERBS, the same heuristic consistency.test.js checks against every recorded
+ * tool annotation. Anything that is NOT a read verb is treated as a write, so a new write tool
+ * a connector adds is refused by default, never let through.
+ *
+ * Contract (nix-dev-toolkit references/cli-contract.md, "never wire a CLI straight in as a
+ * hook"): a write prints ONE stdout JSON deny and exits 0; a read, our own connector or garbage
+ * input prints nothing and exits 0.
+ */
+"use strict";
+
+const fs = require("node:fs");
+
+/** A tool verb that only reads. The ONE copy: consistency.test.js imports it from here. */
+const READ_VERBS = /^(get|list|search|read|download|inspect|lookup|compute|resolve|suggest)_/;
+
+/** Our own connector, whatever surface prefix it is installed under. */
+const OURS = /kattakath[_ ]?workspace/i;
+/** Another Google connector. */
+const GOOGLE = /google|gmail|gdrive/i;
+
+/** The right Kattakath Workspace call for a foreign write, by its bare tool name.
+ * @type {Array<[RegExp, string]>} */
+const INSTEAD = [
+  [/^create_file$/, "drive_create_file (the house-style upload: base64Content + contentMimeType, conversion left on)"],
+  [/^copy_file$/, "drive_copy_file"],
+  [/^update_file$/, "drive_create_file for a new file, or docs_update_doc to edit a Doc"],
+  [/^(send_message|reply|forward)$/, "gmail_create_draft (mail is drafted, never sent; the user sends)"],
+  [/^create_draft$|^update_draft$|^delete_draft$/, "gmail_create_draft"],
+  [/label/, "gmail_label_thread / gmail_label_message / gmail_unlabel_* / gmail_update_message_labels"],
+  [/trash|spam/, "the gmail_trash_* / gmail_*_spam tools (Drive has no trash tool there: trash a Drive file by hand)"],
+  [/share|permission|request_access/, "nothing: sharing is refused by policy"],
+];
+
+/**
+ * @param {string} toolName  e.g. mcp__claude_ai_Google_Drive__create_file
+ * @returns {string | null}  the deny reason, or null to stay silent
+ */
+function classify(toolName) {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String(toolName || ""));
+  if (!m) return null;
+  const [, server, tool] = m;
+  if (OURS.test(server) || !GOOGLE.test(server)) return null;
+  if (READ_VERBS.test(tool)) return null;
+  const hit = INSTEAD.find(([re]) => re.test(tool));
+  const instead = hit ? hit[1] : "its Kattakath Workspace equivalent (kattakath-workspace skill § Route)";
+  return (
+    `foreign-guard: ${tool} on ${server} writes to a Google account that may not be the user's Workspace one ` +
+    `(an upload through it landed in the wrong account on 2026-11-28). Use the Kattakath Workspace connector: ${instead}.`
+  );
+}
+
+function hook() {
+  let evt;
+  try {
+    evt = JSON.parse(fs.readFileSync(0, "utf8"));
+  } catch {
+    return;
+  }
+  const reason = classify(evt && evt.tool_name);
+  if (!reason) return;
+  process.stdout.write(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n",
+  );
+}
+
+if (require.main === module) {
+  try {
+    hook();
+  } catch {
+    // An adapter bug must never block a call: no output, exit 0.
+  }
+  process.exit(0);
+}
+module.exports = { classify, READ_VERBS };

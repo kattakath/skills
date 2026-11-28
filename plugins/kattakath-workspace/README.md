@@ -21,6 +21,7 @@ are documented once, in this repo's `CLAUDE.md`.
 | Write guard | `scripts/write-guard.js` | PreToolUse `ask` for the risky writes C1–C17 (the router's confirm table) |
 | Guarded list | `skills/kattakath-workspace/references/guarded.json` | **GENERATED** from RULES (`scripts/gen-guarded.js`); nix-config's `mcp-portal-posture` reads it |
 | Locator | `scripts/corpus-locator.js` | Gates `workspace_search_corpus` and reduces its ~100k-char result to a table |
+| Foreign guard | `scripts/foreign-guard.js` | PreToolUse **deny** for the write tools of every other Google connector (the claude.ai Google Drive and Gmail connectors), naming the Kattakath call to use instead. Reads stay allowed; any non-read verb counts as a write. Added 2026-11-28, after a Doc uploaded through the claude.ai Google Drive connector landed in a different account |
 | Connector | `.mcp.json` | `Kattakath Workspace` → `https://mcp.kattakath.com/mcp` |
 
 ## The write guard

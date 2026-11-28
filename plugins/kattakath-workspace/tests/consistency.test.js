@@ -74,7 +74,7 @@ for (const f of fs.readdirSync(TL).filter((x) => x.endsWith(".json"))) {
   const app = f.replace(/\.json$/, "");
   for (const [tool, ann] of Object.entries(JSON.parse(fs.readFileSync(path.join(TL, f), "utf8")).tools)) ANNOTATIONS[`${app}_${tool}`] = ann;
 }
-const READ_VERBS = /^(get|list|search|read|download|inspect|lookup|compute|resolve|suggest)_/;
+const { READ_VERBS } = require(path.join(ROOT, "scripts", "foreign-guard.js")); // the one copy
 function isWrite(tool) {
   const ann = ANNOTATIONS[tool];
   if (ann) return ann.readOnlyHint !== true;
