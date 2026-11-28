@@ -1,0 +1,7 @@
+{
+  "$comment": "SYNTHETIC tool_input for drive_trash_file, schema-derived from Google's published Drive MCP tool page (developers.google.com/workspace/drive/api/reference/mcp/tools_list/trash_file: TrashFileRequest {fileId (required)}, read 2026-11-28). Not a live capture: the portal enables the tool after this lands.",
+  "tool": "drive_trash_file",
+  "tool_input": {
+    "fileId": "F1"
+  }
+}

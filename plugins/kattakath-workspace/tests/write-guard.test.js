@@ -2,7 +2,7 @@
 //
 // Run:  node --test plugins/kattakath-workspace/tests/write-guard.test.js
 //
-// Every rule C1..C10 gets a positive and a negative case; C11..C17 always ask, so their
+// Every rule C1..C10 gets a positive and a negative case; C11..C18 always ask, so their
 // cases pin the reason text, including spoofed and oversize values. The fail-closed paths
 // (unparseable input, missing or unknown action, unknown tool, unreadable arguments)
 // must ASK; silence needs positive evidence in the arguments, never a server name; nothing
@@ -105,6 +105,7 @@ const FIXTURE_EXPECT = {
   sheets_insert_dimension: "C16",
   slides_update_presentation: "C16",
   docs_update_doc: "C17",
+  drive_trash_file: "C18",
 };
 const FIX_DIR = path.join(__dirname, "fixtures", "tool-inputs");
 
@@ -428,6 +429,11 @@ test("C11: trash and spam always ask and name the id", () => {
   assert.match(asks(call("gmail_trash_message", { messageId: "M9" }), "C11"), /moves message "M9" to Trash/);
   assert.match(asks(call("gmail_mark_thread_spam", { threadId: "T9" }), "C11"), /marks thread "T9" as spam/);
   assert.match(asks(call("gmail_mark_message_spam", {}), "C11"), /message \(no id given\) as spam/);
+});
+
+test("C18: Drive trash always asks and names the file", () => {
+  assert.match(asks(call("drive_trash_file", { fileId: "F9" }), "C18"), /moves Drive file "F9" to Trash: .*30 days/);
+  assert.match(asks(call("drive_trash_file", {}), "C18"), /file \(no id given\) to Trash/);
 });
 
 test("C12: unlabel names every removed label and warns on INBOX/UNREAD", () => {

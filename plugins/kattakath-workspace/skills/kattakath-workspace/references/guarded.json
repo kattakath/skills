@@ -15,6 +15,7 @@
     "docs_update_doc",
     "drive_copy_file",
     "drive_create_file",
+    "drive_trash_file",
     "forms_batch_update_form",
     "forms_set_publish_settings",
     "gmail_apply_sensitive_message_label",

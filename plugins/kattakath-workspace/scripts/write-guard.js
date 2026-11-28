@@ -18,7 +18,7 @@
 // parse, a tool that reached it but has no rule, a missing sanitizer, or any thrown error
 // → ask. Silence needs POSITIVE evidence: an allowlist the arguments fully satisfy
 // (C6: every request kind is in SAFE_FORM_REQUESTS; C8: every label-ish value is a user
-// label `Label_<digits>`; C10: no parent-like key carries a value). C11-C17 never go
+// label `Label_<digits>`; C10: no parent-like key carries a value). C11-C18 never go
 // silent: they always ask, and exist to make the reason precise. Key names are compared
 // case- and underscore-insensitively, so `label_ids`, `parent_id` or `delete_item` count.
 //
@@ -439,6 +439,17 @@ const RULES = [
       if (suggest) return `suggests changes to Doc ${doc} (writeMode=SUGGEST, the owner accepts or rejects each) with ${kinds}`;
       const why = allModes.length ? `writeMode=${allModes.map((m) => clean(m, 30)).join('/')}${topModes.length !== allModes.length ? ', not all in writeControl' : ''}` : 'no writeMode, which defaults to EDIT';
       return `edits Doc ${doc} directly, not as suggestions (${why}; set writeControl.writeMode=SUGGEST to suggest instead) with ${kinds}`;
+    },
+  },
+  {
+    // Drive's own trash_file (TrashFileRequest {fileId}): moves to Trash, which Drive empties
+    // for good after 30 days. No delete tool exists. Requested 2026-11-28: the only other route
+    // to trash a Drive file, the claude.ai Drive connector, is refused by foreign-guard.
+    id: 'C18',
+    tools: ['drive_trash_file'],
+    summary: 'Always (to Drive Trash)',
+    when(tool, args) {
+      return `moves Drive file ${idOf(args, ['fileid'])} to Trash: it leaves every folder, and Drive deletes it for good after 30 days`;
     },
   },
 ];
