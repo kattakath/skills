@@ -49,7 +49,7 @@ Before a C1–C17 call, or any write the user did not ask for, name the change a
 | Other file / PDF / .docx | `drive_read_file_content`; raw bytes only via `drive_download_file_content` |
 | Sheet | `sheets_get_spreadsheet` → `sheets_get_values` (Drive gives a sample) |
 | Deck | `slides_read_presentation` with `fields` → `slides_read_slide_page` |
-| Save output | `drive_create_file` / `drive_copy_file` (C10) |
+| Save output; new Doc | `drive_create_file` / `drive_copy_file` (C10); Doc: `house-style` .docx, conversion on |
 | Email/phone lookup | `people_search_contacts`; colleague → `people_search_directory_people` |
 | Add/edit a contact | `contacts_search_contacts` (dedupe) → `contacts_manage_contact` (C2) |
 | Chat with X | email via `people_search_contacts` → `chat_search_conversations` → `chat_list_messages` (an empty page with a token is not "none") |
@@ -75,6 +75,4 @@ prompted: report it, no retry.
 
 ## More
 
-- `references/locator.md` before `workspace_search_corpus`.
 - `references/limits.md` for "can it do X" and unrouted tools.
-- `references/allowlist.json` for "what tools exist".

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "house-style",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Create Google Docs and PDFs in one fixed house style from a script instead of from prose rules. One style file feeds both: Markdown in, then a styled Word file that Drive converts into a Google Doc with real page-number fields, or a tagged PDF/UA-1 set by a Typst theme with vendored fonts. Aligned box-drawing diagrams, full-width tables, Title Case titles.",
   "author": {
     "name": "Ismail Kattakath"
