@@ -38,7 +38,7 @@ const INSTEAD = [
   [/^(send_message|reply|forward)$/, "gmail_create_draft (mail is drafted, never sent; the user sends)"],
   [/^create_draft$|^update_draft$|^delete_draft$/, "gmail_create_draft"],
   [/label/, "gmail_label_thread / gmail_label_message / gmail_unlabel_* / gmail_update_message_labels"],
-  [/trash|spam/, "the gmail_trash_* / gmail_*_spam tools (Drive has no trash tool there: trash a Drive file by hand)"],
+  [/trash|spam/, "drive_trash_file for a Drive file; the gmail_trash_* / gmail_*_spam tools for mail"],
   [/share|permission|request_access/, "nothing: sharing is refused by policy"],
 ];
 

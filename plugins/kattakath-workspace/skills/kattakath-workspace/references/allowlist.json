@@ -52,7 +52,8 @@
       "get_file_metadata",
       "get_file_permissions",
       "create_file",
-      "copy_file"
+      "copy_file",
+      "trash_file"
     ],
     "forms": [
       "create_form",

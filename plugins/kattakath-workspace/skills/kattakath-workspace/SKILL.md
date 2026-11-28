@@ -32,9 +32,10 @@ description: "Use this, not google-workspace, for the user's own Google Workspac
 | C15 | Always (read state, notifications) | `chat_mark_as_read`, `chat_mark_as_unread`, `chat_update_notification_settings` |
 | C16 | Always; names the file and range or request kinds | `sheets_update_values`, `sheets_update_formulas`, `sheets_update_spreadsheet`, `sheets_insert_dimension`, `slides_update_presentation` |
 | C17 | Always; says "edits directly" unless `writeMode` is `SUGGEST` | `docs_update_doc` |
+| C18 | Always (to Drive Trash) | `drive_trash_file` |
 | — | Any write the user did not ask for | any |
 
-Before a C1–C17 call, or any write the user did not ask for, name the change and get an explicit yes, unless a prompt for that exact call was just shown, hook or not.
+Before a C1–C18 call, or any write the user did not ask for, name the change and get an explicit yes, unless a prompt for that exact call was just shown, hook or not.
 
 ## Route
 

@@ -18,7 +18,7 @@ are documented once, in this repo's `CLAUDE.md`.
 | Tool list | `skills/kattakath-workspace/references/allowlist.json` | **GENERATED** from nix-config. Do not edit |
 | `/kattakath-workspace:where` | `skills/where/` | User-only: one cross-app search as a locator table |
 | `/kattakath-workspace:status` | `skills/status/` | User-only: which apps are missing, and where to Authorize |
-| Write guard | `scripts/write-guard.js` | PreToolUse `ask` for the risky writes C1–C17 (the router's confirm table) |
+| Write guard | `scripts/write-guard.js` | PreToolUse `ask` for the risky writes C1–C18 (the router's confirm table) |
 | Guarded list | `skills/kattakath-workspace/references/guarded.json` | **GENERATED** from RULES (`scripts/gen-guarded.js`); nix-config's `mcp-portal-posture` reads it |
 | Locator | `scripts/corpus-locator.js` | Gates `workspace_search_corpus` and reduces its ~100k-char result to a table |
 | Foreign guard | `scripts/foreign-guard.js` | PreToolUse **deny** for the write tools of every other Google connector (the claude.ai Google Drive and Gmail connectors), naming the Kattakath call to use instead. Reads stay allowed; any non-read verb counts as a write. Added 2026-11-28, after a Doc uploaded through the claude.ai Google Drive connector landed in a different account |
@@ -28,7 +28,7 @@ are documented once, in this repo's `CLAUDE.md`.
 
 - **Why a hook:** a settings-file `mcp__…` permission rule matches a tool name, never its
   arguments, so it cannot tell a task "complete" from a task "delete".
-- **Matcher:** `^mcp__.+__<bare name>$` for the 39 guarded tools, so every surface prefix
+- **Matcher:** `^mcp__.+__<bare name>$` for the 40 guarded tools, so every surface prefix
   matches. Every matched call is treated as this connector's: `mcp_server` is not read,
   because a server name proves nothing and a wrong guess would ask too little.
 - **Silence needs positive evidence.** C6 is silent only when every request kind is
@@ -91,7 +91,7 @@ are documented once, in this repo's `CLAUDE.md`.
   The 23 new writes (C11–C17) ALWAYS ask, and nix-config gives each an explicit ask rule,
   so they prompt under bypass too. nix-config's `mcp-portal-posture` fails when the portal
   enables an outward or edit tool that has no ask rule or is missing from `guarded.json`.
-- **Later step (D4):** set claude.ai per-tool "ask" on the C1–C17 tools for chat and phone,
+- **Later step (D4):** set claude.ai per-tool "ask" on the C1–C18 tools for chat and phone,
   once S9 shows the account can.
 
 ## Regenerating the tool list

@@ -18,6 +18,7 @@ SKILL.md is the only guard: say what will change and get a yes.
 | Intent | Call |
 |---|---|
 | Trash or spam a thread | `gmail_search_threads` → `gmail_trash_thread` / `gmail_mark_thread_spam` (C11); one message: `gmail_trash_message` / `gmail_mark_message_spam` |
+| Trash a Drive file | `drive_search_files` → `drive_trash_file` (C18). Trash, not delete: Drive empties it after 30 days |
 | Remove a label | `gmail_unlabel_thread` / `gmail_unlabel_message` (C12). Removing `INBOX` archives; `UNREAD` marks read |
 | Add and remove labels at once | `gmail_update_message_labels` (C12) |
 | Trash or spam via `labelOption` | `gmail_apply_sensitive_thread_label` / `gmail_apply_sensitive_message_label` (C11); Google prefers the trash/spam tools |
