@@ -69,8 +69,13 @@ test("hook entry: a deny is ONE stdout JSON, exit 0; others print nothing", () =
   assert.equal(run("garbage").stdout, "");
 });
 
-test("hooks.json: the Bash branch (G3) is registered", () => {
+test("hooks.json: both branches are registered (G3 Bash, G2 file tools) and nothing else", () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "hooks", "hooks.json"), "utf8"));
   const entries = hooks.hooks.PreToolUse.filter((e) => e.hooks.some((h) => (h.args || []).some((a) => a.endsWith("drive-sync-guard.js"))));
-  assert.ok(entries.some((e) => new RegExp(e.matcher).test("Bash")), "no Bash entry for drive-sync-guard");
+  const hit = (t) => entries.some((e) => new RegExp(e.matcher).test(t));
+  for (const t of ["Bash", "Write", "Edit", "MultiEdit", "mcp__plugin_desktop-commander_desktop-commander__write_file",
+    "mcp__plugin_desktop-commander_desktop-commander__edit_block", "mcp__plugin_desktop-commander_desktop-commander__move_file"]) {
+    assert.ok(hit(t), `drive-sync-guard misses ${t}`);
+  }
+  for (const t of ["Read", "mcp__plugin_desktop-commander_desktop-commander__read_file", "WriteX"]) assert.ok(!hit(t), `catches ${t}`);
 });
