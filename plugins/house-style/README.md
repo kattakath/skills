@@ -42,9 +42,11 @@ keeping a copy.
   `contentMimeType: text/markdown` returned a `application/vnd.google-apps.document` owned by
   the Workspace account. Headings, both tables, a box-drawing diagram in a fenced block and a
   list came back intact in the Doc's own Markdown export.
-- **Open gap:** the connector's Docs server answered "Document not found or unavailable" for
-  Docs the Drive server created, so `docs_update_doc` cannot yet apply the house fonts and
-  colours to one. The Doc keeps Google's default styles until the portal fixes that.
+- **Known gap, kept on purpose:** the connector's Docs server answers "Document not found or
+  unavailable" for every Doc, including a hand-made one (2026-11-28). Its scope covers all
+  Docs, so the cause is the account's existing grant, which the operator keeps as it is. So
+  `docs_update_doc` cannot apply the house fonts and colours, and the Doc keeps Google's
+  default styles. The PDF is the styled output.
 - **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
   nothing else; every diagram character comes from one font at one width; no table that fits
   on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).

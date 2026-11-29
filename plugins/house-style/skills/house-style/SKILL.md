@@ -60,10 +60,11 @@ python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PD
 ### What the Doc does NOT get yet
 
 - **The house fonts and colours.** An imported Doc carries Google's default styles. Styling it
-  means `docs_update_doc`, and **the connector's Docs server cannot open a Doc the Drive server
-  created**: `docs_read_doc` answered "Document not found or unavailable" for two Drive-created
-  Docs (2026-11-28), so it cannot read the indices a style batch needs. Until that is fixed in
-  the portal, do not hand-style the Doc and do not fall back to a .docx.
+  would mean `docs_update_doc`, and **the connector's Docs server reads no Doc at all**:
+  `docs_read_doc` answers "Document not found or unavailable" for every Doc tried, including
+  one made by hand on 2026-11-03 (measured 2026-11-28). The server's scope covers all Docs, so
+  the cause is the account's existing grant, which the operator keeps as it is. So there is no
+  style batch to build: do not hand-style the Doc and do not fall back to a .docx.
 - **Page numbers.** The Docs API has no request that inserts a page-number field.
 - **When the look matters, make the PDF** (2b) and say so.
 
@@ -109,8 +110,8 @@ set. Without a config no author is set.
 ## Limits
 
 - **A Google Doc is a new document each time.** Drive cannot replace an existing Doc's content
-  from Markdown, so the link changes. Say so. Edit an existing Doc with kattakath-workspace's
-  `docs_update_doc` instead (it asks first, C17).
+  from Markdown, so the link changes. Say so. `docs_update_doc` (C17) edits only a Doc the
+  Docs server can see, which today is none (above).
 - **PDF/UA-1 is strict.** Typst refuses a document that skips a heading level (`##` straight to
   `####`). Fix the Markdown. `--no-ua` writes a tagged PDF without the claim, as a last resort.
 - **Changing the style means changing `style.json`** (or the package's `document.typ` for PDF
