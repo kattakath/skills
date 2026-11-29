@@ -22,7 +22,32 @@ are documented once, in this repo's `CLAUDE.md`.
 | Guarded list | `skills/kattakath-workspace/references/guarded.json` | **GENERATED** from RULES (`scripts/gen-guarded.js`); nix-config's `mcp-portal-posture` reads it |
 | Locator | `scripts/corpus-locator.js` | Gates `workspace_search_corpus` and reduces its ~100k-char result to a table |
 | Foreign guard | `scripts/foreign-guard.js` | PreToolUse **deny** for the write tools of every other Google connector (the claude.ai Google Drive and Gmail connectors), naming the Kattakath call to use instead. Reads stay allowed; any non-read verb counts as a write. Added 2026-11-28, after a Doc uploaded through the claude.ai Google Drive connector landed in a different account |
+| Native-doc guard (G1) | `scripts/native-doc-guard.js` | PreToolUse **deny** on `drive_create_file` for every non-native Doc route: a base64 upload that is not a PDF or an image, any Word/ODF/Office type, a .md or Word-named file kept unconverted. Unreadable arguments are refused |
+| Drive-sync guard (G3) | `scripts/drive-sync-guard.js` | PreToolUse **deny** on Bash writes of a .docx/.doc/.odt, or of a human-read .md, into the Google Drive sync folder. **Heuristic**: it reads write targets from the command text. The file-tool branch (G2: Write, Edit, desktop-commander) is in the script and lands once agentic-jobseek stops writing those files |
 | Connector | `.mcp.json` | `Kattakath Workspace` → `https://mcp.kattakath.com/mcp` |
+
+## Google Workspace first: the deny guards
+
+The operator's rule, verbatim (2026-11-28): **"ABSOLUTELY THERE SHOULD NEVER BE AN OVERRIDE TO MY
+KATTAKAKATH GOOGLE WORKSPACE FIRST RULE UNDER NO CIRCUMSTANCES, AMONG WHICH NATIVE GOOGLE DOCS
+USAGE AND NEVER DOCX ROUTE IS THE CORE."**
+
+- **Kattakath Workspace is the only connector for every Google app.** foreign-guard denies the
+  others' writes. It also denies **Claude Docs** writes (`batch`, `create`, `update`, …)
+  unless the session is in an employer project. "Employer" means the repo's effective git
+  `user.email` comes from an include file listed in the `employer_identities` setting, so git's
+  identity routing stays the one source and no name is written here. Unset means denied
+  everywhere.
+- **A Doc is native:** `drive_create_file` with `textContent` and `text/markdown` (G1). Never a
+  .docx, never a human-read .md in the Drive folder (G2/G3). A PDF may be uploaded as bytes.
+- **Every one is a DENY, never an ask,** because an ask is approved silently under bypass
+  (below). **Measured 2026-11-28 on CLI 2.1.323:**
+  - Setup: `claude -p --permission-mode bypassPermissions` with this plugin and a mock MCP
+    server exposing `drive_create_file`.
+  - A base64 .docx call reached the mock **0 times** and came back with G1's reason.
+  - The control, a `text/markdown` call, reached it once.
+- **Before these guards:** a Kattakath `drive_create_file` carrying a base64 .docx passed
+  write-guard and foreign-guard with exit 0 and no output.
 
 ## The write guard
 

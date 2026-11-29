@@ -42,14 +42,58 @@ const INSTEAD = [
   [/share|permission|request_access/, "nothing: sharing is refused by policy"],
 ];
 
+/** The claude.ai Claude Docs connector: a document store outside Google, allowed for employer work only. */
+const CLAUDE_DOCS = /claude[_ ]?docs/i;
+const CLAUDE_DOCS_READS = /^(read|query|guide|export)$/;
+
+/**
+ * Is `cwd` an employer project? The ONE source is git's identity routing: the include file that
+ * sets the repo's effective user.email (`git config --show-origin user.email`). It counts as
+ * employer only when its basename (without .inc) is listed in the plugin's `employer_identities`
+ * setting (comma-separated), read from CLAUDE_PLUGIN_OPTION_EMPLOYER_IDENTITIES. Unset → nothing
+ * is employer, so Claude Docs writes are denied everywhere (fail closed). No name is written here.
+ * @param {string | undefined} cwd
+ * @returns {boolean}
+ */
+function isEmployer(cwd) {
+  const list = String(process.env.CLAUDE_PLUGIN_OPTION_EMPLOYER_IDENTITIES || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (!list.length || !cwd) return false;
+  try {
+    const out = require("node:child_process").execFileSync("git", ["-C", cwd, "config", "--show-origin", "--get", "user.email"], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const origin = /^file:(\S+)/.exec(out);
+    if (!origin) return false;
+    const base = require("node:path").basename(origin[1]).replace(/\.inc$/, "").toLowerCase();
+    return list.includes(base);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * @param {string} toolName  e.g. mcp__claude_ai_Google_Drive__create_file
+ * @param {{ employer?: () => boolean }} [ctx]  whether the session is in an employer project
  * @returns {string | null}  the deny reason, or null to stay silent
  */
-function classify(toolName) {
+function classify(toolName, ctx = {}) {
   const m = /^mcp__(.+?)__(.+)$/.exec(String(toolName || ""));
   if (!m) return null;
   const [, server, tool] = m;
+  if (CLAUDE_DOCS.test(server)) {
+    if (CLAUDE_DOCS_READS.test(tool)) return null;
+    if (ctx.employer && ctx.employer()) return null;
+    return (
+      `foreign-guard: ${tool} on ${server} writes a document outside Google. Personal documents go to Kattakath Workspace: ` +
+      `a native Google Doc via drive_create_file (textContent, contentMimeType text/markdown). Claude Docs is for employer ` +
+      `projects only (the repo's git identity must be listed in the plugin's employer_identities setting).`
+    );
+  }
   if (OURS.test(server) || !GOOGLE.test(server)) return null;
   if (READ_VERBS.test(tool)) return null;
   const hit = INSTEAD.find(([re]) => re.test(tool));
@@ -67,7 +111,7 @@ function hook() {
   } catch {
     return;
   }
-  const reason = classify(evt && evt.tool_name);
+  const reason = classify(evt && evt.tool_name, { employer: () => isEmployer(evt && evt.cwd) });
   if (!reason) return;
   process.stdout.write(
     JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n",
@@ -82,4 +126,4 @@ if (require.main === module) {
   }
   process.exit(0);
 }
-module.exports = { classify, READ_VERBS };
+module.exports = { classify, isEmployer, READ_VERBS };
