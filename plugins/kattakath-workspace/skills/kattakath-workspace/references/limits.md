@@ -70,12 +70,8 @@ Sheets and Slides files, and it steers to Anthropic's Google connectors. Measure
 
 With the default budget the CLI listed that skill with no description (291 skills
 listed), and it never fired (0 of 14). The CLI drops descriptions of the least-used skills
-first, so that can change. Since 3.1.0 the two divide the work: this router picks the
-account and connector and guards the write; Anthropic's skill may supply edit mechanics
-(positions, ranges, revision guards), used with this connector's tools
-(`editing.md`). To remove the overlap outright, turn the skill off: on claude.ai,
-or in Claude Code with `skillOverrides` set to `"off"`. That also removes its guidance for
-Anthropic's own Google connectors, so it is the user's call.
+first, so that can change. **The operator's Google rule denies that skill** (nix-config denies
+`Skill(anthropic-skills:google-workspace)`), so never rely on it, not even for edit mechanics.
 
 ## Measurements
 

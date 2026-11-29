@@ -8,10 +8,7 @@ SKILL.md is the only guard: say what will change and get a yes.
 ## Who owns what
 
 - **This skill** owns the account, the connector (Kattakath Workspace) and the guards.
-  Never switch to another Google connector to make an edit.
-- **Anthropic's `google-workspace` skill** may supply the edit MECHANICS: document
-  positions, cell ranges, slide layout, revision guards and its helper scripts. Use them
-  with this connector's tools (the same Google request shapes), not its connectors.
+  Never switch to another Google connector, or another Google skill, to make an edit.
 
 ## Route
 
