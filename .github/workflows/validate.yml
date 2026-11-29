@@ -250,9 +250,16 @@ jobs:
           persist-credentials: false
 
       - name: kattakath-workspace allowlist parity with nix-config main
+        # Exit codes: 0 match, 1 drift (a warning: between the two pushes this copy may lead),
+        # anything else a broken check (moved apps file, failed nix eval), which must fail.
         run: |
-          if ! plugins/kattakath-workspace/scripts/gen-allowlist.sh .nix-config --check; then
+          rc=0
+          plugins/kattakath-workspace/scripts/gen-allowlist.sh .nix-config --check || rc=$?
+          if [ "$rc" -eq 1 ]; then
             echo "::warning file=plugins/kattakath-workspace/skills/kattakath-workspace/references/allowlist.json::allowlist.json differs from nix-config main; push the matching nix-config commit (apps edit + pin bump)"
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::gen-allowlist --check is broken (exit $rc), not drift: fix the check"
+            exit 1
           fi
 
       # The markup-lsp pin watcher itself is markup-lsp-pin.yml (scheduled; keeps one issue).
