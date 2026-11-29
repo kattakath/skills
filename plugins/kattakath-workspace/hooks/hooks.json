@@ -1,5 +1,5 @@
 {
-  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); deny the write tools of other Google connectors (foreign-guard); search_corpus gated by locator_mode and reduced to a locator table",
+  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); deny every non-native Doc route on drive_create_file (native-doc-guard); deny the write tools of other Google connectors and of personal Claude Docs (foreign-guard); deny Bash writes of .docx or human .md into the Drive sync folder (drive-sync-guard); search_corpus gated by locator_mode and reduced to a locator table",
   "hooks": {
     "PreToolUse": [
       {
@@ -34,7 +34,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.*([Gg]oogle|[Gg]mail|[Gg]drive).*__",
+        "matcher": "^mcp__.*([Gg]oogle|[Gg]mail|[Gg]drive|[Cc]laude_[Dd]ocs).*__",
         "hooks": [
           {
             "type": "command",
@@ -44,7 +44,37 @@
             ],
             "timeout": 10,
             "onFailure": "block",
-            "statusMessage": "Kattakath: other Google connectors write nothing"
+            "statusMessage": "Kattakath: other Google connectors and personal Claude Docs write nothing"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__.+__drive_create_file$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/native-doc-guard.js"
+            ],
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Kattakath: a Google Doc is native, never a .docx"
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/drive-sync-guard.js"
+            ],
+            "timeout": 5,
+            "onFailure": "block",
+            "statusMessage": "Kattakath: no document files in the Drive folder"
           }
         ]
       }

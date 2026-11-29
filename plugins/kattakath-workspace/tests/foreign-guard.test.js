@@ -89,3 +89,61 @@ test("through the real hook entry: a deny is one stdout JSON; a read and garbage
   assert.equal(g.status, 0);
   assert.equal(g.stdout, "");
 });
+
+// ---- Claude Docs: a document store outside Google, allowed for employer projects only -----------
+const CDOCS = "mcp__claude_ai_Claude_Docs__";
+const { isEmployer } = require(GUARD);
+
+/** Run fn with CLAUDE_PLUGIN_OPTION_EMPLOYER_IDENTITIES set to v (undefined = unset), then restore. */
+function withSetting(v, fn) {
+  const key = "CLAUDE_PLUGIN_OPTION_EMPLOYER_IDENTITIES";
+  const saved = process.env[key];
+  if (v === undefined) delete process.env[key];
+  else process.env[key] = v;
+  try {
+    fn();
+  } finally {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  }
+}
+
+test("Claude Docs writes are denied outside an employer project and name the Kattakath route", () => {
+  for (const t of ["batch", "create", "update", "delete"]) {
+    const r = classify(CDOCS + t, { employer: () => false });
+    assert.ok(r, `${t} must be denied`);
+    assert.match(r, /drive_create_file/);
+    assert.match(r, /employer/);
+  }
+  assert.ok(classify(CDOCS + "create"), "no employer context means personal: denied");
+});
+
+test("Claude Docs reads stay allowed; writes pass only in an employer project", () => {
+  for (const t of ["read", "query", "guide", "export"]) assert.equal(classify(CDOCS + t, { employer: () => false }), null);
+  for (const t of ["batch", "create", "update"]) assert.equal(classify(CDOCS + t, { employer: () => true }), null);
+});
+
+test("isEmployer: an unset setting, no cwd or no repo is never employer (fail closed)", () => {
+  withSetting(undefined, () => assert.equal(isEmployer(process.cwd()), false));
+  withSetting("anything", () => {
+    assert.equal(isEmployer(undefined), false);
+    assert.equal(isEmployer("/nonexistent/dir"), false);
+  });
+});
+
+test("isEmployer reads the include file that sets user.email (a temp repo with its own .inc)", () => {
+  const os = require("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fg-emp-"));
+  const inc = path.join(dir, "acme.inc");
+  fs.writeFileSync(inc, "[user]\n\temail = someone@example.com\n");
+  spawnSync("git", ["init", "-q", dir]);
+  spawnSync("git", ["-C", dir, "config", "include.path", inc]);
+  withSetting("other, acme", () => assert.equal(isEmployer(dir), true));
+  withSetting("other", () => assert.equal(isEmployer(dir), false));
+});
+
+test("the hooks.json matcher reaches Claude Docs", () => {
+  const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8"));
+  const entry = hooks.hooks.PreToolUse.find((e) => e.hooks.some((h) => (h.args || []).some((a) => a.endsWith("foreign-guard.js"))));
+  assert.ok(new RegExp(entry.matcher).test(CDOCS + "create"));
+});

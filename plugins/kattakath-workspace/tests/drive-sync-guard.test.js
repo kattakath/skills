@@ -1,0 +1,76 @@
+// drive-sync-guard: G2 (file tools) and G3 (Bash, heuristic) refuse document files in the Drive folder.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { classify, targets } = require("../scripts/drive-sync-guard.js");
+
+const SCRIPT = path.join(__dirname, "..", "scripts", "drive-sync-guard.js");
+const D = "/Users/u/Library/CloudStorage/GoogleDrive-a@b.c/My Drive/jobseek";
+const deny = (tool, input) => assert.match(classify(tool, input) || "", /refused/, `${tool} ${JSON.stringify(input)}`);
+const allow = (tool, input) => assert.equal(classify(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+
+test("G2: Word/ODF files in Drive are always denied, through every file tool", () => {
+  deny("Write", { file_path: `${D}/applications/acme/eng/cover-letter.docx` });
+  deny("Edit", { file_path: `${D}/x.doc` });
+  deny("mcp__plugin_desktop-commander_desktop-commander__write_file", { path: `${D}/x.odt` });
+  deny("mcp__plugin_desktop-commander_desktop-commander__move_file", { source: "/tmp/a.docx", destination: `${D}/a.docx` });
+  deny("mcp__plugin_desktop-commander_desktop-commander__edit_block", { file_path: `${D}/a.docx` });
+});
+
+test("G2: human .md is denied; only the script-parsed files pass", () => {
+  deny("Write", { file_path: `${D}/applications/acme/eng/cover-letter.md` });
+  deny("Write", { file_path: `${D}/applications/acme/eng/research.md` });
+  deny("Write", { file_path: `${D}/notes.md` });
+  allow("Write", { file_path: `${D}/applications/acme/eng/status.md` });
+  allow("Edit", { file_path: `${D}/applications/acme/eng/posting.md` });
+  allow("Write", { file_path: `${D}/base/profile.md` });
+  allow("Write", { file_path: `${D}/base/application-profile.md` });
+  deny("Write", { file_path: `${D}/applications/acme/status.md` }); // wrong depth
+});
+
+test("G2: data files and anything outside Drive pass", () => {
+  for (const f of ["job.json", "applications/a/b/job.json", "evidence/approved.jsonl", "cv.pdf"]) allow("Write", { file_path: `${D}/${f}` });
+  allow("Write", { file_path: "/Users/u/Developer/repo/README.md" });
+  allow("Write", { file_path: "/tmp/out.docx" });
+});
+
+test("G3: Bash writes of documents into Drive are denied", () => {
+  deny("Bash", { command: `pandoc in.md -o "${D}/applications/a/b/cover-letter.docx"` });
+  deny("Bash", { command: `cat draft > "$JOBSEEK_DRIVE_DIR/applications/a/b/research.md"` });
+  deny("Bash", { command: `echo hi | tee \${JOBSEEK_DRIVE_DIR}/notes.md` });
+  deny("Bash", { command: `cp /tmp/letter.docx "${D}/applications/a/b/"letter.docx` });
+  deny("Bash", { command: `cd "$JOBSEEK_DRIVE_DIR/applications/a/b" && cat > cover-letter.md` });
+});
+
+test("G3: reads, allowed files and commands that never name Drive pass", () => {
+  allow("Bash", { command: `cat "${D}/applications/a/b/cover-letter.md"` });
+  allow("Bash", { command: `cat "${D}/x.md" > /tmp/copy.md` });
+  allow("Bash", { command: `echo '{}' > "$JOBSEEK_DRIVE_DIR/applications/a/b/job.json"` });
+  allow("Bash", { command: `printf 'x' > "$JOBSEEK_DRIVE_DIR/applications/a/b/status.md"` });
+  allow("Bash", { command: "pandoc a.md -o /tmp/a.docx" });
+  allow("Bash", { command: `ls "${D}" 2>/dev/null` });
+});
+
+test("targets() finds redirection, tee, -o and cp/mv destinations", () => {
+  assert.deepEqual(targets(`a > x.md; b >> 'y z.md'; c | tee -a w.md; pandoc q -o o.docx; mv a b.md`), ["x.md", "y z.md", "w.md", "o.docx", "b.md"]);
+  assert.deepEqual(targets("cmd 2>/dev/null >&2"), []);
+});
+
+test("hook entry: a deny is ONE stdout JSON, exit 0; others print nothing", () => {
+  const run = (o) => spawnSync(process.execPath, [SCRIPT], { input: typeof o === "string" ? o : JSON.stringify(o), encoding: "utf8" });
+  const d = run({ tool_name: "Write", tool_input: { file_path: `${D}/a.docx`, content: "x" } });
+  assert.equal(d.status, 0);
+  assert.equal(JSON.parse(d.stdout).hookSpecificOutput.permissionDecision, "deny");
+  const a = run({ tool_name: "Bash", tool_input: { command: "ls" } });
+  assert.equal(a.stdout + a.stderr, "");
+  assert.equal(run("garbage").stdout, "");
+});
+
+test("hooks.json: the Bash branch (G3) is registered", () => {
+  const hooks = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "hooks", "hooks.json"), "utf8"));
+  const entries = hooks.hooks.PreToolUse.filter((e) => e.hooks.some((h) => (h.args || []).some((a) => a.endsWith("drive-sync-guard.js"))));
+  assert.ok(entries.some((e) => new RegExp(e.matcher).test("Bash")), "no Bash entry for drive-sync-guard");
+});
