@@ -13,8 +13,8 @@ This repo is broader than "plugin marketplace" — it's the operator's general l
 agent resources; some of it (skills, plugins) installs via Claude Code's marketplace
 mechanism, some (`mcp/`) is portable data external harnesses consume directly.
 
-- Published as `github:kattakath/skills`. Consumers run `/plugin marketplace add
-  kattakath/skills` then `/plugin install <name>@kattakath`.
+- Published as `github:kattakath/skills`. How consumers install it, including the `stable`
+  channel, is in README § Install (one copy).
 - **One shape: every unit of content is a plugin.** `plugins/<name>/` carries its own
   `.claude-plugin/plugin.json` and bundles one or more skills
   (`plugins/<name>/skills/<skill>/SKILL.md`) plus whatever commands, agents, hooks or
@@ -37,7 +37,8 @@ mechanism, some (`mcp/`) is portable data external harnesses consume directly.
   launcher BINARY depends on a PATH package from nix-config (`local.pluginMcp`), so it
   works only on that fleet.
 - **Every plugin carries a semver `version` in its `plugin.json`, and CI forces it up on
-  every change** (§ Versioning). A merge to `main` is the release; auto-update ships it.
+  every change** (§ Versioning). A green push to `main` is the release: `validate.yml`'s
+  `promote-stable` job fast-forwards `stable` to it, and auto-update ships it from there.
 
 ## Adding a plugin — a single skill is a plugin too
 
@@ -124,7 +125,8 @@ is valid JavaScript that loads as **zero workflows, with no error emitted**.
   event expects. The full suite runs **once**, in the merge queue (own-branch PRs get the
   cheap `quick` job), and once more on the push to `main`. Never rename the `gate` job;
   every ruleset names it.
-- A push to `main` **is** the release — treat `main` accordingly. Bump the `version` of
+- A green push to `main` **is** the release: `promote-stable` fast-forwards `stable` to it,
+  and a red one never reaches `stable`. Treat `main` accordingly. Bump the `version` of
   every plugin the change touches, or `validate` goes red. This is what [`github-release-gate`](plugins/github-release-gate) generalizes.
 - Fork PRs land un-armed on purpose — a maintainer adds them to the merge queue after review.
 - **A push is released, not delivered.** An installed copy moves only when Claude Code
