@@ -47,6 +47,17 @@
             directory = "/";
             schedule.interval = "weekly";
             groups.npm.patterns = [ "*" ];
+            # TypeScript 7 is native: its compiler arrives as an optionalDependency
+            # (@typescript/typescript-<platform>), and the type-check's `npm ci --omit=optional`
+            # drops it, so tsc 7 cannot resolve (#204 failed this way). --omit=optional stays:
+            # it keeps out the agent SDK's ~290 MB native CLI binaries. Majors of typescript are
+            # a deliberate change of their own (validate.yml, "Hook scripts type-check").
+            ignore = [
+              {
+                dependency-name = "typescript";
+                update-types = [ "version-update:semver-major" ];
+              }
+            ];
           }
         ];
       };
