@@ -39,6 +39,16 @@
         # pins rot silently; Dependabot bumps them and its PR goes through `validate` and the
         # ruleset before it merges.
         dependabot.enable = true;
+        # The root package-lock.json (dev-only: the hook type-check's TypeScript and agent-sdk
+        # types). Weekly, one grouped PR; repo-kit adds the 7-day cooldown to every entry.
+        dependabot.updates = [
+          {
+            package-ecosystem = "npm";
+            directory = "/";
+            schedule.interval = "weekly";
+            groups.npm.patterns = [ "*" ];
+          }
+        ];
       };
 
       perSystem =
