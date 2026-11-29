@@ -152,7 +152,7 @@ jobs:
       #
       # Pins, all exact, from package-lock.json via `npm ci` (integrity-checked):
       #   - claude-agent-sdk 0.3.296: its `claudeCodeVersion` is 2.1.296. It now LAGS the CLI
-      #     pin (.github/claude-cli-version, 2.1.323 since 2026-11-19): only the hook TYPES
+      #     pin (.github/claude-cli-version): only the hook TYPES
       #     come from it. Raising it is a package-lock change of its own.
       #   - typescript 6.0.3: the last JavaScript tsc. 7.x is native and arrives as an
       #     optionalDependency (@typescript/typescript-<platform>), which --omit=optional drops.
