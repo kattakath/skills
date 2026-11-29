@@ -32,7 +32,7 @@ const GOOGLE = /google|gmail|gdrive/i;
 /** The right Kattakath Workspace call for a foreign write, by its bare tool name.
  * @type {Array<[RegExp, string]>} */
 const INSTEAD = [
-  [/^create_file$/, "drive_create_file (the house-style upload: base64Content + contentMimeType, conversion left on)"],
+  [/^create_file$/, "drive_create_file (a new Doc: house-style Markdown as textContent, contentMimeType text/markdown; never a .docx)"],
   [/^copy_file$/, "drive_copy_file"],
   [/^update_file$/, "drive_create_file for a new file, or docs_update_doc to edit a Doc"],
   [/^(send_message|reply|forward)$/, "gmail_create_draft (mail is drafted, never sent; the user sends)"],

@@ -1,20 +1,22 @@
 # house-style
 
-Builds a Google Doc or a PDF in one fixed house style from a script. Markdown goes in. Out
-comes a styled Word file that Google Drive converts into a native Google Doc, or a tagged
-PDF/UA-1 file. Both read the same style file, so they cannot drift apart.
+Builds a Google Doc or a PDF in one house style from Markdown. A Google Doc is created
+**natively** through the Kattakath Workspace connector: Drive imports the Markdown, and **no
+.docx is ever built or uploaded**. A PDF is a tagged PDF/UA-1 file set by a Typst theme that
+reads the one style file.
 
 ## Why this exists
 
 The style was first applied by hand, request by request, and the same faults kept coming back.
-Three findings (2026-11-14) decided the design:
+The findings that decided the design:
 
-- **The Docs API cannot insert a page-number or page-count field.** A Word `PAGE` /
-  `NUMPAGES` field does convert into a real one on import, including "different first page".
-- **A font change through the Docs API silently erases bold**, because bold is a weight and a
-  font family set without one resets every run to 400. A generated file has no such trap.
-- **The Doc and the PDF had two themes** (blue and purple, two diagram fonts) because each was
-  styled separately. One `style.json` now feeds both.
+- **A font change through the Docs API silently erases bold** (2026-11-14), because bold is a
+  weight and a font family set without one resets every run to 400.
+- **The Docs API cannot insert a page-number or page-count field** (2026-11-14).
+- **The Doc and the PDF had two themes** because each was styled separately. One `style.json`
+  now feeds the PDF, and the Title Case rules in `common.py` feed both.
+- **No .docx, ever** (operator ruling, 2026-11-28). 1.0.x built a Word file for Drive to
+  convert. It is gone: a Doc is made natively from Markdown through Kattakath Workspace.
 
 ## What it ships
 
@@ -26,7 +28,7 @@ All under `skills/house-style/`:
 | `typst/local/house-style/1.0.0/` | A Typst package. `style.json` is **the style**; `base.typ` turns it into tokens (colours, fonts, the Material 3 print scale, spacing); `document.typ` is the long-form layout |
 | `fonts/` | Google Sans and JetBrains Mono static files, each with its `OFL.txt` |
 | `scripts/common.py` | Loads the style and the identity config; Title Case |
-| `scripts/gdoc.py` | `Markdown -> .docx` for Drive to convert |
+| `scripts/doc_md.py` | Markdown → Title-Cased Markdown, sent as `textContent` (`text/markdown`) to `drive_create_file` |
 | `scripts/pdf.py` | `Markdown -> PDF/UA-1` through pandoc and Typst |
 | `scripts/font_probe.py` | Reads a PDF and reports which font drew each diagram character, and at what width |
 
@@ -34,27 +36,29 @@ The package is importable by any Typst document (`--package-path` at the `typst`
 layout kept elsewhere, such as a résumé theme, takes its fonts and tokens from here instead of
 keeping a copy.
 
+## Measured, not assumed
+
+- **The native Doc route** (2026-11-28): `drive_create_file` with `textContent` +
+  `contentMimeType: text/markdown` returned a `application/vnd.google-apps.document` owned by
+  the Workspace account. Headings, both tables, a box-drawing diagram in a fenced block and a
+  list came back intact in the Doc's own Markdown export.
+- **Open gap:** the connector's Docs server answered "Document not found or unavailable" for
+  Docs the Drive server created, so `docs_update_doc` cannot yet apply the house fonts and
+  colours to one. The Doc keeps Google's default styles until the portal fixes that.
+- **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
+  nothing else; every diagram character comes from one font at one width; no table that fits
+  on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).
+- **The résumé that imports the package** renders the same 5 pages with identical text as it
+  did from its own copy of the tokens.
+
 ## Why not an existing tool
 
 - **typix** (a Nix flake for Typst) builds one fixed project inside a flake. This needs a
   command that turns any Markdown file into a PDF at run time, also where Nix is absent.
 - **The Google Sans in nixpkgs' `google-fonts`** is the variable font. The PDF theme uses
   static cuts, including the 17pt optical size, so the fonts are vendored with their licences.
-- **A pandoc reference document or template alone** cannot express the table formatting, the
-  diagram centring, the details block or Title Case. pandoc still does both conversions.
-
-## Measured, not assumed
-
-- **A converted `.docx` keeps:** both fonts by name, heading spacing, keep-with-next, table
-  shading and borders, column widths, "row cannot split", repeated header rows and the footer
-  fields. Checked by exporting the converted Doc to PDF.
-- **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
-  nothing else; every diagram character comes from one font at one width; no table that fits
-  on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).
-- **The résumé that imports the package** renders the same 5 pages with identical text as it
-  did from its own copy of the tokens.
-- **Moving the style into one file changed nothing in the Doc**: the Word file's document,
-  styles and footer parts are byte-identical before and after.
+- **Drive's own Markdown import** is the Doc route: it beat 1.0.x's pandoc → .docx →
+  conversion because the operator ruled out .docx files, and it needs no local dependency.
 
 ## Install
 
@@ -64,8 +68,7 @@ keeping a copy.
 
 ## Requirements
 
-`pandoc`; Python 3 with `python-docx` for Docs; `typst` (command or Python package) for PDF;
-`pdfminer.six` for the probe. Uploading goes through the `kattakath-workspace` plugin's
-`drive_create_file`, which converts a .docx to a native Doc by default (measured 2026-11-28).
-Its hook refuses the other Google connectors' writes: one upload through the claude.ai Google
-Drive connector landed in a different account.
+- **Doc:** Python 3 and the `kattakath-workspace` plugin's connector. Its hook refuses the
+  other Google connectors' writes: one upload through the claude.ai Google Drive connector
+  landed in a different account (2026-11-28).
+- **PDF:** `pandoc`; `typst` (command or Python package); `pdfminer.six` for the probe.
