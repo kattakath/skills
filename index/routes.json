@@ -335,7 +335,7 @@
         "house-style",
         "kattakath-workspace"
       ],
-      "note": "Markdown -> a native Doc through Kattakath Workspace's drive_create_file (text/markdown import; never a .docx, operator ruling 2026-11-28), or -> Typst -> PDF/UA-1 from style.json. The Doc keeps Google's default styles for now: the connector's Docs server cannot open Drive-created Docs (measured 2026-11-28)."
+      "note": "Markdown -> a native Doc through Kattakath Workspace's drive_create_file (text/markdown import; never a .docx, operator ruling 2026-11-28), or -> Typst -> PDF/UA-1 from style.json. The Doc keeps Google's default styles: the connector's Docs server reads no Doc under the account's existing grant, which the operator keeps (measured 2026-11-28)."
     },
     {
       "goal": "Work in Gmail, Calendar, Drive, Docs, Sheets or Slides from Claude",
