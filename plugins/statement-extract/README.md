@@ -141,11 +141,7 @@ or one with shuffled arguments, produce identical bytes.
   - a source hash per function (`tests/golden/frozen.json`);
   - the legacy extractors' own keys over every fixture (`tests/golden/legacy-keys.json`).
 - Measured on 40 fixture cases (24 QFX, 5 PDF, 11 Wise CSV): **identical keys**.
-- Measured on the operator's **58 real PDF statements**, locally and counts only: **identical
-  key sets** for 24/24 Desjardins (654 keys) and 34/34 Scotiabank chequing (776 keys).
-- Measured on the operator's **6 real Wise CSV exports** (2 empty), counts only: **identical
-  key sets**, 6/6 files, 1,440 keys. A shorter CAD export's 139 keys and payloads are all
-  identical to the matching rows of the full export.
+- Also verified against real statements locally, counts only; the counts stay out of this public README.
 - QFX display fields differ in two cases only:
   - whitespace is collapsed for display;
   - a timezone-bearing date shows the day as written. The key keeps the legacy UTC day.
@@ -256,7 +252,7 @@ amount = "72.43"
   The **2021 print** adds a 3-digit Transaction Number column (kept out of the description, so
   out of the key) and splits Credit Charges into purchase and cash-advance interest lines. Its
   row grammar is chosen only when that column header is present, so the frozen 2022+ path is
-  unchanged: 24/24 real statements keep identical key sets (654 keys).
+  unchanged (key sets checked against real statements locally).
 - **Scotiabank closed chequing:** direction comes from the running balance, and every row
   must chain. Detail lines attach by indentation. An accounts-file last4 that disagrees with
   the header is refused (`header_last4`).
@@ -264,9 +260,9 @@ amount = "72.43"
   from its QFX: the adapters exist so whatever statement is available can be extracted.
   Coverage by two types for the same period is rare. Feed one source per period, because
   their keys differ and `--seen` cannot dedupe across them.
-- **Measured on the operator's real PDFs (R3b, counts only):** every one of 34 statements across
-  5 banks is `proven`. Where a QFX covers the same period, the rows match it, except for rows the
-  PDF does not print (a $0.00 interest line, rows on a shared boundary day).
+- **Checked against real PDFs locally (R3b, counts only):** every one is
+  `proven`. Where a QFX covers the same period, the rows match it, except for rows the PDF does
+  not print (a $0.00 interest line, rows on a shared boundary day).
 - **Date basis:** PDF adapters key on the **posting** date and also emit `transaction_date`.
   TD's and Scotiabank's QFX `DTPOSTED` is the **transaction** date, so a consumer joining the two
   should join on `transaction_date`.
@@ -274,7 +270,7 @@ amount = "72.43"
   Scotiabank LOC prints the card layout). Its bytes enter the adapter's sha256.
 - **`chain_across_statements`:** one account's back-to-back statements in a run must hand
   over the balance exactly. "Back to back" means a gap of 1–3 days, because cycles end on
-  weekends and holidays (28 real hand-overs measured). The same month delivered twice is
+  weekends and holidays (measured on real hand-overs). The same month delivered twice is
   counted once (`dup_in_run`), and both copies must agree. TD chequing periods overlap by one day
   (gap 0), so its hand-overs are not judged yet: no consecutive months were available to measure. A broken hand-over refuses the
   **whole run**, even with `--keep-going`, as a key collision does: either file could be
@@ -288,10 +284,9 @@ amount = "72.43"
   dates, direction from the column, a balance on every row, and the Account Summary's **counts**
   as well as totals tied (`summary_counts`). Keyed `content-occurrence/1`: `statement-line/1`
   stays reserved for the closed personal account.
-- **Measured on the operator's older real PDFs (counts only):** 7/7 proven, one claimant each
-  (Desjardins 2021 ×2, TD 2021 ×1, TD 2018 ×3, Scotiabank 2020 ×1). The 72 statements the touched
-  adapters already read (24 Desjardins, 8 TD, 40 Scotiabank) keep the same status, row count and
-  key set.
+- **Checked against older real PDFs locally (counts only):** each is
+  proven with one claimant, and the statements the touched adapters already read keep the same
+  status, row count and key set.
 - **Not yet exercised:** the Desjardins grammar carries the French labels from the legacy
   extractor, but every real statement measured was English, and no fixture covers French.
 
@@ -334,11 +329,9 @@ consumer that ignores unknown record types is unaffected.
 - **NSLSC rows are real transactions**, so that adapter also emits a `proven` statement. A row's
   amount is its **principal** movement (holder view: a disbursement is negative), because the
   printed balance is principal only. A payment's interest share is checked, not emitted.
-- **Measured on the operator's documents (counts only):** CIBC details 1 position, 1 balance and
-  11 terms, 5 checks; BMO details 1 position, 1 + 14, 4 checks; TD annual 1 position, 6 + 10,
-  8 checks (its byte-identical second copy dedupes to the same position); NSLSC 1 proven
-  statement with 12 rows plus 1 position with 2 balances. All `structural`. The scanned annual
-  and discharge/payout statements still refuse as a scan (exit 3).
+- **Checked against real documents locally (counts only):** each adapter's
+  positions come out `structural`, and a byte-identical second copy dedupes to the same
+  position. A scanned statement still refuses as a scan (exit 3).
 - **Not yet covered:** a CIBC details page's payment history is checked but not emitted as rows
   (it overlaps any future mortgage statement and has no opening balance to prove it).
 
