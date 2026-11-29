@@ -1,24 +1,24 @@
 ---
 name: house-style
 description: >-
-  Create a Google Doc or a PDF in the operator's fixed house style by RUNNING A SCRIPT, never by
-  applying style rules by hand, through Docs API edits, or by printing HTML from a browser. One
-  style file feeds both outputs: Google Sans, JetBrains Mono for diagrams, Material blue titles,
-  tinted table title rows, Title Case titles, page numbers. Markdown in; out comes a .docx that
-  Google Drive converts into a Google Doc, or a tagged PDF/UA-1 file. Use when the user says
-  "create a Google Doc", "put this in Google Docs", "make a PDF of this", "export this as a PDF",
-  "write this up as a Doc / PDF", "generate a report / plan / architecture / memo / proposal",
-  or asks for a document "in my style" or "the house style". Also use before any attempt to
-  style a Google Doc with updateTextStyle / updateParagraphStyle batches. Not for résumés.
+  Create a Google Doc or a PDF in the operator's house style from Markdown, by RUNNING A SCRIPT,
+  never by applying style rules by hand or printing HTML from a browser. A Google Doc is made
+  NATIVELY through the Kattakath Workspace connector (Markdown imported by drive_create_file):
+  NEVER a .docx, never a base64 upload. A PDF is a tagged PDF/UA-1 file from a Typst theme:
+  Google Sans, JetBrains Mono for diagrams, Material blue titles, tinted table title rows, Title
+  Case titles, page numbers. Use when the user says "create a Google Doc", "put this in Google
+  Docs", "make a PDF of this", "export this as a PDF", "write this up as a Doc / PDF", "generate
+  a report / plan / architecture / memo / proposal", or asks for a document "in my style" or
+  "the house style". Also use before building or uploading any .docx for a Google Doc (don't)
+  or styling a Doc with updateTextStyle batches. Not for résumés.
 ---
 
-# House style: Google Docs and PDF from one definition
+# House style: native Google Docs and PDF from one Markdown source
 
 The style is data. `typst/local/house-style/1.0.0/style.json` holds the two fonts and five
-colours; `scripts/gdoc.py` and `scripts/pdf.py` apply them. Do not restate the style in a
-prompt, do not restyle a Doc through the Docs API, and do not build a PDF another way. Styling
-by hand took a full session of corrections and still could not add page numbers or keep tables
-on one page.
+colours; `scripts/pdf.py` applies them to a PDF, and `scripts/doc_md.py` prepares the Markdown a
+Google Doc is imported from. Do not restate the style in a prompt and do not build a PDF another
+way.
 
 ## 1. Write the content as Markdown
 
@@ -35,40 +35,42 @@ an empty header row, directly under the title:
 | **Date** | … |
 ```
 
-## 2a. Google Doc
+## 2a. Google Doc: native, through Kattakath Workspace
 
-Needs `pandoc` and `python-docx`. Where `$HOUSE_STYLE_PYTHON` is set, it names an interpreter
-that has them; use it for every script here.
+**NEVER build a .docx and NEVER upload one** (operator ruling, 2026-11-28: "ALWAYS it should
+directly use Google Docs connector provided by Kattakath Workspace. NEVER docx files"). The Doc
+is created natively from the Markdown:
 
 ```bash
-${HOUSE_STYLE_PYTHON:-python3} scripts/gdoc.py report.md report.docx
+python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PDF
 ```
 
-- **Import it through the `kattakath-workspace` plugin's connector, and only that one:**
-  `drive_create_file` with `title`, `base64Content` (the .docx) and `contentMimeType`
-  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
-  - **Leave `disableConversionToGoogleType` unset.** Conversion is the default, and Drive
-    returns `mimeType: application/vnd.google-apps.document`, a native Doc. Measured
-    2026-11-28: this converts, and so does the deprecated `content` + `mimeType` pair. Only
-    `disableConversionToGoogleType: true` keeps a `.docx`, and a `pregeneratedId` requires that
-    flag.
+- **Create it with the `kattakath-workspace` plugin's `drive_create_file`, and only that
+  connector:** `title`, `textContent` (the prepared Markdown) and `contentMimeType`
+  `text/markdown`. Leave `disableConversionToGoogleType` unset.
+  - **Measured 2026-11-28:** Drive returns `mimeType: application/vnd.google-apps.document`,
+    owned by the Workspace account. Headings, tables (including the details block), the
+    fenced diagram and bullets round-trip: the Doc's own Markdown export
+    (`drive_download_file_content`, `exportMimeType: text/markdown`) matches the source.
   - **No other Google connector writes the Doc.** The claude.ai Google Drive connector can be
-    signed in to a different account. One upload through it landed there (2026-11-28), and
-    kattakath-workspace's hook now refuses its write tools.
-  - **The route is kattakath-workspace's job.** Its skill names it; don't copy the steps here.
-- **Check the owner.** The script prints the account it expects to own the Doc. A different
-  `owner` in Drive's reply means the upload went to the wrong account.
-- **Check the rendered result, not the API reply.** Export the Doc to PDF and run
-  `python3 scripts/font_probe.py exported.pdf`. Every diagram page must list **one** monospace
-  font with **one** width for letters and for each of `─ │ ┌ ┐ └ ┘ ┬ ┴ ▼ ▲ →`. Then look at the
-  first pages.
-  - **A known failure to look for:** in a 2026-11-28 probe, Google's renderer drew one
-    diagram glyph in **MS-Gothic** at width 1000 against the mono's 600. The body and code fonts
-    survived. A second font in a diagram means its borders drift, so check, don't assume.
+    signed in to a different account, and kattakath-workspace's hook refuses its writes.
+- **Check the owner** in the reply: it must be the account in the identity config's `owner`.
+- **Check the content** with that Markdown export, and look at the first page.
+
+### What the Doc does NOT get yet
+
+- **The house fonts and colours.** An imported Doc carries Google's default styles. Styling it
+  means `docs_update_doc`, and **the connector's Docs server cannot open a Doc the Drive server
+  created**: `docs_read_doc` answered "Document not found or unavailable" for two Drive-created
+  Docs (2026-11-28), so it cannot read the indices a style batch needs. Until that is fixed in
+  the portal, do not hand-style the Doc and do not fall back to a .docx.
+- **Page numbers.** The Docs API has no request that inserts a page-number field.
+- **When the look matters, make the PDF** (2b) and say so.
 
 ## 2b. PDF
 
-Needs `pandoc`, and `typst` (the command, or the Python package).
+Needs `pandoc`, and `typst` (the command, or the Python package). Where `$HOUSE_STYLE_PYTHON` is
+set, it names an interpreter that has them.
 
 ```bash
 ${HOUSE_STYLE_PYTHON:-python3} scripts/pdf.py report.md report.pdf
@@ -77,15 +79,16 @@ ${HOUSE_STYLE_PYTHON:-python3} scripts/pdf.py report.md report.pdf
 - `--footer "Text"` sets the left side of the page footer; it defaults to the title. Use it for
   a confidentiality line.
 - **Check:** `pdffonts report.pdf` lists only `GoogleSans…` and `JetBrainsMono…`, all
-  `CID TrueType`. Then look at the first pages and every diagram page. For a PDF that software
-  will parse, also run the `ats-safe-pdf` plugin's `/pdf-check`.
+  `CID TrueType`. `python3 scripts/font_probe.py report.pdf` must show **one** monospace font
+  with **one** width on every diagram page. Then look at the first pages and every diagram page.
+  For a PDF that software will parse, also run the `ats-safe-pdf` plugin's `/pdf-check`.
 
 ## The identity comes from a config file
 
-**No name or account belongs in a script or a prompt.** Both scripts read a JSON config from
+**No name or account belongs in a script or a prompt.** The scripts read a JSON config from
 `--config`, `$HOUSE_STYLE_CONFIG`, or `$XDG_CONFIG_HOME/house-style/config.json`, which the
-operator's system configuration generates. Each script prints the config it used and the
-author it set. Without a config no author is set.
+operator's system configuration generates. `pdf.py` prints the config it used and the author it
+set. Without a config no author is set.
 
 ```json
 {"identity": {"author": "Full Name", "owner": "account@example.com"}}
@@ -95,35 +98,21 @@ author it set. Without a config no author is set.
 
 | Decision | Value | Lives in |
 |---|---|---|
-| Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` |
-| Colours | primary `#0B57D0`, tint `#E8F0FE`, border `#C4C7C5`, text `#1F1F1F`, meta `#444746` | `style.json` |
-| Title and section headings | Primary colour, regular weight | both |
-| Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` |
-| Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | both |
-| Details block | Label **column** tinted and bold, no header row | both |
-| Diagrams | Monospace bold, no background, centred as a block, kept on one page | both |
-| Page numbers | Doc: `page/total` bottom right, not on page 1. PDF: "Page N of M" beside the footer text | each script |
-| PDF type and spacing | Material 3 scale at 0.75pt per px, 1in side margins, a primary strip on the top edge | the Typst package (`base.typ`, `document.typ`) |
-| Doc sizes and spacing | Docs' default heading rhythm | `scripts/gdoc.py` |
-
-Why these cannot be left to a prompt, all measured:
-
-- **Docs' Consolas has no box-drawing or arrow glyphs.** They fall back to Arial at other
-  widths and every border drifts. JetBrains Mono has them all.
-- **The Docs API has no request that inserts a page-number field.** A Word field converts into
-  a real one on import.
-- **A blank line inserted through the Docs API inherits a heading style or a bullet.**
-- **HTML printed from a browser splits tables and leaves titles alone at the foot of a page.**
+| Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` (PDF) |
+| Colours | primary `#0B57D0`, tint `#E8F0FE`, border `#C4C7C5`, text `#1F1F1F`, meta `#444746` | `style.json` (PDF) |
+| Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
+| Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |
+| Diagrams | Monospace bold, no background, centred as a block, kept on one page | the Typst package |
+| Page numbers | "Page N of M" beside the footer text | the Typst package |
+| Type and spacing | Material 3 scale at 0.75pt per px, 1in side margins, a primary strip on the top edge | `base.typ`, `document.typ` |
 
 ## Limits
 
-- **A Google Doc build is a new document.** Drive cannot replace the content of an existing
-  Doc, so the link changes. Say so.
-- **Google Docs can still continue a table onto the next page.** It has no setting that keeps
-  a whole table together. The PDF keeps any table that fits on one page whole.
+- **A Google Doc is a new document each time.** Drive cannot replace an existing Doc's content
+  from Markdown, so the link changes. Say so. Edit an existing Doc with kattakath-workspace's
+  `docs_update_doc` instead (it asks first, C17).
 - **PDF/UA-1 is strict.** Typst refuses a document that skips a heading level (`##` straight to
   `####`). Fix the Markdown. `--no-ua` writes a tagged PDF without the claim, as a last resort.
-- **Word styles carry regular or bold only**, so Doc section headings are regular weight.
 - **Changing the style means changing `style.json`** (or the package's `document.typ` for PDF
   layout) and bumping this plugin's version, never adding a rule to a prompt.
 - **Other Typst layouts reuse the tokens**: `#import "@local/house-style:1.0.0": color, font,

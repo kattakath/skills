@@ -1,4 +1,4 @@
-"""Shared by gdoc.py and pdf.py: the style, the identity, and Title Case.
+"""Shared by doc_md.py and pdf.py: the style, the identity, and Title Case.
 
 The style is ONE file, the Typst package's style.json: the two fonts and five colours every
 output uses. The identity comes from a JSON config, so no person's name or account is written

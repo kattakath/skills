@@ -330,11 +330,12 @@
       "note": "Layers on Slack's own slack:slack-messaging skill; any connector, IDs looked up live; a PreToolUse hook refuses unfurling link labels and doubled footers."
     },
     {
-      "goal": "Create a Google Doc or a PDF in one fixed house style, with page numbers and aligned diagrams",
+      "goal": "Create a native Google Doc, or a house-style PDF with page numbers and aligned diagrams",
       "steps": [
-        "house-style"
+        "house-style",
+        "kattakath-workspace"
       ],
-      "note": "Markdown -> styled .docx that Drive converts, or -> Typst -> PDF/UA-1. One style.json feeds both; the style is data, not a prompt. Walked end to end 2026-11-14: converted Doc exported to PDF and the PDF build both checked for fonts, diagram widths and page breaks."
+      "note": "Markdown -> a native Doc through Kattakath Workspace's drive_create_file (text/markdown import; never a .docx, operator ruling 2026-11-28), or -> Typst -> PDF/UA-1 from style.json. The Doc keeps Google's default styles for now: the connector's Docs server cannot open Drive-created Docs (measured 2026-11-28)."
     },
     {
       "goal": "Work in Gmail, Calendar, Drive, Docs, Sheets or Slides from Claude",
