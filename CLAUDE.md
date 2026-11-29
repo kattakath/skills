@@ -97,13 +97,12 @@ brain-signals) against the hook types in `@anthropic-ai/claude-agent-sdk`, pinne
 run time. A new hook script in one of those plugins goes into `tsconfig.hooks.json`'s `files`.
 
 **The CLI pin is load-bearing — do not drop it back to bare `npx`.** It lives in ONE file,
-`.github/claude-cli-version`, read by `validate.yml`, `release-tags.yml` and the lines above
-(raised to 2.1.323 on 2026-11-19: 2.1.268 in release-tags rejected `userConfig.options`, and
-2.1.296 failed `--strict` on `engines`). Measured 2026-10-06 on
-this machine: bare `npx -y @anthropic-ai/claude-code --version` resolves to a **cached 2.1.197**,
-the local `claude` is **2.1.278**, and CI pins **2.1.268**. Three different CLIs, and the
-unpinned command is none of them — so "matching it locally" was false while this said `npx` alone.
-Raise it by editing that one file.
+`.github/claude-cli-version`, read by `validate.yml`, `release-tags.yml` and the lines above.
+Don't restate its value anywhere; a copy goes stale on the next bump. Why the pin: bare `npx -y
+@anthropic-ai/claude-code` resolves to whatever CLI npm has **cached**, which matched neither
+the local `claude` nor CI's pin when measured (2026-10-06: three different CLIs). Older pins
+also failed for real: one rejected `userConfig.options`, another failed `--strict` on
+`engines`. Raise it by editing that one file.
 
 This is otherwise exactly what `.github/workflows/validate.yml` runs. Plugins with test suites
 (`userscript-lab`, `mac-app-send`, `skill-curator`, `nix-flake-kit` and others) have their own commands in that workflow; check it
