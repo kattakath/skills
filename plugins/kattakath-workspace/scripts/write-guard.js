@@ -301,6 +301,13 @@ const RULES = [
         const q = quote(typeof p === 'string' ? p : JSON.stringify(p), 60);
         return q === '""' ? '(a blank value)' : q;
       };
+      // The one carve-out (operator, 2026-11-29, for agentic-jobseek's unattended weekly run):
+      // drive_create_file stays silent when EVERY parent is a string that EXACTLY equals an id in
+      // $KATTAKATH_WS_TRUSTED_PARENTS (comma-separated; nix-config's launchd job sets it). Unset or
+      // empty means no carve-out; one untrusted or non-string parent still asks. native-doc-guard
+      // still denies a .docx or base64 document whatever the folder.
+      const trusted = new Set(String(process.env.KATTAKATH_WS_TRUSTED_PARENTS || '').split(',').map((s) => s.trim()).filter(Boolean));
+      if (tool === 'drive_create_file' && parent.length && trusted.size && parent.every((p) => typeof p === 'string' && trusted.has(p.trim()))) return null;
       if (parent.length) return `saves${title} into folder(s) ${parent.map(shown).join(', ')}, which may be shared or owned by someone else`;
       if (tool === 'drive_copy_file') return `copies file ${quote(args.fileId)}${title} into the ORIGINAL's folder (no parentId), which may be shared or owned by someone else`;
       return null;

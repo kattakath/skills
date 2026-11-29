@@ -60,6 +60,18 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
   `createItem`, `moveItem` or `updateFormInfo`; C8 only when every label-ish value is a user
   label `Label_<digits>`; C10 only when no parent-like key carries a value. Keys are matched
   case- and underscore-insensitively (`label_ids`, `parent_id`, `delete_item`).
+- **C10's one carve-out: trusted parents** (operator, 2026-11-29, for agentic-jobseek's
+  unattended weekly run, where an ask is refused).
+  - **When it applies:** only to `drive_create_file`, and only when EVERY parent is a string
+    that exactly equals an id in `$KATTAKATH_WS_TRUSTED_PARENTS` (comma-separated).
+  - **Where the value lives:** nix-config's launchd job sets it, so no id is in this repo.
+  - **When it still asks:**
+    - the variable is unset or empty;
+    - any parent is untrusted, or there's a mix of trusted and untrusted;
+    - a parent is a prefix or substring of a trusted id, or isn't a string;
+    - the call is a `drive_copy_file`.
+  - **No effect on documents:** native-doc-guard (G1) still denies a .docx or base64 document
+    in any folder.
 - **Fails closed:** unreadable input, a missing or unknown `action`, unparseable arguments,
   or a tool with no rule → `ask`. It never emits `allow`, and always exits 0.
 - **Prompt text is sanitized** by `scripts/sanitize.js`, shared with the locator: no

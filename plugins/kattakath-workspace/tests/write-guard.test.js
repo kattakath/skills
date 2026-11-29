@@ -257,6 +257,36 @@ test("C10: a parent folder asks; a copy asks even without one", () => {
   asks(call("drive_copy_file", { fileId: "F", parentId: "FOLDER1" }), "C10");
 });
 
+/** Run fn with KATTAKATH_WS_TRUSTED_PARENTS set to v (undefined = unset), then restore it. */
+function withTrusted(v, fn) {
+  const key = "KATTAKATH_WS_TRUSTED_PARENTS";
+  const saved = process.env[key];
+  if (v === undefined) delete process.env[key];
+  else process.env[key] = v;
+  try {
+    fn();
+  } finally {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  }
+}
+
+test("C10 trusted parents: silent only when EVERY parent exactly matches KATTAKATH_WS_TRUSTED_PARENTS", () => {
+  withTrusted("STRAT1, OTHER2", () => {
+    silent(call("drive_create_file", { title: "a", textContent: "# x", contentMimeType: "text/markdown", parentId: "STRAT1" }));
+    silent(call("drive_create_file", { title: "a", parents: ["STRAT1", "OTHER2"] }));
+    asks(call("drive_create_file", { title: "a", parentId: "UNTRUSTED" }), "C10");
+    asks(call("drive_create_file", { title: "a", parents: ["STRAT1", "UNTRUSTED"] }), "C10"); // mixed
+    asks(call("drive_create_file", { title: "a", parentId: "STRAT1X" }), "C10"); // a prefix is not a match
+    asks(call("drive_create_file", { title: "a", parentId: "STRAT" }), "C10"); // nor is a substring
+    asks(call("drive_create_file", { title: "a", parentId: { id: "STRAT1" } }), "C10"); // not a string
+    asks(call("drive_copy_file", { fileId: "F", parentId: "STRAT1" }), "C10"); // copies always ask
+  });
+  withTrusted(undefined, () => asks(call("drive_create_file", { title: "a", parentId: "STRAT1" }), "C10"));
+  withTrusted("", () => asks(call("drive_create_file", { title: "a", parentId: "STRAT1" }), "C10"));
+  withTrusted(" , ", () => asks(call("drive_create_file", { title: "a", parentId: "" + "STRAT1" }), "C10"));
+});
+
 test("C10 negative: a new file in My Drive root stays silent", () => {
   silent(call("drive_create_file", { title: "a", textContent: "x" }));
   silent(call("drive_create_file", { title: "a", parentId: "" }));
