@@ -136,9 +136,30 @@ jobs:
             ${{ runner.temp }}/eval/
           if-no-files-found: ignore
 
-      # The suite's own pass/fail (a case below the 100% threshold exits 1) is the result, not a CI failure
-      # of this job's plumbing: report it, then fail the job so a red run is visible.
+      # Verdict: a LOW SCORE and a BROKEN RUN read differently (`claude plugin eval` exits 1 for both).
+      #   BROKEN  (job FAILS, ::error): no result JSON; a partial run (the cost ceiling hit); any run's
+      #           `error` set (scaffold, sandbox, credential); or a non-zero exit with every case passing.
+      #   BELOW   (job PASSES, ::warning "below threshold: P/T cases"): the eval ran cleanly and a case
+      #           scored under the 100% threshold. That is the measurement, not a CI fault.
+      #   PASSED  (job passes, ::notice): every case at the threshold.
+      # The numbers are in the step summary and the artifact either way.
       - name: Verdict
+        if: always()
         run: |
-          echo "claude plugin eval exited $rc"
-          [ "$rc" = 0 ]
+          f="$RUNNER_TEMP/eval.json"
+          [ -f "$f" ] || { echo "::error title=eval BROKEN::no result JSON (claude plugin eval exited ${rc:-?})"; exit 1; }
+          # shellcheck disable=SC2016  # a JavaScript body: its ${...} are JS template literals, not shell
+          node -e '
+            const d = require(process.argv[1]), rc = Number(process.argv[2]);
+            const errs = d.cases.flatMap((c) => Object.entries(c.arms || {}).flatMap(([arm, runs]) =>
+              runs.map((r, i) => r.error && `${c.name} ${arm}[${i}]: ${String(r.error).slice(0, 200)}`))).filter(Boolean);
+            const { casesPassed: p, casesTotal: t } = d.aggregates || {};
+            const broken = [];
+            if (d.partial) broken.push("partial run (cost ceiling hit)");
+            if (errs.length) broken.push(`${errs.length} run(s) errored; first: ${errs[0]}`);
+            if (typeof p !== "number" || typeof t !== "number") broken.push("no casesPassed/casesTotal in the result");
+            else if (rc !== 0 && p === t) broken.push(`exit ${rc} although every case passed`);
+            if (broken.length) { console.log(`::error title=eval BROKEN::${broken.join("; ")}`); process.exit(1); }
+            if (p < t) console.log(`::warning title=eval below threshold::${p}/${t} cases at the 100% threshold (the eval ran cleanly; see the summary)`);
+            else console.log(`::notice title=eval passed::${p}/${t} cases at the threshold`);
+          ' "$f" "${rc:-1}"

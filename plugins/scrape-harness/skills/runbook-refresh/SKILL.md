@@ -1,6 +1,6 @@
 ---
 name: runbook-refresh
-description: Update a scrape-harness project's data the one declared way — `nix run .#refresh` (the consumer's refresh app), else `<cli> refresh` — instead of assembling crawl-lists / fetch-ads runs by hand. Use when the operator says "sync", "sync the listings", "update the data", "refresh", "pull new listings", "get new ads" or "pull new ads", or asks for the latest data from the site, and the project's pipeline declares [crawl.refresh].
+description: Update a scrape-harness project's data by RUNNING its one declared refresh — start at once with the offline `<cli> refresh --dry-run`, then `nix run .#refresh` (the consumer's refresh app), else `<cli> refresh` — never by assembling crawl-lists / fetch-ads runs by hand. Use when the operator asks to update, refresh or sync the data or the listings ("sync", "sync the listings", "update the data", "refresh", "pull new listings", "get new ads", "pull new ads"), or asks for the latest data from the site, and the project's pipeline declares [crawl.refresh].
 ---
 
 # Refresh: one command, one approval
@@ -16,12 +16,14 @@ file) under ONE bounded Touch ID approval, with every safety on. Never rebuild i
    preflight, the secrets (by Keychain item NAME, through `secret exec`) and the run for you.
 2. **Else the CLI**: `<cli> refresh`, with the sequence in [Without the app](#without-the-app).
 
-Always look first: `<cli> refresh --dry-run` (or `nix run .#<cli> -- refresh --dry-run`) prints the steps
-and the bounds. Nothing is sent.
+**Act first, offline.** The request IS the instruction to start: run `<cli> refresh --dry-run` (or
+`nix run .#<cli> -- refresh --dry-run`) right away, without asking. It sends nothing; it prints the
+steps and the bounds the operator will be asked to approve. Do not stop at describing the command.
 
 ## With the app
 
-1. **Warn the operator** that running it asks for their OK (the guard), and may end with a plan to sign.
+1. **Show the dry run's bounds and warn the operator**: running the app asks for their OK (the guard),
+   and may end with a plan to sign (Touch ID).
 2. `nix run .#refresh`. The exit code is the CLI's:
    - **0**: done. Report the end summary (each step's list{} / ads{}).
    - **10**: no live approval. It printed a `plan_hash`. Follow **runbook-approve** steps 2–4 for
