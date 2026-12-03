@@ -186,6 +186,25 @@
       "source": "./plugins/ci-watch"
     },
     {
+      "name": "disk-cleanup",
+      "description": "Operator-approved disk cleanup on a Mac, thin over the fleet's read-only disk-report: present its SAFE / ASK / KEEP plan with each item's native cleaner from the report's JSON, get SAFE approved as one batch and every ASK item one by one, run only the approved cleaners, and show before/after. A PreToolUse guard, active only in the session that saved a plan, asks before a removal that reaches a KEEP item or leaves the approved paths.",
+      "author": {
+        "name": "Ismail Kattakath"
+      },
+      "category": "productivity",
+      "keywords": [
+        "macos",
+        "disk-space",
+        "cleanup",
+        "apfs",
+        "guard",
+        "approval"
+      ],
+      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/disk-cleanup",
+      "license": "MIT",
+      "source": "./plugins/disk-cleanup"
+    },
+    {
       "name": "empire",
       "description": "Bring an unflaked repo up to a verified standard in an isolated worktree, implement inside one repo with memory that survives the session, and research a decision across parallel read-only lanes with a deterministic Senate workflow.",
       "author": {

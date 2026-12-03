@@ -291,6 +291,11 @@ jobs:
       - name: mac-app-send guard cases
         run: bash plugins/mac-app-send/tests/guard-cases.sh
 
+      # disk-cleanup's guard is the human gate in front of every removal during a cleanup:
+      # must-ASK (KEEP, outside the plan, unapproved cleaner, halt) and must-ALLOW halves.
+      - name: disk-cleanup guard cases
+        run: node --test plugins/disk-cleanup/tests/*.test.js
+
       # mail-cloak's guard is the human gate in front of every email, so both halves are
       # pinned: every send.sh run and every raw SMTP bypass must ASK, and reading or grepping
       # the same words must stay quiet. The egress and send cases feed fixed documentation

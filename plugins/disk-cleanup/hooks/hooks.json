@@ -1,0 +1,17 @@
+{
+  "description": "disk-cleanup: binds a disk-cleanup-plan call to the calling session, then, only in a session with an active plan, asks before a removal that reaches a KEEP item or leaves the approved items, and before any cleaner the operator did not approve.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/disk-cleanup-guard.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
