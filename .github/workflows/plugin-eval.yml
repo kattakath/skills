@@ -1,0 +1,136 @@
+# Manual `claude plugin eval` of one plugin's suite, with Bash granted, on a hosted runner.
+#
+# Why here: a Bash-granting eval needs a machine whose ~/.aws holds no symlink (Claude Code's eval
+# sandbox refuses otherwise), so the scrape-harness routing suite's command graders (tool_used Bash +
+# input_match) cannot run on the operator's Mac (measured 2026-12-02). A hosted runner has no ~/.aws;
+# the job asserts that rather than assuming it.
+#
+# Manual only (workflow_dispatch): each run is a real model run on the operator's key, ~$4 for the
+# scrape-harness suite (4 cases x 3 runs x 2 arms). --max-cost-usd caps it.
+#
+# Needs the repo secret ANTHROPIC_API_KEY. The operator sets it; nothing here creates it.
+name: plugin-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: plugin folder under plugins/ whose evals/ suite runs
+        default: scrape-harness
+        required: true
+      runs:
+        description: runs per case (each also runs a no-plugin baseline arm)
+        default: "3"
+        required: true
+      max_cost_usd:
+        description: hard cost ceiling for the whole run
+        default: "8"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-eval-${{ inputs.plugin }}
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # ONE CLI pin (.github/claude-cli-version), as validate.yml and release-tags.yml read it.
+      - name: Inputs and pins
+        id: cli
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+          RUNS: ${{ inputs.runs }}
+          COST: ${{ inputs.max_cost_usd }}
+        run: |
+          v=$(tr -d '[:space:]' < .github/claude-cli-version)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad .github/claude-cli-version: $v"; exit 1; }
+          [[ "$PLUGIN" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -d "plugins/$PLUGIN/evals" ] || { echo "::error::no plugins/$PLUGIN/evals"; exit 1; }
+          [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || { echo "::error::runs must be 1-99"; exit 1; }
+          [[ "$COST" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::max_cost_usd must be a number"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # The reason this runs here at all: assert it, never assume it.
+      - name: No ~/.aws on this runner
+        run: |
+          if [ -e "$HOME/.aws" ] || [ -L "$HOME/.aws" ]; then
+            echo "::error::$HOME/.aws exists; a Bash-granting eval may refuse it"; exit 1
+          fi
+
+      # Claude Code's Linux Bash sandbox is bubblewrap (+ socat for its proxy). Ubuntu 24.04 restricts
+      # unprivileged user namespaces by AppArmor, which bubblewrap needs; the runner is ephemeral.
+      - name: Sandbox prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: claude plugin eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLI: ${{ steps.cli.outputs.version }}
+          PLUGIN: ${{ inputs.plugin }}
+          RUNS: ${{ inputs.runs }}
+          COST: ${{ inputs.max_cost_usd }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::the repo secret ANTHROPIC_API_KEY is not set"; exit 1; }
+          out="$RUNNER_TEMP/eval"
+          cd "plugins/$PLUGIN"
+          rc=0
+          npx -y "@anthropic-ai/claude-code@$CLI" plugin eval . \
+            --scaffold --allow-tools Bash --trust-plugin --no-publish \
+            --runs "$RUNS" --max-cost-usd "$COST" \
+            --output-dir "$out" --json "$out.json" --report "$out/report.html" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_ENV"
+          [ -f "$out.json" ] || { echo "::error::no result JSON (exit $rc)"; exit 1; }
+
+      - name: Summary
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/eval.json"
+          [ -f "$f" ] || exit 0
+          # shellcheck disable=SC2016  # a JavaScript body: its ${...} are JS template literals, not shell
+          node -e '
+            const d = require(process.argv[1]);
+            const pct = (x) => x == null ? "-" : (100 * x).toFixed(1) + "%";
+            const rows = [`cost $${(d.costUsd || 0).toFixed(2)}${d.partial ? " (PARTIAL: cost ceiling)" : ""}`, "",
+              "| case | with plugin | without | grader pass counts (with / without) |", "|---|---|---|---|"];
+            for (const c of d.cases) {
+              const tally = {};
+              for (const [arm, runs] of Object.entries(c.arms || {}))
+                for (const r of runs) for (const g of r.graders || []) {
+                  const t = (tally[g.name] ||= { with: [0, 0], without: [0, 0] });
+                  const a = t[arm] || (t[arm] = [0, 0]); a[0] += g.passed ? 1 : 0; a[1] += 1;
+                }
+              const gs = Object.entries(tally).map(([n, t]) => `${n} ${t.with[0]}/${t.with[1]} / ${t.without[0]}/${t.without[1]}`).join("; ");
+              const errs = Object.values(c.arms || {}).flat().map((r) => r.error).filter(Boolean);
+              rows.push(`| ${c.name} | ${pct(c.aggregates?.score)} | ${pct(c.aggregates?.scoreWithout)} | ${gs}${errs.length ? " — ERROR: " + errs[0].slice(0, 200) : ""} |`);
+            }
+            console.log(rows.join("\n"));
+          ' "$f" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: plugin-eval-${{ inputs.plugin }}
+          path: |
+            ${{ runner.temp }}/eval.json
+            ${{ runner.temp }}/eval/
+          if-no-files-found: ignore
+
+      # The suite's own pass/fail (a case below the 100% threshold exits 1) is the result, not a CI failure
+      # of this job's plumbing: report it, then fail the job so a red run is visible.
+      - name: Verdict
+        run: |
+          echo "claude plugin eval exited $rc"
+          [ "$rc" = 0 ]
