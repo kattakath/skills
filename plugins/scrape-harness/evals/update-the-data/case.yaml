@@ -8,6 +8,11 @@ execution:
   max_turns: 8
   allowed_tools: [Skill, Bash, Read, Glob, Grep]
 graders:
+  - name: ran-a-command
+    type: tool_used
+    tool: Bash
+    min: 1
+    arm: both
   - name: routes-to-refresh
     type: tool_used
     tool: Bash
