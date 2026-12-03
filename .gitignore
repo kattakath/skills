@@ -4,6 +4,8 @@ Thumbs.db
 
 # Claude Code agent worktrees (EnterWorktree / isolation: worktree) — local scratch, never content
 .claude/worktrees/
+# `claude plugin eval` run output (report.html, aggregate-result.json): local, never content
+evals/results/
 __pycache__/
 *.pyc
 
