@@ -8,7 +8,10 @@
 # Manual only (workflow_dispatch): each run is a real model run on the operator's key, ~$4 for the
 # scrape-harness suite (4 cases x 3 runs x 2 arms). --max-cost-usd caps it.
 #
-# Needs the repo secret ANTHROPIC_API_KEY. The operator sets it; nothing here creates it.
+# Needs ONE credential, which the operator grants; nothing here creates either:
+#   - CLAUDE_CODE_OAUTH_TOKEN, the org secret nix-config already uses (preferred: one credential, not a
+#     second copy): add this repo to its selected repositories; or
+#   - ANTHROPIC_API_KEY, a repo secret (an API key, billed per token).
 name: plugin-eval
 
 on:
@@ -77,13 +80,18 @@ jobs:
 
       - name: claude plugin eval
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLI: ${{ steps.cli.outputs.version }}
           PLUGIN: ${{ inputs.plugin }}
           RUNS: ${{ inputs.runs }}
           COST: ${{ inputs.max_cost_usd }}
         run: |
-          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::the repo secret ANTHROPIC_API_KEY is not set"; exit 1; }
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::no credential: grant this repo the org secret CLAUDE_CODE_OAUTH_TOKEN, or set the repo secret ANTHROPIC_API_KEY"; exit 1
+          fi
+          # one credential only, so it is unambiguous which one ran
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then unset ANTHROPIC_API_KEY; echo "credential: CLAUDE_CODE_OAUTH_TOKEN"; else unset CLAUDE_CODE_OAUTH_TOKEN; echo "credential: ANTHROPIC_API_KEY"; fi
           out="$RUNNER_TEMP/eval"
           cd "plugins/$PLUGIN"
           rc=0
