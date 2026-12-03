@@ -195,6 +195,80 @@ class Steward(Hook):
         self.assertEqual(other.returncode, 0)
 
 
+FETCH_ADS = '\n[[stages]]\nname = "fetch-ads"\nnetwork = "site"\ninputs = []\noutputs = ["DATA:listings.jsonl"]\n'
+CRAWL_RESUME = '\n[[utilities]]\nname = "crawl resume"\nnetwork = "site"\ninputs = []\noutputs = []\n'
+REFRESH = '\n[crawl.refresh]\nsteps = [{ name = "crawl-lists" }, { name = "fetch-ads" }, { name = "reparse" }]\n'
+
+
+class Bash(Hook):
+    """The refresh app is a networked command, and a declared [crawl.refresh] steers standalone list/ad runs to it."""
+
+    def pipeline(self, extra: str = "", overlay: str | None = None) -> dict:
+        """The fixture pipeline + fetch-ads + crawl resume (+ extra); overlay: the site file's text (site_overlay)."""
+        text = (FIXTURES / "pipeline.toml").read_text().replace("utilities = []\n", "")
+        if overlay is not None:
+            text = text.replace('site_hosts = ["example.invalid"]', 'site_hosts = ["example.invalid"]\nsite_overlay = true')
+        d = Path(tempfile.mkdtemp(dir=self.tmp))  # one folder per call: two pipelines may be live at once
+        (d / "pipeline.toml").write_text(text + FETCH_ADS + CRAWL_RESUME + extra)
+        env = {"SCRAPE_HARNESS_PIPELINE": str(d / "pipeline.toml")}
+        if overlay is not None:
+            (d / "site.toml").write_text(overlay)
+            env["STUB_SITE_CONFIG"] = str(d / "site.toml")
+        return env
+
+    def decide(self, cmd: str, **env) -> tuple[str, str]:
+        r = self.run_gate("bash", {"tool_name": "Bash", "tool_input": {"command": cmd}}, **env)
+        if r.returncode == 2:
+            return "block", r.stderr
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if not r.stdout.strip():
+            return "allow", ""
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        return out["permissionDecision"], out["permissionDecisionReason"]
+
+    def test_the_refresh_app_asks_because_it_passes_the_approval_itself(self):
+        env = self.pipeline(REFRESH)
+        for cmd in ("nix run .#refresh", "nix run .#refresh -- --geocode-count 12", "cd x && nix run path:.#refresh"):
+            d, why = self.decide(cmd, **env)
+            self.assertEqual(d, "ask", cmd)
+            self.assertIn("stubcli refresh --approve-network", why)
+        self.assertEqual(self.decide("nix run .#refresh -- --dry-run", **env)[0], "allow")
+        self.assertEqual(self.decide("nix run .#refresh-report", **env)[0], "allow")
+
+    def test_nix_run_of_the_cli_is_gated_like_the_cli(self):
+        env = self.pipeline()
+        self.assertEqual(self.decide("nix run .#stubcli -- fetch-ads --max-fetches 4", **env)[0], "block")
+        self.assertEqual(self.decide("nix run .#stubcli -- fetch-ads --approve-network", **env)[0], "ask")
+        self.assertEqual(self.decide("nix run .#stubcli -- fetch-ads --dry-run", **env)[0], "allow")
+
+    def test_a_declared_refresh_steers_a_standalone_run_with_an_ask_not_a_block(self):
+        for env in (self.pipeline(REFRESH), self.pipeline(overlay="[pipeline.crawl]" + REFRESH.replace("[crawl.refresh]", "[pipeline.crawl.refresh]"))):
+            for cmd in ("stubcli fetch-ads --approve-network", "stubcli crawl-lists --approve-network",
+                        "nix run .#stubcli -- fetch-ads --approve-network"):  # fmt: skip
+                d, why = self.decide(cmd, **env)
+                self.assertEqual(d, "ask", cmd)
+                self.assertIn("prefer `stubcli refresh`", why)
+            d, why = self.decide("stubcli fetch-ads", **env)
+            self.assertEqual(d, "block")  # unapproved stays a block, with the hint
+            self.assertIn("prefer `stubcli refresh`", why)
+
+    def test_sample_resume_and_offline_runs_are_not_steered(self):
+        env = self.pipeline(REFRESH)
+        for cmd in ("stubcli fetch-ads --sample 20 --approve-network", "stubcli crawl resume --approve-network",
+                    "stubcli fetch-ads --approve-network --refresh-run refresh-20260101T000000Z-abcdef"):  # fmt: skip
+            d, why = self.decide(cmd, **env)
+            self.assertEqual(d, "ask", cmd)
+            self.assertNotIn("prefer", why)
+        self.assertEqual(self.decide("stubcli fetch-ads --dry-run", **env)[0], "allow")
+
+    def test_without_a_declared_refresh_nothing_is_steered(self):
+        env = self.pipeline()
+        d, why = self.decide("stubcli fetch-ads --approve-network", **env)
+        self.assertEqual(d, "ask")
+        self.assertNotIn("prefer", why)
+        self.assertNotIn("prefer", self.decide("stubcli fetch-ads", **env)[1])
+
+
 class Wiring(unittest.TestCase):
     def test_hooks_json_gates_each_contracted_agent(self):
         subs = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]["SubagentStop"]
