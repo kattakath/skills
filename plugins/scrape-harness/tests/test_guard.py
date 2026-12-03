@@ -235,6 +235,17 @@ class Bash(Hook):
         self.assertEqual(self.decide("nix run .#refresh -- --dry-run", **env)[0], "allow")
         self.assertEqual(self.decide("nix run .#refresh-report", **env)[0], "allow")
 
+    def test_an_offline_flag_elsewhere_in_the_command_does_not_hide_the_app(self):
+        """Each app call is judged on its own segment: a dry run before it must not let the real run through."""
+        env = self.pipeline(REFRESH)
+        for cmd in ("nix run .#refresh -- --dry-run && nix run .#refresh",
+                    "stubcli refresh --dry-run; nix run .#refresh",
+                    "nix run .#refresh\nstubcli fetch-ads --dry-run",
+                    "nix run .#packages.aarch64-darwin.refresh", "nix run .#apps.x86_64-linux.refresh -- --x 1",
+                    "stubcli-refresh", "./result/bin/stubcli-refresh --geocode-count 2"):  # fmt: skip
+            self.assertEqual(self.decide(cmd, **env)[0], "ask", cmd)
+        self.assertEqual(self.decide("stubcli-refresh --dry-run", **env)[0], "allow")
+
     def test_nix_run_of_the_cli_is_gated_like_the_cli(self):
         env = self.pipeline()
         self.assertEqual(self.decide("nix run .#stubcli -- fetch-ads --max-fetches 4", **env)[0], "block")

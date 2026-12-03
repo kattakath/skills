@@ -311,7 +311,7 @@ def bash(event: dict) -> None:
     offline = offline_re.search(cmd)
     # The consumer's refresh app (`nix run .#refresh`, scrape-harness lib.consumerTools) passes
     # --approve-network itself, so no flag is visible here: the app's name is the approval request.
-    if REFRESH_APP.search(cmd) and not offline:
+    if refresh_app_runs(cmd, cli, offline_re):
         ask(
             f"This runs the refresh app, which calls `{cli} refresh --approve-network` itself: once the operator has "
             f"signed the plan (`{cli} approve <plan_hash>`), it makes real requests (counted page views / paid API "
@@ -345,8 +345,20 @@ def bash(event: dict) -> None:
         )
 
 
-# `nix run <flake>#refresh [-- ...]`: the consumer's refresh app (not `#refresh-x`, not `#<cli> -- refresh`).
-REFRESH_APP = re.compile(r"\bnix\s+run\b[^;&|]*?#refresh(?![\w-])")
+# The consumer's refresh app: `nix run <flake>#refresh`, `#apps.<system>.refresh`, `#packages.<system>.refresh`
+# (not `#refresh-x`, not `#<cli> -- refresh`), or its binary `<cli>-refresh` (scrape-harness lib.consumerTools).
+REFRESH_APP = r"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?refresh(?![\w-])"
+
+
+def refresh_app_runs(cmd: str, cli: str, offline_re: re.Pattern) -> bool:
+    """True when some invocation of the refresh app in `cmd` is not offline. Each one is judged on its OWN
+    segment (up to the next ; & | or newline): `nix run .#refresh -- --dry-run && nix run .#refresh` runs it."""
+    app = re.compile(rf"{REFRESH_APP}|(?:^|[\s;&|(/]){re.escape(cli)}-refresh(?![\w-])")
+    for m in app.finditer(cmd):
+        seg = re.match(r"[^;&|\n]*", cmd[m.start() :]).group(0)
+        if not offline_re.search(seg):
+            return True
+    return False
 # The standalone runs a declared [crawl.refresh] replaces. Not --sample (ADR-0010's own design run), not a
 # step that a refresh itself started (--refresh-run), and never `crawl resume` (a different command name).
 REFRESH_STEERED = ("crawl-lists", "fetch-ads")
