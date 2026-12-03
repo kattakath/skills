@@ -62,7 +62,7 @@ KNOWN_CONSUMER = frozenset(
 OVERLAY_ALLOWED = {
     "consumer": ("default_site", "default_region", "site_hosts"),
     "plugins": ("sources", "python_path", "schema_dirs"),
-    "crawl": ("proxy", "refresh"),
+    "crawl": ("proxy", "refresh", "max_tasks_per_minute"),
 }
 SITE_CONFIG_DEFAULT = ("config", "site.toml")  # under the data root
 UPDATE_PLUGIN = "update the plugin: `claude plugin marketplace update kattakath && claude plugin update scrape-harness@kattakath`"

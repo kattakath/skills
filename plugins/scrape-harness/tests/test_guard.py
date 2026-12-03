@@ -272,6 +272,15 @@ class Bash(Hook):
             self.assertNotIn("prefer", why)
         self.assertEqual(self.decide("stubcli fetch-ads --dry-run", **env)[0], "allow")
 
+    def test_a_site_overlay_may_set_the_crawl_rate(self):
+        """[pipeline.crawl] max_tasks_per_minute (the consumer's default rate) is an allowed overlay key: the
+        guard merges it, and a networked run is gated as before (an unknown key would block everything)."""
+        env = self.pipeline(overlay="[pipeline.crawl]\nmax_tasks_per_minute = 12\n")
+        self.assertEqual(self.decide("stubcli fetch-ads --approve-network", **env)[0], "ask")
+        self.assertEqual(self.decide("stubcli fetch-ads --dry-run", **env)[0], "allow")
+        bad = self.pipeline(overlay="[pipeline.crawl]\nmax_tasks_per_minut = 12\n")
+        self.assertEqual(self.decide("stubcli fetch-ads --dry-run", **bad)[0], "block")
+
     def test_without_a_declared_refresh_nothing_is_steered(self):
         env = self.pipeline()
         d, why = self.decide("stubcli fetch-ads --approve-network", **env)
