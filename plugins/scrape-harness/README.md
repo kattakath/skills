@@ -67,6 +67,23 @@ naming the update (`nix flake update scrape-harness`). It never traps the agent.
 Tests: `bash plugins/scrape-harness/tests/run.sh` (stdlib, a synthetic consumer and a stub CLI). The
 core's own suite drives the same hooks against the real CLI.
 
+Routing evals (`evals/`, `claude plugin eval`): "sync the listings", "update the data" and "get new ads"
+must reach `nix run .#refresh` / `<cli> refresh` with no standalone `crawl-lists` / `fetch-ads`; a
+"re-parse without new views" prompt must not. The scaffold (`evals/scaffold.sh`, one copy, a symlink in
+each case: the runner refuses a path outside the case dir) writes a synthetic consumer and installs no CLI.
+
+```sh
+cd plugins/scrape-harness && claude plugin eval . --scaffold --allow-tools Bash --no-publish --max-cost-usd 8
+```
+
+- **The command graders need `--allow-tools Bash`.** Without the grant the runner withholds Bash, so no
+  call (not even a refused one) can be recorded and `routes-to-refresh` cannot pass. Claude Code refuses a
+  Bash-granting run on a machine whose `~/.aws` holds a symlink (its sandbox cannot exclude it).
+- **Measured 2026-12-02 without Bash** (3 runs × 2 arms, $3.63): the text grader "the answer names the
+  refresh command" passed 9/9 with the plugin and 8/9 without; the re-parse case passed 3/3 in both arms.
+  The synthetic `pipeline.toml` declares `[crawl.refresh]`, so a plugin-less Claude finds it too: the text
+  delta is small, and the command-level check is the one that matters.
+
 The core's `<cli> claude-md` routes by the "Use when / whenever / before ..." clause of every skill and
 agent description, and refuses when one has none. The tests check each description has that clause and
 that the operator's phrases sit inside it. They cut the clause with the core's own regex; the core's suite
