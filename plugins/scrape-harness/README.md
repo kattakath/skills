@@ -23,7 +23,7 @@ A project normally enables it from its generated `.claude/settings.json` instead
 | `PreCompact` hook | Asks the compaction summary to keep the open incident ids. |
 | `run-status` monitor | One line per run transition and per new incident, naming the files that hold the truth. |
 | Agents | `pipeline-engineer` (fixes forward, with tests), `analyst` (one schema-checked finding, read-only), `run-steward` (read-only watcher). |
-| Skills | `runbook-stop`, `runbook-approve`, `runbook-resume`, `runbook-reparse`, `site-recon`. |
+| Skills | `runbook-refresh` ("sync", "update the data": `nix run .#refresh`, else `<cli> refresh`), `runbook-stop`, `runbook-approve`, `runbook-resume`, `runbook-reparse`, `site-recon`. |
 | Workflow | `/scrape-harness:plan-pipeline` — three independent stage plans, deterministic rule checks, adversarial review, one judged `pipeline.toml` draft. It plans; it never fetches. |
 
 Every gate fails **closed** on a broken or missing `pipeline.toml`; the context-only hooks (session,
