@@ -386,6 +386,8 @@ class Routing(unittest.TestCase):
         "skills/runbook-stop/SKILL.md": ['"the refresh failed"', '"it stopped"', '"why did it stop"'],
         "skills/runbook-approve/SKILL.md": ['"approve it"', '"which tunnel"', "exit 10"],
         "skills/runbook-resume/SKILL.md": ['"resume"', '"continue the run"'],
+        "skills/runbook-refresh/SKILL.md": ['"sync"', '"update the data"', '"refresh"', '"pull new listings"',
+                                            '"get new ads"', "[crawl.refresh]"],  # fmt: skip
         "skills/runbook-reparse/SKILL.md": ['"re-parse without new views"', "re-crawling"],
         "skills/site-recon/SKILL.md": ['"look at this site first"'],
         "agents/pipeline-engineer.md": ["a run stops", "a pipeline change"],
@@ -401,6 +403,12 @@ class Routing(unittest.TestCase):
             cut = clause(PLUGIN / rel)
             for phrase in phrases:
                 self.assertIn(phrase, cut, f"{rel}: {phrase} is not in the routed clause")
+
+    def test_refresh_routing_does_not_take_a_failed_run_from_runbook_stop(self):
+        cut = clause(PLUGIN / "skills/runbook-refresh/SKILL.md")
+        for phrase in ("failed", "stopped", "stop"):
+            self.assertNotIn(phrase, cut)
+        self.assertIn('"the refresh failed"', clause(PLUGIN / "skills/runbook-stop/SKILL.md"))
 
     def test_a_description_without_the_clause_is_caught(self):
         page = self.tmp_page("description: Watches a run and reports. It never approves.")
