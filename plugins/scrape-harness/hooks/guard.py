@@ -306,34 +306,60 @@ def bash(event: dict) -> None:
             "This command raises the crawl's concurrency/rate ceiling (--approve-politeness-override). Only the "
             "operator may approve that, for this run."
         )
+    network, operator_only, offline_re = network_rules()
+    m = network.search(cmd)
+    offline = offline_re.search(cmd)
+    # The consumer's refresh app (`nix run .#refresh`, scrape-harness lib.consumerTools) passes
+    # --approve-network itself, so no flag is visible here: the app's name is the approval request.
+    if REFRESH_APP.search(cmd) and not offline:
+        ask(
+            f"This runs the refresh app, which calls `{cli} refresh --approve-network` itself: once the operator has "
+            f"signed the plan (`{cli} approve <plan_hash>`), it makes real requests (counted page views / paid API "
+            "calls). Approve only if the operator asked for THIS refresh."
+        )
+    steer = refresh_steer(cmd, m)
     net_ok = rf"--approve-network\b|\b{knob('NETWORK_APPROVED')}=1\b"
     if re.search(net_ok, cmd):
+        if steer and not offline:
+            ask(
+                f"`{cli} {m.group(1)}` run on its own: this project declares [crawl.refresh], so prefer `{cli} refresh` "
+                f"(or `nix run .#refresh`), the one bounded chain under one approval. It will make real requests "
+                "(counted page views). Approve only if the operator asked for THIS standalone run."
+            )
         # However the CLI is reached (wrapper, script, nix run), an approval flag goes to the HUMAN:
         # an agent that adds the flag itself must not thereby approve its own run.
         ask(
             f"This command carries a network approval (--approve-network / {knob('NETWORK_APPROVED')}=1): it will make "
             "real requests (counted page views / paid API calls). Approve only if the operator asked for THIS run."
         )
-    network, operator_only, offline_re = network_rules()
-    m = network.search(cmd)
     if m and operator_only[" ".join(m.group(1).split())]:
         ask(
             f"`{cli} {m.group(1)}` is operator-only (pipeline.toml): it acts on the site directly (e.g. opens the "
             "dedicated browser HEADED to clear a challenge or gate by hand). Only the operator runs this."
         )
-    if m:
-        offline = offline_re.search(cmd)
-        approved = re.search(net_ok, cmd)
-        if not offline:
-            if approved:
-                ask(
-                    f"`{cli} {m.group(1)}` will make real network requests (counted page views / paid API calls). "
-                    "Approve only if the operator asked for THIS run."
-                )
-            block(
-                f"blocked: `{cli} {m.group(1)}` touches the network. Plan it with --dry-run, or ask the operator "
-                "and re-run with --approve-network (that run will still ask for confirmation)."
-            )
+    if m and not offline:
+        block(
+            f"blocked: `{cli} {m.group(1)}` touches the network. Plan it with --dry-run, or ask the operator "
+            "and re-run with --approve-network (that run will still ask for confirmation)."
+            + (f" For an update of the data, prefer `{cli} refresh` (or `nix run .#refresh`)." if steer else "")
+        )
+
+
+# `nix run <flake>#refresh [-- ...]`: the consumer's refresh app (not `#refresh-x`, not `#<cli> -- refresh`).
+REFRESH_APP = re.compile(r"\bnix\s+run\b[^;&|]*?#refresh(?![\w-])")
+# The standalone runs a declared [crawl.refresh] replaces. Not --sample (ADR-0010's own design run), not a
+# step that a refresh itself started (--refresh-run), and never `crawl resume` (a different command name).
+REFRESH_STEERED = ("crawl-lists", "fetch-ads")
+
+
+def refresh_steer(cmd: str, m: re.Match | None) -> bool:
+    """True: `m` is a standalone crawl-lists / fetch-ads run that `<cli> refresh` should replace."""
+    if not m or " ".join(m.group(1).split()) not in REFRESH_STEERED:
+        return False
+    if re.search(r"--(?:sample|refresh-run)\b", cmd):
+        return False
+    steps = (doc().get("crawl") or {}).get("refresh")
+    return isinstance(steps, dict) and bool(steps.get("steps"))
 
 
 # ── Write / Edit ─────────────────────────────────────────────────────────────────────────────
