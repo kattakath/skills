@@ -55,7 +55,10 @@ python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PD
   - **No other Google connector writes the Doc.** The claude.ai Google Drive connector can be
     signed in to a different account, and kattakath-workspace's hook refuses its writes.
 - **Check the owner** in the reply: it must be the account in the identity config's `owner`.
-- **Check the content** with that Markdown export, and look at the first page.
+- **Check the content** with that Markdown export, and look at the first page. Check the
+  rendered result, never the API reply.
+- **Never leave a human-read `.md` file in Drive.** The Markdown is an import source; the Doc
+  is the deliverable.
 
 ### What the Doc does NOT get yet
 
@@ -66,6 +69,8 @@ python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PD
   the cause is the account's existing grant, which the operator keeps as it is. So there is no
   style batch to build: do not hand-style the Doc and do not fall back to a .docx.
 - **Page numbers.** The Docs API has no request that inserts a page-number field.
+- **Two more Docs API traps**, for any edit that does reach a Doc: a font family set without a
+  weight **erases bold**, and a blank line inserted before a list **inherits the bullet**.
 - **When the look matters, make the PDF** (2b) and say so.
 
 ## 2b. PDF
