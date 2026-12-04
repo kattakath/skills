@@ -281,6 +281,40 @@ class Bash(Hook):
         bad = self.pipeline(overlay="[pipeline.crawl]\nmax_tasks_per_minut = 12\n")
         self.assertEqual(self.decide("stubcli fetch-ads --dry-run", **bad)[0], "block")
 
+    def test_an_offline_flag_excuses_only_the_command_whose_segment_carries_it(self):
+        """Each networked command on the line is judged on ITS OWN shell segment (up to ; & | newline, and
+        ( ) $( ` boundaries): an offline flag elsewhere on the line never excuses it."""
+        env = self.pipeline()
+        for cmd in (
+            "stubcli crawl-lists --page-count 3; echo --dry-run",
+            "echo --dry-run; stubcli crawl-lists --page-count 3",
+            "stubcli crawl-lists --dry-run && stubcli crawl-lists",
+            "stubcli fetch-ads --dry-run\nstubcli fetch-ads",
+            "stubcli fetch-ads --dry-run | stubcli crawl-lists",
+            "stubcli crawl-lists --dry-run; stubcli crawl-lists --plan; stubcli fetch-ads",
+            "bash -c 'cd x; stubcli fetch-ads; echo --dry-run'",  # quoting does not hide the separator
+            "(stubcli fetch-ads); echo --dry-run",  # a subshell
+            "echo $(stubcli fetch-ads) --dry-run",  # a command substitution
+            "nix run .#stubcli -- fetch-ads; echo --dry-run",
+        ):
+            d, why = self.decide(cmd, **env)
+            self.assertEqual(d, "block", cmd)
+            self.assertIn("touches the network", why)
+        for cmd in (
+            "stubcli crawl-lists --dry-run",
+            "stubcli fetch-ads --plan",
+            "cd x && stubcli fetch-ads --dry-run 2>&1 | tail -3",
+            "stubcli crawl-lists --dry-run; stubcli fetch-ads --plan",
+            "(cd x && stubcli fetch-ads --dry-run)",
+            "bash -c 'cd x; stubcli fetch-ads --dry-run'",
+            "nix run .#stubcli -- fetch-ads --dry-run",
+        ):
+            self.assertEqual(self.decide(cmd, **env)[0], "allow", cmd)
+        # NOT seen (unchanged by this fix, and not widened: a quote or backtick before the name would also catch
+        # commit messages): a command right after a quote or a backtick (`bash -c 'stubcli fetch-ads'`,
+        # echo `stubcli fetch-ads`), and anything a script,
+        # alias, function, variable or xargs runs. The guard reads the command text only.
+
     def test_without_a_declared_refresh_nothing_is_steered(self):
         env = self.pipeline()
         d, why = self.decide("stubcli fetch-ads --approve-network", **env)
