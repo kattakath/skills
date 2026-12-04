@@ -307,8 +307,12 @@ def bash(event: dict) -> None:
             "operator may approve that, for this run."
         )
     network, operator_only, offline_re = network_rules()
-    m = network.search(cmd)
-    offline = offline_re.search(cmd)
+    matches = list(network.finditer(cmd))
+    # Each networked command is judged on ITS OWN segment: an offline flag elsewhere on the line (`… ; echo
+    # --dry-run`) never excuses it. Only ever stricter than a whole-line search: a segment is part of the line.
+    unexcused = [x for x in matches if not offline_re.search(segment(cmd, x.start(1)))]
+    m = unexcused[0] if unexcused else (matches[0] if matches else None)
+    offline = bool(matches) and not unexcused
     # The consumer's refresh app (`nix run .#refresh`, scrape-harness lib.consumerTools) passes
     # --approve-network itself, so no flag is visible here: the app's name is the approval request.
     if refresh_app_runs(cmd, cli, offline_re):
@@ -343,6 +347,18 @@ def bash(event: dict) -> None:
             "and re-run with --approve-network (that run will still ask for confirmation)."
             + (f" For an update of the data, prefer `{cli} refresh` (or `nix run .#refresh`)." if steer else "")
         )
+
+
+SEGMENT_BREAK = re.compile(r"[;&|\n()`]")  # list/pipe operators, newlines, subshell and $( ` boundaries
+
+
+def segment(cmd: str, at: int) -> str:
+    """The shell segment of `cmd` holding position `at`: from the last break before it to the next one. Text-
+    only: quotes are not parsed (a ; inside quotes still breaks, which can only make a check stricter), and
+    what a script, alias, function, variable or xargs runs is invisible here."""
+    start = max((b.end() for b in SEGMENT_BREAK.finditer(cmd, 0, at)), default=0)
+    nxt = SEGMENT_BREAK.search(cmd, at)
+    return cmd[start : nxt.start() if nxt else len(cmd)]
 
 
 # The consumer's refresh app: `nix run <flake>#refresh`, `#apps.<system>.refresh`, `#packages.<system>.refresh`
