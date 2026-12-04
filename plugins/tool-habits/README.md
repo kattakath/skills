@@ -7,7 +7,8 @@ reviewable diff and is permission-scoped. It never blocks and never rewrites the
 
 ## Why advice, not a deny
 
-Measured on 2026-11-28 over 55,639 Bash calls in 1,155 local transcripts (counts only, read-only):
+Measured on 2026-11-28 with the 1.0.0 rule, over 55,639 Bash calls in 1,155 local transcripts
+(counts only, read-only). This table is the figures' one home; `edit-habit.js` points here.
 
 | | Count |
 |---|---|
