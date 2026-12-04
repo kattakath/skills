@@ -616,6 +616,13 @@ check "hooks.json: UserPromptSubmit runs the prompt hook" \
   "$(jq -r '.hooks.UserPromptSubmit[0].hooks[0].command' "$HERE/../hooks/hooks.json")" '"${CLAUDE_PLUGIN_ROOT}"/hooks/user-prompt-submit'
 check "scripts are executable" "$([ -x "$PS" ] && [ -x "$HOOK" ] && [ -x "$PTU" ] && [ -x "$UPS" ] && echo yes)" "yes"
 
+# The mirrored-mode list is written twice (lib.sh mirror_mode, pre-tool-use's case); pre-tool-use
+# does not source lib.sh, which would add PS_BIN/auto_on to a hook that runs on every Bash call.
+modes_in() { grep -E '^[[:space:]]*default \|' "$1" | head -1 | sed -E 's/\).*//' | tr -d ' '; }
+check "mode list: lib.sh and pre-tool-use mirror the same modes" \
+  "$(modes_in "$HERE/../hooks/lib.sh")" "$(modes_in "$PTU")"
+check "mode list: it is the documented five" "$(modes_in "$PTU")" "default|acceptEdits|auto|dontAsk|bypassPermissions"
+
 FLOOR=195
 total=$((pass + fail))
 [ "$total" -ge "$FLOOR" ] || {

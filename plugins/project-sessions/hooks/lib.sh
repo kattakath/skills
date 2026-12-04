@@ -18,7 +18,8 @@ auto_on() {
   [ "${CLAUDE_CODE_SESSION_ATTENDED:-}" = 1 ]
 }
 
-# The modes passed on verbatim; the same list as hooks/pre-tool-use. `plan` is not mirrored.
+# The modes passed on verbatim; the same list as hooks/pre-tool-use (tests/run.sh asserts the
+# two are equal). `plan` is not mirrored.
 mirror_mode() {
   case $1 in
     default | acceptEdits | auto | dontAsk | bypassPermissions) printf '%s' "$1" ;;
