@@ -24,10 +24,12 @@ Measured on 2026-11-28 over 55,639 Bash calls in 1,155 local transcripts (counts
 ## What it leaves alone
 
 - Writing a **new** file. Only a read followed by a write counts.
-- Anything whose every path is a temp or scratch path (`/tmp`, `/var/folders`, `$TMPDIR`,
-  `$S/`, a session `scratchpad` or job `tmp` dir).
+- Anything whose every path is a temp or scratch path (`/tmp`, `/private/tmp`, `/var/folders`,
+  `$TMPDIR`, `$S/`, a session `scratchpad`, a job dir `~/.claude/jobs/*/tmp`), a variable
+  assigned one in the same command (`X=$(mktemp -d …)`), or a relative path after `cd` into one.
 - A Python script run **by path** (`python3 -I "$S/x.py"`). Only inline bodies are read.
-- `sed` without `-i`, and text that only mentions `sed -i` (grep, commit messages).
+- `sed` without `-i`, and text that only mentions `sed -i` (grep, commit messages, the body of
+  a heredoc written to a file with `cat >`).
 
 ## Contract
 
@@ -38,8 +40,8 @@ included. It never exits 2, so a bug can't block a call.
 
 ## Tests
 
-`bash plugins/tool-habits/tests/run.sh` runs 23 cases through the real hook entry: 11 advised,
-11 quiet, plus garbage input. Two mutants fail the suite: scratch paths no longer exempt (4
+`bash plugins/tool-habits/tests/run.sh` runs 36 cases through the real hook entry: 14 advised,
+21 quiet, plus garbage input. Two mutants fail the suite: scratch paths no longer exempt (10
 cases fail), and the Python rule switched off (4 fail).
 
 ## Requires
