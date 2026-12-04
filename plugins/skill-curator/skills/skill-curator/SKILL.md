@@ -29,10 +29,13 @@ PRs for approval.
 python3 <this skill>/scripts/skill-usage.py --repo <content-repo-checkout>   # add --json for data
 ```
 
-It reads every transcript under `~/.claude/projects` and counts a skill as used when the
+It reads every transcript under `~/.claude/projects` and counts an entry as used when the
 model called the `Skill` tool with it, or the user typed `/<name>` (a plugin's own skills,
-`<plugin>:<skill>`, count for the plugin). It then classifies each entry in the content
-repo's `.claude-plugin/marketplace.json`:
+`<plugin>:<skill>`, count for the plugin). Plugins that work without a skill call count too:
+a `mcp__plugin_<plugin>_*` tool call, an output style `<plugin>:<style>`, or a hook whose
+logged command runs from the plugin's own root. Those three count once per transcript per
+day; each row's `by_kind` shows which signal it came from. It then classifies each entry in
+the content repo's `.claude-plugin/marketplace.json`:
 
 | State | Rule (defaults from Hermes) |
 |---|---|
@@ -58,6 +61,9 @@ Two limits of the signal, stated in the PR every time:
 - **Per machine.** Transcripts are local. A skill used only on another host looks unused
   here. On a multi-host fleet, run on each and take the most recent use, or treat a
   single-host "unused" as `stale` at most.
+- **Hook-only plugins.** Current Claude Code logs most plugin hooks as `command hook <N>`,
+  or with `${CLAUDE_PLUGIN_ROOT}` unexpanded, which names no plugin. A plugin whose only
+  surface is hooks (or an LSP) can still read 0: treat that as unknown, never as unused.
 - **Retention.** Claude Code deletes transcripts after `cleanupPeriodDays` (default 30).
   To see further back, raise it in the declared settings; otherwise 30 days is the ceiling.
 

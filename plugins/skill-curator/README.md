@@ -24,7 +24,10 @@ python3 scripts/skill-usage.py --repo <content-repo-checkout>
 ```
 
 A use is counted when the model called the `Skill` tool, or the user typed `/<name>` — a plugin's
-own skills (`<plugin>:<skill>`) count for the plugin.
+own skills (`<plugin>:<skill>`) count for the plugin. So do a `mcp__plugin_<plugin>_*` tool call,
+an output style `<plugin>:<style>`, and a hook logged as running from the plugin's own root
+(each once per transcript per day). Most hooks are logged as `command hook <N>`, which names no
+plugin, so a hook-only or LSP-only plugin can still read 0: unknown, not unused.
 
 ## The states
 
