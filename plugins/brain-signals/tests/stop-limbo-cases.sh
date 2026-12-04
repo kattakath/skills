@@ -7,10 +7,11 @@
 #               that fires on ordinary replies trains the reader to ignore it
 #   never-throw a crash must exit 0 with no output (fail open), never wedge a turn
 #
-# The hook always exits 0. A warning is stdout JSON {"systemMessage": "…"} and must
-# carry NO `decision` and NO `hookSpecificOutput` — on Stop both of those continue the
-# conversation, which would turn warn mode into block mode. Quiet = exit 0 AND empty
-# stdout AND empty stderr. Fixtures are synthetic transcripts in tests/fixtures/.
+# The hook always exits 0. open-question BLOCKS: stdout JSON {"decision": "block",
+# "reason": "…AskUserQuestion…"}. silent-wait only WARNS: {"systemMessage": "…"}, with NO
+# `decision` and NO `hookSpecificOutput`, since on Stop both of those continue the turn.
+# Both at once: the block plus a systemMessage naming silent-wait alone. Quiet = exit 0
+# AND empty stdout AND empty stderr. Fixtures are synthetic transcripts in tests/fixtures/.
 #
 # Run:  bash plugins/brain-signals/tests/stop-limbo-cases.sh
 set -uo pipefail
@@ -47,25 +48,38 @@ run() {
   rm -f "$o" "$e"
 }
 
-# A warning's shape: systemMessage only, naming the case(s).
+# The output's shape, as the case tags it carries: open-question only as a block whose
+# reason names AskUserQuestion, silent-wait only in a systemMessage. Anything else
+# (an unknown key, a warned open-question, a blocked silent-wait) prints nothing.
 shape() {
   printf '%s' "$OUT" | python3 -I -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
-    assert set(d) == {"systemMessage"}, sorted(d)
-    print(d["systemMessage"])
+    assert set(d) <= {"decision", "reason", "systemMessage"} and d, sorted(d)
+    tags = []
+    if "decision" in d:
+        assert d["decision"] == "block" and "[open-question]" in d["reason"] and "AskUserQuestion" in d["reason"]
+        tags.append("[open-question]")
+    else:
+        assert "reason" not in d
+    if "systemMessage" in d:
+        assert "[open-question]" not in d["systemMessage"] or "decision" not in d
+        tags.append(d["systemMessage"])
+    print(" ".join(tags))
 except Exception:
     pass'
 }
 
-# warn <case[,case]> <label> <json>
+# warn <case[,case]> <label> <json>   (open-question means a block; see shape)
 warn() {
   run "$3"
   local text; text=$(shape)
   local ok=1 c
   [ "${RC%% *}" = "exit:0" ] || ok=0
   for c in ${1//,/ }; do printf '%s' "$text" | grep -q "\[$c\]" || ok=0; done
+  case ,$1, in *,open-question,*) printf '%s' "$OUT" | grep -q '"decision":"block"' || ok=0 ;; esac
+  case ,$1, in *,silent-wait,*) ;; *) printf '%s' "$OUT" | grep -q systemMessage && ok=0 ;; esac
   if [ $ok = 1 ]; then
     printf '  ok    WARN   %-28s %s\n' "$1" "$2"; pass=$((pass+1))
     warns=$((warns + $(printf '%s' "$1" | tr ',' '\n' | grep -c .)))
@@ -82,8 +96,9 @@ quiet() {
 
 RUNNING='[{"id":"bt1","type":"shell","status":"running","description":"tests","command":"make test"}]'
 
-echo "== loop guard =="
+echo "== loop guard: never block twice in a row =="
 quiet "stop_hook_active=true"            "$(input "$FX/open-question.jsonl" 'Want me to open the PR?' '[]' true)"
+quiet "stop_hook_active=true, both cases" "$(input "$FX/bg-running.jsonl" 'Started the suite. Want me to push too?' "$RUNNING" true)"
 
 echo "== open-question =="
 warn open-question "native text ends in ?"       "$(input "$FX/open-question.jsonl" $'The build is fixed.\n\nWant me to open the PR?' '[]')"
@@ -100,6 +115,12 @@ warn open-question "question before a trailing --- rule" "$(input "$FX/open-ques
 warn open-question "typographic quotes around the offer" "$(input "$FX/open-question.jsonl" $'Done.\n\n\u201cShould I push?\u201d' '[]')"
 quiet "? only inside inline code"               "$(input "$FX/open-question.jsonl" 'Done. The glob is `foo?`' '[]')"
 quiet "verdict, then a trailing --- rule"        "$(input "$FX/open-question.jsonl" $'Done and pushed.\n\n---' '[]')"
+
+# Kill switch: BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0 turns the block back into a warning.
+o=$(input "$FX/open-question.jsonl" $'Done.\n\nWant me to push?' '[]' | BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0 node "$HOOK" 2>/dev/null)
+if printf '%s' "$o" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"systemMessage"} and "[open-question]" in d["systemMessage"]' 2>/dev/null; then
+  printf '  ok    WARN   %-28s %s\n' open-question "kill switch =0: warns, does not block"; pass=$((pass+1)); warns=$((warns+1))
+else printf '  FAIL  WARN   open-question kill switch =0 (%s)\n' "$o"; fail=$((fail+1)); fi
 
 echo "== silent-wait =="
 warn silent-wait "native background_tasks running"   "$(input "$FX/bg-running.jsonl" 'Started the suite.' "$RUNNING")"

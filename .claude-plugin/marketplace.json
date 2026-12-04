@@ -109,7 +109,7 @@
     },
     {
       "name": "brain-signals",
-      "description": "An answer-shape kit for scannable, verdict-first answers: the Brain Signals output style, the /explain family (explain, compare, map, zoom, why, tldr, diagram), a read-only cartographer subagent for architecture maps, /task for goal-locked execution, and a warn-only Stop hook that flags a turn ending in limbo (a prose question with no options, or background work with no wait line).",
+      "description": "An answer-shape kit for scannable, verdict-first answers: the Brain Signals output style, the /explain family (explain, compare, map, zoom, why, tldr, diagram), a read-only cartographer subagent for architecture maps, /task for goal-locked execution, and a Stop hook for a turn ending in limbo: it blocks a prose question with no options until the model asks with AskUserQuestion, and warns on background work with no wait line.",
       "author": {
         "name": "Ismail Kattakath"
       },

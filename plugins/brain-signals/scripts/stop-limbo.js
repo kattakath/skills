@@ -11,11 +11,18 @@
  *   silent-wait    background work is still in flight and the reply never says it is
  *                  waiting for it, so the session looks finished when it is paused
  *
- * WARN MODE ONLY. Output is `{"systemMessage": "…"}` — shown to the user, nothing more.
- * It deliberately carries no `decision` and no `hookSpecificOutput.additionalContext`:
- * on Stop BOTH of those continue the conversation (hooks reference, "Stop decision
- * control"), which would make an advisory into a gate. Whether to block is a later
- * decision, taken after the log below has counted the false positives.
+ * OUTPUT, per case (operator decision 2026-12-04, after the log below was hand-checked):
+ *   open-question  BLOCKS: `{"decision": "block", "reason": …}`. On Stop that continues the
+ *                  turn and hands `reason` to the model (hooks reference, "Stop decision
+ *                  control"), so the model re-asks with AskUserQuestion options. The prose
+ *                  rule alone had failed; a `systemMessage` reaches only the user.
+ *   silent-wait    WARNS ONLY: `systemMessage`, shown to the user, nothing more. At about
+ *                  38 hits a day it is far too frequent to cost a turn each.
+ * Kill switch: BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0 turns open-question back into a warning.
+ *
+ * NEVER BLOCKS TWICE IN A ROW. A turn that a Stop hook already continued arrives with
+ * `stop_hook_active: true` (hooks reference, "Stop input"), and this hook then exits
+ * silently, so a model that answers the block with another question still stops.
  *
  * SOURCES, in order of trust (hooks reference, "Stop input"):
  *   - `last_assistant_message` is the final text. The reference warns the transcript
@@ -30,7 +37,7 @@
  * with no output. An advisory must never wedge a turn, and a guess is worse than silence.
  *
  * The log (one JSON line per warning: ts, case, session_id — never any reply text) is
- * there so the false-positive rate can be counted before block mode is considered. A
+ * there so the false-positive rate of each case can be counted against its sessions. A
  * silent-wait line also names the tasks it counted (type, status, the first 80 chars of
  * the description), so a false positive can be traced to the task that caused it.
  *
@@ -288,6 +295,14 @@ const MESSAGES = {
     "[silent-wait] background work is still running and the reply does not say it is waiting for it",
 };
 
+// What the model reads when open-question blocks. It says how to finish, not only what
+// was wrong, and leaves an exit for a reply that needs no answer at all.
+const BLOCK_REASON =
+  "brain-signals stop-limbo [open-question]: your reply ends on a prose question or offer, with no AskUserQuestion call after it. " +
+  "If you need the user's answer, call AskUserQuestion now with click-to-select options: each a short label and a description, " +
+  "the recommended option first with a label ending in \"(Recommended)\", multiSelect when choices combine. " +
+  "If no answer is needed, end with a plain statement instead. Do not repeat the rest of the reply.";
+
 // A native `background_tasks` entry that means "paused, waiting". Teammates (Agent Teams)
 // are long-lived by design, like the transcript fallback's `teammate_spawned`, so a lead
 // session would otherwise warn on every reply while its team exists.
@@ -350,9 +365,17 @@ function main() {
 
   if (!cases.length) return;
   logCases(cases, input.session_id, tasks);
-  const body = cases.map((c) => MESSAGES[c]).join("; ");
+  const block = cases.includes("open-question") && process.env.BRAIN_SIGNALS_STOP_LIMBO_BLOCK !== "0";
+  const warned = block ? cases.filter((c) => c !== "open-question") : cases;
   /** @type {SyncHookJSONOutput} */
-  const out = { systemMessage: `brain-signals stop-limbo (warn only): ${body}.` };
+  const out = {};
+  if (block) {
+    out.decision = "block";
+    out.reason = BLOCK_REASON;
+  }
+  if (warned.length) {
+    out.systemMessage = `brain-signals stop-limbo (warn only): ${warned.map((c) => MESSAGES[c]).join("; ")}.`;
+  }
   process.stdout.write(JSON.stringify(out));
 }
 

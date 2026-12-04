@@ -8,7 +8,7 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 | `/explain`, `/compare`, `/map`, `/zoom`, `/why`, `/tldr`, `/diagram` | The same shape, one command per kind of question. |
 | `cartographer` agent | A read-only architecture explainer that draws ASCII diagrams. |
 | `/task` | Goal-locked execution: an approved contract, a frozen todo list, and a parking lot for anything off-plan. |
-| Stop hook `stop-limbo` | Warns when a turn ends in limbo. **Warn only, never blocks.** |
+| Stop hook `stop-limbo` | Catches a turn that ends in limbo: **blocks** an open prose question until it becomes AskUserQuestion options; **warns** on silent waits. |
 
 `/diagram` and `cartographer` render with the [`mermaid-ascii`](https://github.com/AlexanderGrooff/mermaid-ascii) CLI, which you need on `PATH`. It is not bundled: a plugin `bin/` directory would stop claude.ai and Cowork installing this plugin. If it is missing, a SessionStart hook says so once (with install options) and tells Claude to hand-draw diagrams instead.
 
@@ -40,11 +40,17 @@ It fixes one problem: a reply ends and you cannot tell if Claude is waiting on s
 - **The transcript's last 1 MiB**, only to see whether `AskUserQuestion` followed the text. It is also the fallback on a CLI that does not send those two fields.
 - In the fallback, a background launch counts as running until a `<task-notification>` reports it terminal or `TaskStop` stops it. A launch older than the 1 MiB window is not seen.
 
-### What it does not do
+### What each case does
 
-- **It never blocks.** The output is `{"systemMessage": "…"}`, shown to you and nothing else. On Stop, both `decision: "block"` and `additionalContext` would continue the turn, so it uses neither.
-- **It fails open.** Bad input, or a transcript it cannot read, means no output and exit 0.
-- It skips a turn that a Stop hook already continued (`stop_hook_active`).
+| Case | Output | Effect |
+|---|---|---|
+| `open-question` | `{"decision": "block", "reason": "…"}` | The turn continues. The model reads the reason and re-asks with `AskUserQuestion` options, or ends on a statement. |
+| `silent-wait` | `{"systemMessage": "…"}` | Shown to you, nothing more. |
+
+- **Why only `open-question` blocks:** the prose rule ("never end on an open question") had already failed, and a `systemMessage` reaches only the user. It fired 8 times in 10 days; `silent-wait` fired 380 times, far too often to cost a turn each.
+- **It never blocks twice in a row.** A turn a Stop hook already continued arrives with `stop_hook_active: true`, and the hook then stays silent.
+- **Kill switch:** `BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0` turns `open-question` back into a warning.
+- **It fails open.** Bad input, or a transcript it cannot read, means no output and exit 0. An unreadable transcript hides the `AskUserQuestion` check, so it never blocks on a guess.
 
 ### Reading the log
 
@@ -55,9 +61,9 @@ f="${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/brain-signals}/st
 jq -r .case "$f" | sort | uniq -c    # warnings per case
 ```
 
-### Block mode comes later
+### Block mode: the check behind it
 
-Block mode is a separate decision. First, count the false positives from this log against the sessions it names.
+Before `open-question` became a block (2026-12-04), its 8 logged hits were checked against their transcripts. 4 transcripts were gone. Of the other 4, all ended by asking for a typed reply: two plain offers ("say the word if…", "want any part in more depth?"), one request to approve a prompt, and one question relayed for the user to answer. The last two are the shapes a block now costs a turn on. Keep counting with the log above.
 
 Measured 2026-11-07 by replaying 465 completed turns from 40 real sessions: `open-question` fired on 47 (10%). Most matched "say the word" (18) or "want me to" (20), the prose offers it targets.
 
