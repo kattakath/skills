@@ -6,10 +6,10 @@
  * writes it back. The Edit tool does the same job with a reviewable diff and a permission scope.
  *
  * Advice, not a deny (operator decision, 2026-11-28), because it is common and partly endorsed:
- *   - measured: 4,866 hits in 55,639 Bash calls (8.7%) across 1,155 local transcripts, counts
- *     only; a hand-checked sample of an earlier draft was about 13 in 15 real edits (an estimate);
+ *   - measured: common enough that a deny would block a large share of Bash calls. The figures
+ *     live ONLY in ../README.md § "Why advice, not a deny"; not restated here, so they cannot drift;
  *   - Claude Code's own bypass-mode system prompt tells agents to make "small, mechanical file
- *     changes with sed, heredocs, or short scripts". A deny would fight that on 1 call in 11.
+ *     changes with sed, heredocs, or short scripts". A deny would fight that.
  * Writing a NEW file is not flagged, nor is anything whose every path is a temp/scratch path.
  *
  * Contract (nix-dev-toolkit references/cli-contract.md): a finding prints ONE stdout JSON with
