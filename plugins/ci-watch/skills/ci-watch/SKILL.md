@@ -5,7 +5,7 @@ description: >-
   background hook waits on the CI it triggered and wakes the session when it ends —
   a one-line FYI on green, a resolved report when something is wrong. Use when the user says "push to main", "don't wait for the checks", "watch CI
   in the background", "interrupt me only if it fails", "no PR, just push", or when a
-  `ci-watch GREEN` / `RED` / `NO_RUNS` / `STILL_RUNNING` / `WATCH_FAILED` reminder arrives and has to be acted on.
+  `ci-watch GREEN` / `RED` / `SUPERSEDED` / `NO_RUNS` / `STILL_RUNNING` / `QUOTA_EXHAUSTED` / `WATCH_FAILED` reminder arrives and has to be acted on.
   Also use to watch a commit by hand: "is CI green for <sha>", "watch the checks on main".
   Covers the pre-push leak gates, what each wake-up means, and how to fix forward.
 ---
@@ -76,10 +76,12 @@ broken hook. The text starts `ci-watch <STATUS>: <owner/repo>@<sha12> "<subject>
 | Status | Meaning | Do |
 |---|---|---|
 | `GREEN` | Every run passed, and at least one succeeded | Nothing. Carry on |
-| `RED` | A run ended `failure`, `cancelled`, `timed_out` or similar; on GitLab `failed`, `canceled`, or `manual` (blocked on a manual job that may not fail) | Read the report; fix forward; push again. `manual` needs a human to play the job |
+| `SUPERSEDED` | GitHub only. Every non-passing run and job ended `cancelled`, and the branch has since moved past the sha: a newer push cancelled it through a per-ref `concurrency` group | Nothing. A one-line FYI, like GREEN. The newer push has its own watch |
+| `RED` | A run ended `failure`, `cancelled` (with the sha still the tip, or any job failed), `timed_out` or similar; on GitLab `failed`, `canceled`, or `manual` (blocked on a manual job that may not fail) | Read the report; fix forward; push again. `manual` needs a human to play the job |
 | `NO_RUNS` | Nothing ran on the commit within the appear window, or every run was skipped | The repo has no `push` trigger for this branch, or every workflow was path-filtered or `if:`-gated out. Tell the user. This is not a pass |
 | `STILL_RUNNING` | A run was still going at the 45-min ceiling | Watch it by hand with the same sha; don't assume either outcome |
-| `WATCH_FAILED` | The push landed, but a GitHub or GitLab lookup failed (network, rate limit, expired login) | Watch it by hand once `gh` / `glab` works again |
+| `QUOTA_EXHAUSTED` | GitHub refused on its REST quota (5,000/h, shared by every `gh` call on the account) or a secondary rate limit, and the reset falls after the 45-min ceiling. The line names the reset time | The watch is NOT broken. Run the resume command it prints once the reset passes. Don't retry before it: every call fails |
+| `WATCH_FAILED` | The push landed, but a GitHub or GitLab lookup failed (network, expired login, a 5xx) | Watch it by hand once `gh` / `glab` works again |
 
 **The report has everything the next step needs**, so don't look anything up:
 
@@ -124,7 +126,8 @@ node "<plugin>/scripts/ci-watch.js" --sha <sha> [--repo owner/name | gitlab.com/
 ```
 
 Without `--repo`, the checkout's `origin` URL picks the forge. Run it with `run_in_background`. Exit codes: 0 green (prints the one GREEN line on stdout), 1 red, 3 no runs,
-4 still running, 64 usage or lookup error. The report lands in `$CLAUDE_PLUGIN_DATA`, or
+4 still running, 5 quota exhausted, 6 superseded (its line on stdout; never 0, so a script
+cannot read a cancelled build as green), 64 usage or lookup error. The report lands in `$CLAUDE_PLUGIN_DATA`, or
 `<tmp>/ci-watch` outside a hook.
 
 ## Pitfalls
@@ -141,8 +144,14 @@ Without `--repo`, the checkout's `origin` URL picks the forge. Run it with `run_
   ENDS. The script requires the run set (ids and statuses) to stay unchanged for the settle
   period after everything has completed.
 - **A newer push can cancel an older one's pending run** when the workflow's
-  `concurrency` group is keyed on the ref. Key it on `github.sha` for `push` events, or
-  every superseded push reports `RED (cancelled)`.
+  `concurrency` group is keyed on the ref (deliberate for a rolling release that must not
+  publish twice at once). The watch reports that as `SUPERSEDED` only when every non-pass is
+  `cancelled` AND the branch has moved past the sha (one compare call at the end). Still the
+  tip, a failed job, or a failed lookup stays `RED`. GitLab's `canceled` always stays `RED`.
+- **The GitHub quota is shared.** Watchers on one machine share one runs list per repo
+  branch (a cache + lock under the report dir's `cache/`), read the quota headers of every
+  call, stretch the poll below 200 remaining, and make no call at 0. Watchers on OTHER
+  machines, and every other `gh` use on the account, still draw on the same 5,000/h.
 - **The hook reads only the first refspec.** `git push origin feat main` watches nothing.
   Push one branch per command.
 - **`asyncRewake` is measured to 25 min** (a 2026-11-07 spike woke an idle session after

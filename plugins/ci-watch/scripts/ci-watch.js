@@ -9,7 +9,8 @@
  *
  *   node ci-watch.js [--sha <sha>] [--repo <owner/name> | gitlab.com/<path>] [--cwd <dir>]
  *       CLI. The forge comes from --repo, else from the checkout's `origin` URL. Exit 0 green
- *       (the GREEN line on stdout), 1 red, 3 no runs, 4 still running, 64 usage/lookup error.
+ *       (the GREEN line on stdout), 1 red, 3 no runs, 4 still running, 5 GitHub quota
+ *       exhausted, 6 superseded (cancelled by a newer push), 64 usage/lookup error.
  *   node ci-watch.js --hook
  *       PostToolUse(Bash) asyncRewake hook. Exit 0 only for not-a-push-to-default (or a
  *       sha already watched). A watched push always exits 2, which wakes the session with
@@ -33,10 +34,29 @@
  *   the id once and uses it for every later call.
  * - A GitLab job with `allow_failure: true` is a warning, not a cause; it is never reported.
  *
+ * GitHub's REST quota (5,000/h per account) is shared by every watcher and every other `gh`
+ * call on the machine, so the GitHub poll is built not to multiply it:
+ * - Watchers SHARE one runs list per repo (`actions/runs?created>=…`, filtered by head_sha
+ *   here), through a cache file + lock file in <dir>/cache. Whoever finds the cache older
+ *   than POLL_S refreshes it; everyone else reads it. N concurrent pushes to one repo cost one
+ *   list call per interval, not N. A truncated list (more runs than MAX_PAGES pages) is
+ *   never trusted for a sha: that watcher falls back to its own `head_sha` query.
+ * - Every REST call goes through `gh api -i`, and its X-RateLimit-Remaining/-Reset headers
+ *   land in one shared <dir>/cache/rate-github.json. Below RATE_FLOOR remaining, the poll
+ *   interval stretches toward the reset; at 0, the watcher makes NO call and sleeps to the
+ *   reset plus jitter while that fits under the ceiling.
+ * - A quota failure is QUOTA_EXHAUSTED with the reset time, never WATCH_FAILED: "GitHub said
+ *   wait" and "the watch broke" need different actions.
+ * - A run whose every non-success is `cancelled`, on a sha its branch has since moved past,
+ *   is SUPERSEDED (a newer push cancelled it through a per-ref concurrency group), a one-line
+ *   FYI like GREEN. If the sha is still the tip, or the lookup fails, it stays RED.
+ *
  * Tunables (env, seconds): CI_WATCH_APPEAR_S 180, CI_WATCH_SETTLE_S 90, CI_WATCH_POLL_S 20,
- * CI_WATCH_CEILING_S 2700 (clamped to 2700). Each gh/glab call times out at 30 s and a
+ * CI_WATCH_CEILING_S 2700 (clamped to 2700), CI_WATCH_JITTER_S 10; counts: CI_WATCH_RATE_FLOOR
+ * 200, CI_WATCH_MAX_PAGES 3. Each gh/glab call times out at 30 s and a
  * report reads at most 5 failed jobs, so the worst case stays under hooks.json's 3600 s timeout
- * and the script reports STILL_RUNNING instead of being killed silently. CI_WATCH_DIR is
+ * and the script reports STILL_RUNNING instead of being killed silently. Quota sleeps count
+ * against the same ceiling. CI_WATCH_DIR is
  * the report dir (default $CLAUDE_PLUGIN_DATA, else <tmp>/ci-watch). CI_WATCH_GH /
  * CI_WATCH_GLAB / CI_WATCH_GIT swap the binaries (tests).
  */
@@ -50,10 +70,12 @@ const path = require("node:path");
 /** @typedef {"github" | "gitlab"} ForgeName */
 /** @typedef {{ forge: ForgeName, repo: string, branch: string, host?: string, pid?: number }} RepoRef */
 /** @typedef {RepoRef & { sha: string, since?: number }} Target */
-/** @typedef {{ databaseId: number, workflowName: string, event: string, status: string, conclusion: string, url: string, createdAt: string }} Run */
+/** @typedef {{ databaseId: number, workflowName: string, event: string, status: string, conclusion: string, url: string, createdAt: string, headSha?: string, headBranch?: string }} Run */
+/** @typedef {{ remaining: number, reset: number, at: number }} Rate  reset and at in epoch ms */
 /** @typedef {{ number: number, name: string, conclusion: string, startedAt?: string, completedAt?: string }} Step */
 /** @typedef {{ databaseId: number, name: string, conclusion: string, url: string, steps: Step[] }} Job */
 /** @typedef {{ n: number, text: string }} LogLine */
+/** @typedef {{ f: Failure, step: Step | null, jc: string }} Found */
 /** @typedef {{ ts: RegExp, isErr: (text: string) => boolean, clean: (text: string) => string }} LogFormat */
 /**
  * @typedef {{
@@ -66,7 +88,8 @@ const path = require("node:path");
  */
 /**
  * @typedef {{
- *   schema: "ci-watch/report@1", status: "GREEN" | "RED" | "NO_RUNS" | "STILL_RUNNING" | "WATCH_FAILED",
+ *   schema: "ci-watch/report@1",
+ *   status: "GREEN" | "RED" | "NO_RUNS" | "STILL_RUNNING" | "WATCH_FAILED" | "QUOTA_EXHAUSTED" | "SUPERSEDED",
  *   repo: string, branch: string, sha: string, subject: string, commit_url: string,
  *   changed_files: string[], started_at: string, finished_at: string, note: string,
  *   runs: { id: number, workflow: string, event: string, status: string, conclusion: string, url: string }[],
@@ -76,7 +99,7 @@ const path = require("node:path");
 
 const PASS = new Set(["success", "skipped", "neutral"]);
 const SHA40 = /^[0-9a-f]{40}$/;
-const EXIT = { GREEN: 0, RED: 1, NO_RUNS: 3, STILL_RUNNING: 4, USAGE: 64 };
+const EXIT = { GREEN: 0, RED: 1, NO_RUNS: 3, STILL_RUNNING: 4, QUOTA_EXHAUSTED: 5, SUPERSEDED: 6, USAGE: 64 };
 const MAX_FAILED_JOBS = 5;
 
 /** @param {string} name @param {number} dflt */
@@ -89,7 +112,12 @@ const T = {
   settle: num("CI_WATCH_SETTLE_S", 90),
   poll: num("CI_WATCH_POLL_S", 20),
   ceiling: Math.min(num("CI_WATCH_CEILING_S", 2700), 2700),
+  jitter: num("CI_WATCH_JITTER_S", 10),
 };
+const RATE_FLOOR = num("CI_WATCH_RATE_FLOOR", 200);
+const MAX_PAGES = Math.max(1, Math.floor(num("CI_WATCH_MAX_PAGES", 3)));
+/** The hook and the CLI set this at start; quota sleeps never run past it. */
+let deadline = Date.now() + T.ceiling * 1000;
 
 /** @param {number} s */
 const sleep = (s) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.round(s * 1000));
@@ -106,8 +134,262 @@ function capture(bin, args, cwd) {
 const GH = process.env.CI_WATCH_GH || "gh";
 const GLAB = process.env.CI_WATCH_GLAB || "glab";
 const GIT = process.env.CI_WATCH_GIT || "git";
+
+/** GitHub said "wait": the primary quota is spent, or a secondary limit tripped. Not a broken watch. */
+class QuotaError extends Error {
+  /** @param {string} message @param {number | null} reset epoch ms, null when unknown @param {"primary" | "secondary"} kind */
+  constructor(message, reset, kind) {
+    super(message);
+    this.reset = reset;
+    this.kind = kind;
+  }
+}
+const QUOTA_TEXT = /rate limit|abuse detection/i;
+
+/** @param {number} ms */
+const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const cacheDir = () => path.join(reportDir(), "cache");
+const rateFile = () => path.join(cacheDir(), "rate-github.json");
+
+/** Write a file whole or not at all (tmp + rename), so a concurrent reader never sees half. @param {string} file @param {unknown} data */
+function writeAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data));
+  fs.renameSync(tmp, file);
+}
+/** @param {string} file @returns {any} null when missing or unreadable */
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+/** @returns {Rate | null} */
+const readRate = () => readJson(rateFile());
+/** @param {Rate} r */
+function saveRate(r) {
+  try {
+    writeAtomic(rateFile(), r);
+  } catch {
+    // An unwritable dir costs the sharing, not the watch.
+  }
+}
+
+/**
+ * Split `gh api -i` output into its headers (lower-cased) and body.
+ * @param {string} raw @returns {{ status: number, headers: Record<string, string>, body: string }}
+ */
+function parseHttp(raw) {
+  const m = /\r?\n\r?\n/.exec(raw);
+  if (!/^HTTP\/\S+ \d{3}/.test(raw) || !m) return { status: 0, headers: {}, body: raw };
+  const head = raw.slice(0, m.index).split(/\r?\n/);
+  /** @type {Record<string, string>} */
+  const headers = {};
+  for (const l of head.slice(1)) {
+    const i = l.indexOf(":");
+    if (i > 0) headers[l.slice(0, i).trim().toLowerCase()] = l.slice(i + 1).trim();
+  }
+  return { status: Number(head[0].split(" ")[1]), headers, body: raw.slice(m.index + m[0].length) };
+}
+
+/** Record the quota a response reported. @param {Record<string, string>} h */
+function noteRate(h) {
+  const remaining = Number(h["x-ratelimit-remaining"]);
+  const reset = Number(h["x-ratelimit-reset"]);
+  if (h["x-ratelimit-remaining"] !== undefined && Number.isFinite(remaining) && Number.isFinite(reset)) {
+    saveRate({ remaining, reset: reset * 1000, at: Date.now() });
+  }
+}
+
+/**
+ * The reset of the spent quota, from `gh api rate_limit` — which GitHub does not count
+ * against the quota. Null when even that fails.
+ * @returns {number | null}
+ */
+function lookupReset() {
+  try {
+    const core = JSON.parse(capture(GH, ["api", "rate_limit"])).resources.core;
+    saveRate({ remaining: Number(core.remaining), reset: Number(core.reset) * 1000, at: Date.now() });
+    return Number(core.reset) * 1000;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Turn a failed gh call into a QuotaError when GitHub refused on quota; anything else is
+ * rethrown unchanged (and stays WATCH_FAILED).
+ * @param {unknown} e @returns {never}
+ */
+function rethrow(e) {
+  const x = /** @type {{ stdout?: unknown, stderr?: unknown }} */ (e || {});
+  const res = parseHttp(String(x.stdout || ""));
+  noteRate(res.headers);
+  const text = `${String(x.stderr || "")} ${res.body}`;
+  if (!QUOTA_TEXT.test(text) && res.status !== 429) throw e;
+  const secondary = /secondary|abuse/i.test(text) || res.headers["retry-after"] !== undefined;
+  /** @type {number | null} */
+  let reset = null;
+  if (secondary) reset = Date.now() + 1000 * (Number(res.headers["retry-after"]) || 60);
+  else if (res.headers["x-ratelimit-reset"]) reset = Number(res.headers["x-ratelimit-reset"]) * 1000;
+  else reset = lookupReset();
+  throw new QuotaError(errMsg(e), reset, secondary ? "secondary" : "primary");
+}
+
+/**
+ * Before a REST call: when the shared state says the quota is spent, make no call. Sleep to
+ * the reset plus jitter if that fits before the deadline, else give up as QuotaError.
+ */
+function quotaGate() {
+  const r = readRate();
+  if (!r || r.remaining > 0 || r.reset <= Date.now()) return;
+  const until = r.reset + Math.random() * T.jitter * 1000;
+  if (until > deadline) throw new QuotaError(`the GitHub REST quota is spent until ${iso(r.reset)}`, r.reset, "primary");
+  sleep((until - Date.now()) / 1000);
+}
+
+/**
+ * The poll interval for the quota left. Above RATE_FLOOR it is POLL_S. Below, it stretches
+ * linearly toward the time left to the reset: at FLOOR/2 remaining, half way there.
+ * @param {Rate | null} r @param {number} [at] @returns {number} seconds
+ */
+function pollInterval(r, at = Date.now()) {
+  if (!r || r.remaining >= RATE_FLOOR || r.reset <= at) return T.poll;
+  const toReset = (r.reset - at) / 1000;
+  return Math.max(T.poll, T.poll + (toReset - T.poll) * (1 - Math.max(0, r.remaining) / RATE_FLOOR));
+}
+
 /** @param {string[]} args @param {string} [cwd] @returns {any} */
-const gh = (args, cwd) => JSON.parse(capture(GH, args, cwd));
+const gh = (args, cwd) => {
+  try {
+    return JSON.parse(capture(GH, args, cwd));
+  } catch (e) {
+    return rethrow(e);
+  }
+};
+/**
+ * One REST call through `gh api -i`: gated on the shared quota, and its rate headers saved.
+ * @param {string} endpoint @returns {any}
+ */
+function ghApi(endpoint) {
+  quotaGate();
+  let raw;
+  try {
+    raw = capture(GH, ["api", "-i", endpoint]);
+  } catch (e) {
+    return rethrow(e);
+  }
+  const res = parseHttp(raw);
+  noteRate(res.headers);
+  return JSON.parse(res.body);
+}
+
+/**
+ * Run `fetch` at most once per POLL_S per key across every watcher on this machine. A fresh
+ * cache entry is read; a stale one is refreshed by whoever takes the lock; the rest wait for
+ * that refresh rather than calling too. A lock older than 60 s is a dead holder's and is
+ * taken over. Any cache trouble (an unwritable dir) falls back to a direct call.
+ * @template V @param {string} key @param {() => V} fetch @returns {V}
+ */
+function shared(key, fetch) {
+  const file = path.join(cacheDir(), `${key}.json`);
+  const lock = `${file}.lock`;
+  const fresh = () => {
+    const c = readJson(file);
+    return c && Date.now() - c.at < T.poll * 1000 ? c : null;
+  };
+  try {
+    fs.mkdirSync(cacheDir(), { recursive: true });
+  } catch {
+    return fetch();
+  }
+  const waitUntil = Date.now() + 35_000; // past one gh call's 30 s timeout
+  for (;;) {
+    const c = fresh();
+    if (c) return c.value;
+    let fd = -1;
+    try {
+      fd = fs.openSync(lock, "wx");
+    } catch (e) {
+      if (/** @type {{ code?: string }} */ (e).code !== "EEXIST") return fetch();
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 60_000) fs.unlinkSync(lock);
+      } catch {
+        // The holder finished between the open and the stat: loop and read its result.
+      }
+    }
+    if (fd >= 0) {
+      try {
+        const value = fetch();
+        try {
+          writeAtomic(file, { at: Date.now(), value });
+        } catch {
+          // Unwritable: this watcher still has its answer.
+        }
+        return value;
+      } finally {
+        fs.closeSync(fd);
+        try {
+          fs.unlinkSync(lock);
+        } catch {
+          // Already taken over as stale.
+        }
+      }
+    }
+    if (Date.now() > waitUntil) return fetch();
+    sleep(Math.min(0.05, T.poll / 4));
+  }
+}
+
+/** @param {any} r REST workflow run @returns {Run} */
+const restRun = (r) => ({
+  databaseId: r.id,
+  workflowName: r.name,
+  event: r.event,
+  status: r.status,
+  conclusion: r.conclusion || "",
+  url: r.html_url,
+  createdAt: r.created_at,
+  headSha: r.head_sha,
+  headBranch: r.head_branch,
+});
+/** A repo name as a file-name part. @param {string} repo */
+const slug = (repo) => repo.replace(/\//g, "--");
+/** The directory where active watchers of one repo branch register their `since`. @param {Target} t */
+const activeDir = (t) => path.join(cacheDir(), `active-${slug(t.repo)}--${t.branch.replace(/\//g, "--")}`);
+/** A watcher's registration counts for at most the ceiling plus slack, so a crashed one ages out. */
+const ACTIVE_MAX_MS = (2700 + 600) * 1000;
+
+/**
+ * Every run on the repo's branch created since the EARLIEST active watcher's `since`: one
+ * list serves every watcher of that branch. `complete` is false when the runs did not fit in
+ * MAX_PAGES pages, and then no watcher trusts it for its sha.
+ * @param {Target} t @returns {{ from: number, complete: boolean, runs: Run[] }}
+ */
+function branchRuns(t) {
+  let from = /** @type {number} */ (t.since);
+  try {
+    for (const f of fs.readdirSync(activeDir(t))) {
+      const p = path.join(activeDir(t), f);
+      const since = Number(fs.readFileSync(p, "utf8"));
+      if (Date.now() - fs.statSync(p).mtimeMs < ACTIVE_MAX_MS && Number.isFinite(since)) from = Math.min(from, since);
+    }
+  } catch {
+    // No registry: this watcher's own window.
+  }
+  /** @type {Run[]} */
+  const runs = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const q = `branch=${encodeURIComponent(t.branch)}&created=${encodeURIComponent(">=" + iso(from))}&per_page=100&page=${page}&exclude_pull_requests=true`;
+    const r = ghApi(`repos/${t.repo}/actions/runs?${q}`);
+    const got = (r.workflow_runs || []).map(restRun);
+    runs.push(...got);
+    if (got.length === 0 || runs.length >= Number(r.total_count)) return { from, complete: true, runs };
+  }
+  return { from, complete: false, runs };
+}
 /** @param {string} host @param {string} endpoint @returns {string} */
 const glabRaw = (host, endpoint) => capture(GLAB, ["api", "--hostname", host, endpoint]);
 /** @param {string} host @param {string} endpoint @returns {any} */
@@ -159,24 +441,55 @@ const FORGES = {
       return { forge: "github", repo: String(view.nameWithOwner), branch: String(view.defaultBranchRef && view.defaultBranchRef.name) };
     },
     /** @param {RepoRef} t @param {string} ref @returns {string} */
-    sha: (t, ref) => String(gh(["api", `repos/${t.repo}/commits/${ref}`]).sha),
-    /** @param {Target} t @returns {Run[]} */
-    runs: (t) => gh(["run", "list", "--repo", t.repo, "--commit", t.sha, "--limit", "100", "--json", "databaseId,workflowName,event,status,conclusion,url,createdAt"]),
+    sha: (t, ref) => String(ghApi(`repos/${t.repo}/commits/${ref}`).sha),
+    /**
+     * A hook watch (it has `since`) reads the branch's shared list; a by-hand watch, or a
+     * list too long to trust, asks for its own sha (shared too, by watchers of that sha).
+     * @param {Target} t @returns {Run[]}
+     */
+    runs(t) {
+      if (t.since) {
+        const b = shared(`runs-${slug(t.repo)}--${t.branch.replace(/\//g, "--")}`, () => branchRuns(t));
+        if (b.complete && b.from <= t.since) return b.runs.filter((r) => r.headSha === t.sha);
+      }
+      return shared(`runs-${slug(t.repo)}-${t.sha}`, () =>
+        (ghApi(`repos/${t.repo}/actions/runs?head_sha=${t.sha}&per_page=100&exclude_pull_requests=true`).workflow_runs || []).map(restRun),
+      );
+    },
     /** @param {Target} t @param {Run} run @returns {Job[]} */
     jobs: (t, run) => gh(["run", "view", String(run.databaseId), "--repo", t.repo, "--json", "jobs"]).jobs || [],
     /** @param {Target} t @param {number} id */
-    log: (t, id) => capture(GH, ["api", `repos/${t.repo}/actions/jobs/${id}/logs`, "--allow-escape-sequences"]),
+    log(t, id) {
+      quotaGate();
+      try {
+        return capture(GH, ["api", `repos/${t.repo}/actions/jobs/${id}/logs`, "--allow-escape-sequences"]);
+      } catch (e) {
+        return rethrow(e);
+      }
+    },
     /** @param {Target} t @returns {{ subject: string, files: string[] }} */
     commit(t) {
-      const c = gh(["api", `repos/${t.repo}/commits/${t.sha}`]);
+      const c = ghApi(`repos/${t.repo}/commits/${t.sha}`);
       return { subject: String(c.commit && c.commit.message).split("\n")[0], files: (c.files || []).map((/** @type {{ filename: string }} */ f) => f.filename) };
     },
     /** @param {Target} t */
     commitUrl: (t) => `https://github.com/${t.repo}/commit/${t.sha}`,
     /** True when `sha` is the tip of the branch or behind it (so it is ON the branch). @param {Target} t */
     onBranch(t) {
-      const st = String(gh(["api", `repos/${t.repo}/compare/${t.sha}...${t.branch}`]).status);
+      const st = String(ghApi(`repos/${t.repo}/compare/${t.sha}...${t.branch}`).status);
       return st === "identical" || st === "ahead";
+    },
+    /**
+     * True only when `branch` has moved strictly past the sha (compare says `ahead`): a newer
+     * push exists. The tip itself, a diverged or behind sha, or any error is NOT superseded.
+     * @param {Target} t @param {string} branch
+     */
+    movedPast(t, branch) {
+      try {
+        return String(ghApi(`repos/${t.repo}/compare/${t.sha}...${encodeURIComponent(branch)}`).status) === "ahead";
+      } catch {
+        return false;
+      }
     },
     /** @param {Target} t @param {Run} run @param {Job | null} _job */
     commands: (t, run, _job) => ({ view: `gh run view ${run.databaseId} --repo ${t.repo}`, rerun: `gh run rerun ${run.databaseId} --repo ${t.repo} --failed` }),
@@ -220,6 +533,8 @@ const FORGES = {
     commitUrl: (t) => `https://${t.host}/${t.repo}/-/commit/${t.sha}`,
     /** The sha is ON the branch when it is its own merge base with the branch tip (no ref list to paginate). @param {Target} t */
     onBranch: (t) => String(glab(String(t.host), `projects/${t.pid}/repository/merge_base?refs[]=${t.sha}&refs[]=${encodeURIComponent(t.branch)}`).id) === t.sha,
+    /** SUPERSEDED is GitHub-only: a `canceled` GitLab pipeline stays RED. @param {Target} _t @param {string} _branch */
+    movedPast: (_t, _branch) => false,
     /** @param {Target} t @param {Run} run @param {Job | null} job */
     commands: (t, run, job) =>
       job
@@ -251,7 +566,17 @@ function waitForRuns(t) {
   let runs = [];
   for (;;) {
     /** @type {Run[]} */
-    const seen = FORGES[t.forge].runs(t);
+    let seen;
+    try {
+      seen = FORGES[t.forge].runs(t);
+    } catch (e) {
+      // A quota refusal mid-watch: wait out the reset if it fits, then poll again.
+      if (!(e instanceof QuotaError) || e.reset === null) throw e;
+      const until = e.reset + Math.random() * T.jitter * 1000;
+      if (until > deadline) throw e;
+      sleep((until - Date.now()) / 1000);
+      continue;
+    }
     runs = t.since ? seen.filter((r) => Date.parse(r.createdAt) >= /** @type {number} */ (t.since)) : seen;
     const k = runs.map((r) => `${r.databaseId}:${r.status}`).sort().join(",");
     if (k !== key) {
@@ -263,7 +588,9 @@ function waitForRuns(t) {
     if (runs.length === 0 && elapsed >= T.appear) return { status: "NO_RUNS", runs };
     if (runs.length > 0 && runs.every((r) => r.status === "completed") && quiet) return { status: "DONE", runs };
     if (elapsed >= T.ceiling) return { status: "STILL_RUNNING", runs };
-    sleep(T.poll);
+    // Low quota stretches the interval; never past the ceiling, so STILL_RUNNING stays on time.
+    const wait = t.forge === "github" ? pollInterval(readRate()) : T.poll;
+    sleep(Math.max(0, Math.min(wait, T.ceiling - (Date.now() - t0) / 1000 + 0.001)));
   }
 }
 
@@ -303,7 +630,7 @@ function excerpt(raw, step, fmt = LOG_FORMAT.github) {
 
 /**
  * @param {Target} t @param {Run} run
- * @returns {{ f: Failure, step: Step | null }[]}
+ * @returns {Found[]} `jc` is the JOB's conclusion (the run's when there is no job); `f.conclusion` stays the run's
  */
 function failuresOf(t, run) {
   const base = {
@@ -318,10 +645,10 @@ function failuresOf(t, run) {
   try {
     jobs = FORGES[t.forge].jobs(t, run);
   } catch (e) {
-    return [{ f: { ...base, job_id: null, job: null, job_url: null, step: null, log: { error: errMsg(e) } }, step: null }];
+    return [{ f: { ...base, job_id: null, job: null, job_url: null, step: null, log: { error: errMsg(e) } }, step: null, jc: run.conclusion }];
   }
   const bad = jobs.filter((j) => !PASS.has(j.conclusion));
-  if (bad.length === 0) return [{ f: { ...base, job_id: null, job: null, job_url: null, step: null, log: null }, step: null }];
+  if (bad.length === 0) return [{ f: { ...base, job_id: null, job: null, job_url: null, step: null, log: null }, step: null, jc: run.conclusion }];
   return bad.map((j) => {
     const step = (j.steps || []).find((s) => s.conclusion === "failure") || (j.steps || []).find((s) => !PASS.has(s.conclusion)) || null;
     /** @type {Failure} */
@@ -334,7 +661,7 @@ function failuresOf(t, run) {
       step: step && { number: step.number, name: step.name, started_at: step.startedAt || null, completed_at: step.completedAt || null },
       log: null,
     };
-    return { f, step };
+    return { f, step, jc: j.conclusion };
   });
 }
 
@@ -346,9 +673,10 @@ function errMsg(e) {
 
 /**
  * @param {Target} t @param {Report["status"]} status @param {Run[]} runs @param {string} startedAt @param {string} [note]
+ * @param {Found[] | null} [pre] failures already read (SUPERSEDED, or RED after that check)
  * @returns {Report}
  */
-function buildReport(t, status, runs, startedAt, note = "") {
+function buildReport(t, status, runs, startedAt, note = "", pre = null) {
   let subject = "";
   /** @type {string[]} */
   let files = [];
@@ -361,9 +689,10 @@ function buildReport(t, status, runs, startedAt, note = "") {
   }
   const red = status === "RED" ? runs.filter((r) => r.status === "completed" && !PASS.has(r.conclusion)) : [];
   // Logs only for the first MAX_FAILED_JOBS jobs: each is a download with its own timeout,
-  // and the hook's total runtime has to stay under its timeout.
-  const found = red.flatMap((r) => failuresOf(t, r));
-  found.forEach(({ f, step }, i) => {
+  // and the hook's total runtime has to stay under its timeout. A SUPERSEDED report keeps
+  // its cancelled jobs but reads no log: there is nothing to diagnose.
+  const found = pre || red.flatMap((r) => failuresOf(t, r));
+  if (status === "RED") found.forEach(({ f, step }, i) => {
     if (f.job_id === null || f.log) return;
     if (i >= MAX_FAILED_JOBS) {
       f.log = { error: `log not fetched: only the first ${MAX_FAILED_JOBS} failed jobs are read` };
@@ -438,8 +767,63 @@ function save(r) {
  */
 function watch(t) {
   const startedAt = now();
+  // Register for the shared branch list, so whoever refreshes it covers this watcher's window.
+  const reg = t.since ? path.join(activeDir(t), t.sha) : "";
+  if (reg) {
+    try {
+      fs.mkdirSync(activeDir(t), { recursive: true });
+      fs.writeFileSync(reg, String(t.since));
+    } catch {
+      // Unregistered: this watcher falls back to its own sha query when the list misses it.
+    }
+  }
+  try {
+    return watchRegistered(t, startedAt);
+  } catch (e) {
+    if (!(e instanceof QuotaError)) throw e;
+    const r = quotaReport(t, t.sha, startedAt, e);
+    return { code: EXIT.QUOTA_EXHAUSTED, text: quotaText(r, trySave(r)) };
+  } finally {
+    if (reg) {
+      try {
+        fs.unlinkSync(reg);
+      } catch {
+        // Never registered, or already gone.
+      }
+    }
+  }
+}
+
+/** @param {Report} r @returns {string} the path, or why there is none */
+function trySave(r) {
+  try {
+    return save(r);
+  } catch (e) {
+    return `(report not written: ${errMsg(e)})`;
+  }
+}
+
+/**
+ * The cancelled runs a newer push explains: every non-passing run ended `cancelled`, every
+ * failing job in them too (a cancelled run holding a failed job is a real failure), no job
+ * lookup failed, and each run's branch has moved past the sha. Null when any of that fails,
+ * and the push is RED.
+ * @param {Target} t @param {Run[]} red
+ * @returns {{ found: Found[] | null, superseded: boolean }} `found` is reused by a RED report
+ */
+function supersededBy(t, red) {
+  if (!red.length || !red.every((r) => r.conclusion === "cancelled")) return { found: null, superseded: false };
+  const found = red.flatMap((r) => failuresOf(t, r));
+  if (!found.every(({ f, jc }) => jc === "cancelled" && !(f.log && "error" in f.log))) return { found, superseded: false };
+  const branches = [...new Set(red.map((r) => r.headBranch || t.branch))];
+  return { found, superseded: branches.every((b) => FORGES[t.forge].movedPast(t, b)) };
+}
+
+/** @param {Target} t @param {string} startedAt @returns {{ code: number, text: string }} */
+function watchRegistered(t, startedAt) {
   const w = waitForRuns(t);
-  const red = w.runs.some((r) => r.status === "completed" && !PASS.has(r.conclusion));
+  const redRuns = w.runs.filter((r) => r.status === "completed" && !PASS.has(r.conclusion));
+  const red = redRuns.length > 0;
   const checked = w.runs.some((r) => r.conclusion === "success");
   if (w.status === "DONE" && !red && checked) {
     const g = buildReport(t, "GREEN", w.runs, startedAt);
@@ -450,17 +834,51 @@ function watch(t) {
     }
     return { code: EXIT.GREEN, text: greenLine(g) };
   }
+  /** @type {Found[] | null} */
+  let pre = null;
+  if (red && w.status === "DONE") {
+    const sup = supersededBy(t, redRuns);
+    pre = sup.found;
+    if (sup.superseded) {
+      const branches = [...new Set(redRuns.map((r) => r.headBranch || t.branch))].join(", ");
+      const s = buildReport(t, "SUPERSEDED", w.runs, startedAt, `cancelled by a newer push to ${branches}; nothing to fix`, sup.found);
+      const names = [...new Set(redRuns.map((r) => r.workflowName))].join(", ");
+      trySave(s);
+      return {
+        code: EXIT.SUPERSEDED,
+        text: `ci-watch SUPERSEDED: ${s.repo}@${s.sha.slice(0, 12)} ${JSON.stringify(s.subject)} — ${redRuns.length} run${redRuns.length === 1 ? "" : "s"} cancelled by a newer push to ${branches} (${names}); nothing to fix`,
+      };
+    }
+  }
   /** @type {"RED" | "NO_RUNS" | "STILL_RUNNING"} */
   const status = red ? "RED" : w.status === "STILL_RUNNING" ? "STILL_RUNNING" : "NO_RUNS";
+  const rate = t.forge === "github" ? readRate() : null;
   const note =
-    status !== "NO_RUNS"
-      ? ""
-      : w.runs.length
-        ? `all ${w.runs.length} run(s) were skipped or neutral; nothing checked this commit`
-        : `no workflow run appeared within ${T.appear}s; nothing checked this commit`;
-  const r = buildReport(t, status, w.runs, startedAt, note);
+    status === "STILL_RUNNING" && rate && rate.remaining < RATE_FLOOR && rate.reset > Date.now()
+      ? `the GitHub REST quota was low (${rate.remaining} left until ${iso(rate.reset)}), so the poll was stretched`
+      : status !== "NO_RUNS"
+        ? ""
+        : w.runs.length
+          ? `all ${w.runs.length} run(s) were skipped or neutral; nothing checked this commit`
+          : `no workflow run appeared within ${T.appear}s; nothing checked this commit`;
+  const r = buildReport(t, status, w.runs, startedAt, note, pre);
   return { code: EXIT[status], text: summary(r, save(r), t.forge) };
 }
+
+/**
+ * A QUOTA_EXHAUSTED report. No forge call: the quota is what ran out.
+ * @param {RepoRef | null} rb @param {string} sha @param {string} startedAt @param {QuotaError} e
+ * @returns {Report}
+ */
+function quotaReport(rb, sha, startedAt, e) {
+  const when = e.reset ? `until ${iso(e.reset)}` : "until an unknown reset";
+  const kind = e.kind === "secondary" ? "a GitHub secondary rate limit" : "the GitHub REST quota (5,000/h, shared by every gh call on this account)";
+  const resume = `node ${JSON.stringify(__filename)} --sha ${sha}${rb && rb.repo ? ` --repo ${rb.repo}` : ""}`;
+  return { ...failedReport(rb, sha, startedAt, `${kind} is spent ${when}; GitHub refused, the watch is not broken. Resume after the reset: ${resume}`), status: "QUOTA_EXHAUSTED" };
+}
+/** @param {Report} r @param {string} where */
+const quotaText = (r, where) =>
+  `ci-watch QUOTA_EXHAUSTED: ${r.repo || "?"}@${r.sha.slice(0, 12)}\n- ${r.note}\nReport: ${where}`;
 
 /**
  * Find the push in a Bash command. Returns the directory it ran in, its arguments and
@@ -568,6 +986,7 @@ function failedReport(rb, sha, startedAt, note) {
  */
 function hook() {
   const hookStart = Date.now();
+  deadline = hookStart + T.ceiling * 1000;
   /** @type {PostToolUseHookInput} */
   let evt;
   try {
@@ -630,6 +1049,12 @@ function hook() {
     }
     process.stderr.write(watch(t).text + "\n");
   } catch (e) {
+    if (e instanceof QuotaError) {
+      // GitHub refused a lookup on quota: say so, so it is not read as a broken watch.
+      const r = quotaReport(rb, String(pushed), startedAt, e);
+      process.stderr.write(quotaText(r, trySave(r)) + "\n");
+      return 2;
+    }
     const note = `the push landed but could not be watched: ${errMsg(e)}`;
     let where = "";
     try {
@@ -657,6 +1082,7 @@ function cli(argv) {
       return EXIT.USAGE;
     }
   }
+  deadline = Date.now() + T.ceiling * 1000;
   /** @type {Target} */
   let t;
   try {
@@ -673,12 +1099,17 @@ function cli(argv) {
     const rb = fg && fg.forge === "gitlab" ? FORGES.gitlab.repoOf(fg) : FORGES.github.repoOf(o);
     t = { ...rb, sha: fullSha(rb, o.sha || rb.branch) };
   } catch (e) {
+    if (e instanceof QuotaError) {
+      const q = quotaReport(null, o.sha || "", now(), e);
+      process.stderr.write(quotaText(q, trySave(q)) + "\n");
+      return EXIT.QUOTA_EXHAUSTED;
+    }
     process.stderr.write(`ci-watch: ${errMsg(e)}\n`);
     return EXIT.USAGE;
   }
   const r = watch(t);
-  // Green is not an error: its one line goes to stdout, everything else to stderr.
-  (r.code === EXIT.GREEN ? process.stdout : process.stderr).write(r.text + "\n");
+  // Green and superseded are FYIs, not errors: their one line goes to stdout, the rest to stderr.
+  (r.code === EXIT.GREEN || r.code === EXIT.SUPERSEDED ? process.stdout : process.stderr).write(r.text + "\n");
   return r.code;
 }
 
@@ -687,4 +1118,4 @@ if (require.main === module) {
   process.exitCode = argv[0] === "--hook" ? hook() : cli(argv);
 }
 
-module.exports = { findPush, excerpt, forgeOf };
+module.exports = { findPush, excerpt, forgeOf, pollInterval, parseHttp };
