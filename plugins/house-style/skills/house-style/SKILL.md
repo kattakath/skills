@@ -100,7 +100,7 @@ set. Without a config no author is set.
 | Decision | Value | Lives in |
 |---|---|---|
 | Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` (PDF) |
-| Colours | primary `#0B57D0`, tint `#E8F0FE`, border `#C4C7C5`, text `#1F1F1F`, meta `#444746` | `style.json` (PDF) |
+| Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
 | Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |
 | Diagrams | Monospace bold, no background, centred as a block, kept on one page | the Typst package |

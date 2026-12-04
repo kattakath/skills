@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "house-style",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Create native Google Docs and house-style PDFs from Markdown by script, not prose rules. A Doc is imported natively through the Kattakath Workspace connector (never a .docx); a PDF is a tagged PDF/UA-1 set by a Typst theme with vendored fonts, page numbers, aligned box-drawing diagrams, full-width tables and Title Case titles.",
   "author": {
     "name": "Ismail Kattakath"
