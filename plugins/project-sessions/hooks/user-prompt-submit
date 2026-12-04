@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit: one line of context per prompt naming this repo's project session, and the
 # create (or resume) when there is none yet, detached, in the caller's mode. Auto mode only
-# (hooks/lib.sh auto_on). Short on purpose: it costs tokens every turn.
+# (hooks/lib.sh auto_on). Short on purpose, and repeated only when it changes (see below).
 #
 # Silent on any doubt: outside git, without jq, in a background session, on any error, or
 # past the 2 s bound.
@@ -26,11 +26,32 @@ state=${LINE##* }
 
 mode=$(mirror_mode "$pmode")
 start_ensure "$cwd" "$name" "$state" "$mode"
+
+# Dedupe: the line repeats only when (session, name, shown state) changed since this session's
+# last prompt (measured: 335 of 336 prompt lines in one session were the same 146 B).
+# A failure is always emitted and clears the marker, so the recovery line shows too. Any doubt
+# (no session id, a marker that cannot be read or written) emits. PROJECT_SESSIONS_UPS_DEDUPE=0
+# turns it off.
+seen=
+if [ -n "$sid" ] && [ "${PROJECT_SESSIONS_UPS_DEDUPE:-1}" != 0 ]; then
+  seen="${TMPDIR:-/tmp}/project-sessions-ups/$(printf '%s' "$sid" | tr -c 'A-Za-z0-9_-' '-')"
+fi
+key="$name|$SHOWN"
+
 if [ -n "$WHY" ]; then
   msg="Project session for this repo: \`$name\` could not start: $WHY"
-elif [ "$SHOWN" = none ]; then
-  msg="Project session for this repo: \`$name\` (not started: permission mode \`${pmode:-unknown}\` is not mirrored)."
+  [ -z "$seen" ] || rm -f "$seen"
 else
-  msg="Project session for this repo: \`$name\` ($SHOWN). For multi-step work, SendMessage it the task instead of doing it here."
+  if [ -n "$seen" ] && [ "$(cat "$seen" 2>/dev/null)" = "$key" ]; then
+    exit 0
+  fi
+  if [ "$SHOWN" = none ]; then
+    msg="Project session for this repo: \`$name\` (not started: permission mode \`${pmode:-unknown}\` is not mirrored)."
+  else
+    msg="Project session for this repo: \`$name\` ($SHOWN). For multi-step work, SendMessage it the task instead of doing it here."
+  fi
+  if [ -n "$seen" ]; then
+    mkdir -p "${seen%/*}" && printf '%s' "$key" >"$seen" || true
+  fi
 fi
 emit UserPromptSubmit "$msg"

@@ -32,6 +32,10 @@ trap 'rm -rf "$T"' EXIT
 export PATH="$HERE/fixtures:$PATH" STUB_LOG="$T/log" STUB_AGENTS="$T/agents.json" XDG_STATE_HOME="$T/state"
 # No real Ghostty split from a test run, even on a Mac with nix-config's ghostty-split on PATH.
 export PROJECT_SESSION_GHOSTTY_SPLIT=ghostty-split-absent-in-tests
+# The prompt hook's per-session dedupe would silence the many cases that reuse one session
+# id; it is off here and tested on its own (section "prompt dedupe"), with its own TMPDIR.
+export PROJECT_SESSIONS_UPS_DEDUPE=0 TMPDIR="$T/tmp"
+mkdir -p "$TMPDIR"
 unset CLAUDE_CODE_TASK_LIST_ID PROJECT_SESSION_CLAUDE STUB_UNTRUSTED STUB_SLEEP STUB_BG_SLEEP STUB_ENV_LOG \
   CLAUDE_CODE_SESSION_ATTENDED PROJECT_SESSIONS_AUTO PROJECT_SESSION_HOOK_TICKS PROJECT_SESSION_ENSURE_TICKS
 
@@ -156,7 +160,7 @@ dry "live beats a newer stopped one" "live $N"
 agents "$(row "$R" null 100 $ID1)"
 dry "unknown state fails closed" "" 3
 contains "unknown state says why" "$ERR" "unknown state"
-printf '[{"cwd":"%s","kind":"background","startedAt":1,"sessionId":"%s","name":"%s","state":null,"status":"busy"}]' "$R" $ID1 "$N" >"$STUB_AGENTS"
+printf '[{"cwd":"%s","kind":"background","startedAt":1,"sessionId":"%s","name":"%s","state":null,"status":"working"}]' "$R" $ID1 "$N" >"$STUB_AGENTS"
 dry "null state with a status is live" "live $N"
 printf '[{"cwd":"%s","kind":"background","startedAt":1,"sessionId":"%s","name":"%s","state":"done","status":"idle","pid":4242}]' "$R" $ID1 "$N" >"$STUB_AGENTS"
 dry "a done row with a pid is a resumed idle session, live (measured 2.1.330)" "live $N"
@@ -387,7 +391,7 @@ check "auto: silent inside the project session itself" "$RC:$OUT:$ERR:$(grep -c 
 # hold, including the null-state row of a session that has just started.
 for st in idle working blocked "done" null; do
   if [ "$st" = null ]; then
-    printf '[{"cwd":"%s","kind":"background","startedAt":1,"sessionId":"%s","name":"%s","state":null,"status":"busy"}]' "$R" $ID2 "$N" >"$STUB_AGENTS"
+    printf '[{"cwd":"%s","kind":"background","startedAt":1,"sessionId":"%s","name":"%s","state":null,"status":"working"}]' "$R" $ID2 "$N" >"$STUB_AGENTS"
   else
     agents "$(row "$R" "$st" 100 $ID2)"
   fi
@@ -534,6 +538,34 @@ for g in 'not json' '' '{"cwd":42}' '[]'; do
   run sh -c 'printf "%s" "$1" | "$2"' _ "$g" "$UPS"
   check "prompt: fails open on garbage: '$g'" "$RC:$ERR" "0:"
 done
+
+# --- prompt dedupe: the line repeats only when (session, name, state) changes ----------
+export PROJECT_SESSIONS_UPS_DEDUPE=1
+agents "$(row "$R" idle 100 $ID2)"
+fresh
+run upsrun $ID1 "$R" bypassPermissions
+check "dedupe: first prompt of a session gets the line" "$(ctx)" "$UPS_LIVE"
+run upsrun $ID1 "$R" bypassPermissions
+check "dedupe: same session, same state: silent" "$RC:$OUT:$ERR" "0::"
+run upsrun 33333333-3333-4333-8333-333333333333 "$R" bypassPermissions
+check "dedupe: another session still gets the line" "$(ctx)" "$UPS_LIVE"
+agents "$(row "$R" working 100 $ID2)"
+run upsrun $ID1 "$R" bypassPermissions
+contains "dedupe: a state change is emitted" "$(ctx)" "\`$N\` (working)."
+agents
+fresh
+STUB_UNTRUSTED=1 run upsrun $ID1 "$R" bypassPermissions
+check "dedupe: a failure is emitted" "$(ctx)" "$UNTRUSTED_LINE"
+settle
+run upsrun $ID1 "$R" plan
+check "dedupe: ...and again on the next prompt, never deduped" "$(ctx)" "$UNTRUSTED_LINE"
+fresh
+agents "$(row "$R" working 100 $ID2)"
+run upsrun $ID1 "$R" bypassPermissions
+contains "dedupe: after a failure, the recovered state shows again" "$(ctx)" "\`$N\` (working)."
+run sh -c 'printf "%s" "$1" | "$2"' _ "$(ups_in "" "$R" bypassPermissions)" "$UPS"
+contains "dedupe: no session id always emits" "$(ctx)" "\`$N\` (working)."
+export PROJECT_SESSIONS_UPS_DEDUPE=0
 unset PROJECT_SESSIONS_AUTO
 
 # --- mode hook ---------------------------------------------------------------------
