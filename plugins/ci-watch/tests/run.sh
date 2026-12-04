@@ -51,7 +51,7 @@ PY
 ENVV=()
 setenv() {
   ENVV=(CI_WATCH_FIXTURE="$F" CI_WATCH_GH="$STUB" CI_WATCH_GLAB="$STUB" CI_WATCH_GIT="$STUB" CI_WATCH_DIR="$F/out"
-    CI_WATCH_APPEAR_S="${APPEAR:-0.3}" CI_WATCH_SETTLE_S="${SETTLE:-0}" CI_WATCH_POLL_S=0.02 CI_WATCH_CEILING_S="${CEIL:-2}")
+    CI_WATCH_APPEAR_S="${APPEAR:-0.3}" CI_WATCH_SETTLE_S="${SETTLE:-0}" CI_WATCH_POLL_S="${POLL:-0.02}" CI_WATCH_CEILING_S="${CEIL:-2}" CI_WATCH_JITTER_S=0)
 }
 # cw [args...] -> runs the CLI against fixture F; sets OUT ERR RC
 cw() {
@@ -73,7 +73,9 @@ try: d=json.load(sys.stdin)
 except Exception: print('__NOREPORT__'); sys.exit()
 print($1)"; }
 calls() { grep -c "^$1" "$F/calls.log" 2>/dev/null || true; }
-none() { test -f "$F/calls.log" && grep -q '^run list' "$F/calls.log" && echo listed || echo none; }
+# Every runs-list call: the shared branch list or a per-sha query, both `gh api -i …/actions/runs?`.
+RL='api -i repos/o/r/actions/runs?'
+none() { test -f "$F/calls.log" && grep -qF "$RL" "$F/calls.log" && echo listed || echo none; }
 
 # ---- GREEN (CLI) ----------------------------------------------------------------------
 fx green; runs 1 "11:nix-ci:completed:success" "12:publish:completed:skipped" "13:lint:completed:neutral"; cw
@@ -102,7 +104,7 @@ check "all skipped: note says so" "$(j '"skipped or neutral" in d["note"]')" Tru
 
 fx late; runs 1; runs 3 "21:nix-ci:completed:success"; cw
 check "late run: exit 0 once it appears" "$RC" 0
-check "late run: polled until it appeared" "$([ "$(calls 'run list')" -ge 3 ] && echo yes)" yes
+check "late run: polled until it appeared" "$([ "$(calls "$RL")" -ge 3 ] && echo yes)" yes
 
 fx settle; runs 1 "31:nix-ci:completed:success"; runs 2 "31:nix-ci:completed:success" "32:publish:in_progress:"
 runs 4 "31:nix-ci:completed:success" "32:publish:completed:failure"; SETTLE=0.1 cw
@@ -193,7 +195,7 @@ check "excerpt cap: at most 60 lines" "$(python3 -I -c 'import json,sys; print(j
 # ---- CLI input ----------------------------------------------------------------------
 fx short; runs 1 "81:nix-ci:completed:success"; cw --sha 0123456
 check "short sha expands to the full one and watches it" "$RC" 0
-check "short sha: run list used the FULL sha" "$(grep -c -- "--commit $S" "$F/calls.log")" 1
+check "short sha: run list used the FULL sha" "$(grep -c -- "head_sha=$S" "$F/calls.log")" 1
 fx badref; printf '{"sha":"nope"}' >"$F/commit-zzz.json"; cw --sha zzz
 check "unresolvable ref: exit 64" "$RC" 64
 check "unknown flag: exit 64" "$(cw --bogus; echo "$RC")" 64
@@ -228,7 +230,7 @@ check "hook: red wakes with the summary on stderr" "$(grep -c '^ci-watch RED: o/
 check "hook: stdout stays empty" "$OUT" ""
 hk "git push" "$S"
 check "hook: same sha again is deduped" "$RC" 0
-check "hook: dedupe lists runs only once" "$(calls 'run list')" 1
+check "hook: dedupe lists runs only once" "$(calls "$RL")" 1
 
 fx hgreen; runs 1 "11:nix-ci:completed:success" "12:publish:completed:success"; hk "git -C $F/sub push" "$S"
 check "hook: green wakes (exit 2)" "$RC" 2
@@ -241,16 +243,16 @@ fx hcd; runs 1 "11:nix-ci:completed:success"; hk "cd $F/sub && git push origin m
 check "hook: cd <dir> && git push resolves the repo in <dir>" "$(grep -c "^repo view .*@$F/sub\$" "$F/calls.log")" 1
 
 fx hwrap; runs 1 "11:nix-ci:completed:success"; hk "sudo env GIT_SSH_COMMAND=x git push" "$S"
-check "hook: sudo/env wrappers still count as a push" "$(calls 'run list')" 1
+check "hook: sudo/env wrappers still count as a push" "$(calls "$RL")" 1
 fx hnix; runs 1 "11:nix-ci:completed:success"; hk "nix develop -c git push origin HEAD:main" "$S"
-check "hook: nix develop -c wrapper still counts as a push" "$(calls 'run list')" 1
+check "hook: nix develop -c wrapper still counts as a push" "$(calls "$RL")" 1
 fx hsub; runs 1 "11:nix-ci:completed:success"; hk "(cd $F/sub && git push origin main)" "$S"
-check "hook: a push in a subshell counts" "$(calls 'run list')" 1
+check "hook: a push in a subshell counts" "$(calls "$RL")" 1
 
 # ci-land pushes HEAD to the default branch inside its own process: the hook must watch it,
 # even from a feature branch (a worktree), and stay quiet on the runs that push nothing.
 fx hland; runs 1 "11:nix-ci:completed:success"; CI_WATCH_FAKE_BRANCH=feat hk "ci-land" "$S"
-check "hook: ci-land is a push to the default branch, even from a feature branch" "$RC:$(calls 'run list')" "2:1"
+check "hook: ci-land is a push to the default branch, even from a feature branch" "$RC:$(calls "$RL")" "2:1"
 fx hlandpath; runs 1 "11:nix-ci:completed:success"; hk "\"/x/plugins/ci-watch/scripts/ci-land\" -C $F/sub" "$S"
 check "hook: ci-land by full path with -C resolves the repo in that dir" "$(grep -c "^repo view .*@$F/sub\$" "$F/calls.log")" 1
 for q in "ci-land --dry-run" "ci-land --help" "ci-land worktree feat" "echo ci-land"; do
@@ -285,7 +287,7 @@ check "hook: ... and asks glab nothing" "$(calls 'api --hostname')" 0
 fx hnot; CI_WATCH_FAKE_NOTREPO=1 hk "git push" "$S"
 check "hook: not a git checkout stays quiet" "$RC" 0
 fx hurl; runs 1 "11:nix-ci:completed:success"; CI_WATCH_FAKE_REMOTE=x hk "git push git@github.com:o/r.git HEAD:main" "$S"
-check "hook: a URL remote argument is used as the remote" "$(calls 'run list')" 1
+check "hook: a URL remote argument is used as the remote" "$(calls "$RL")" 1
 
 # ---- gitlab ------------------------------------------------------------------------
 # glfx <name> [path]  -> fixture F for a gitlab.com project (id 42) at [path] (default o/r)
@@ -419,6 +421,99 @@ check "findPush: :branch delete" "$(fp 'git push origin :old')" null
 check "findPush: tags only" "$(fp 'git push --tags')" null
 check "findPush: git log mentioning push" "$(fp 'git log --grep push')" null
 
+# ---- quota: shared runs list, backoff, QUOTA_EXHAUSTED -----------------------------
+# Real-time cases: POLL 0.3 s and SETTLE 1 s, so one watcher alone polls about 4-5 times.
+S2=fedcba9876543210fedcba9876543210fedcba98
+two() { # two <name> <cmd…>: run hk/cw in a subshell, keep RC and the wake-up text in $F/<name>.*
+  local n=$1; shift; ( "$@"; printf '%s' "$RC" >"$F/$n.rc"; printf '%s%s' "$OUT" "$ERR" >"$F/$n.txt" )
+}
+fx qsolo; runs 1 "11:nix-ci:completed:success"; POLL=0.3 SETTLE=1 hk "git push" "$S"
+solo=$(calls "$RL")
+check "share: one watcher alone polls several times (baseline)" "$([ "$solo" -ge 3 ] && echo yes)" yes
+fx qpair; printf '{"sha":"%s","commit":{"message":"two"},"files":[]}' "$S2" >"$F/commit-$S2.json"
+python3 -I - "$F/run-list.1.json" "$S" "$S2" <<'PY'
+import datetime, json, sys
+at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+json.dump([{"databaseId": 11, "workflowName": "nix-ci", "event": "push", "status": "completed", "conclusion": "success",
+            "url": "u", "createdAt": at, "headSha": sys.argv[2]},
+           {"databaseId": 12, "workflowName": "nix-ci", "event": "push", "status": "completed", "conclusion": "success",
+            "url": "u", "createdAt": at, "headSha": sys.argv[3]}], open(sys.argv[1], "w"))
+PY
+POLL=0.3 SETTLE=1 two a hk "git push" "$S" & POLL=0.3 SETTLE=1 two b hk "git push" "$S2" & wait
+pair=$(calls "$RL")
+check "share: two concurrent watchers of one repo both wake GREEN" "$(cat "$F/a.rc" "$F/b.rc"):$(grep -c '^ci-watch GREEN' "$F/a.txt" "$F/b.txt" | cut -d: -f2 | tr -d '\n')" "22:11"
+check "share: ... each sees only its own sha's run" "$(grep -c '1 run passed' "$F/a.txt"):$(grep -c '1 run passed' "$F/b.txt")" "1:1"
+check "share: two watchers of one repo make ONE set of list calls ($pair vs $solo alone)" "$([ "$pair" -le $((solo + 1)) ] && echo yes)" yes
+check "share: ... through the branch list, not per-sha queries" "$(grep -c 'head_sha=' "$F/calls.log")" 0
+check "share: ... and unregister when done" "$(ls "$F/out/cache/active-o--r--main" 2>/dev/null | wc -l | tr -d ' ')" 0
+
+fx qcli1; runs 1 "11:nix-ci:completed:success"; POLL=0.3 SETTLE=1 cw --sha "$S"; csolo=$(calls "$RL")
+fx qcli2; runs 1 "11:nix-ci:completed:success"
+POLL=0.3 SETTLE=1 two a cw --sha "$S" & POLL=0.3 SETTLE=1 two b cw --sha "$S" & wait
+cpair=$(calls "$RL")
+check "share: two by-hand watchers of ONE sha both exit 0" "$(cat "$F/a.rc" "$F/b.rc")" 00
+check "share: ... and make one set of list calls ($cpair vs $csolo alone)" "$([ "$cpair" -le $((csolo + 1)) ] && echo yes)" yes
+
+fx qtrunc; runs 1 "11:nix-ci:completed:success" "12:publish:completed:success"
+CI_WATCH_FAKE_PAGE=1 CI_WATCH_MAX_PAGES=1 hk "git push" "$S"
+check "share: a truncated branch list is not trusted; the sha's own query decides" "$RC:$(grep -c 'head_sha=' "$F/calls.log")" "2:1"
+check "share: ... and still sees both runs" "$(grep -c '2 runs passed' <<<"$ERR")" 1
+
+fx qro; runs 1 "11:nix-ci:completed:success"; rmdir "$F/out"; : >"$F/out"; POLL=0.3 SETTLE=0.5 cw
+check "share: an unwritable cache dir polls directly and stays green" "$RC" 0
+
+FUT=$(( $(date +%s) + 100000 ))
+fx q403; runs 1 "11:nix-ci:completed:success"; CI_WATCH_FAKE_QUOTA=$FUT hk "git push" "$S"
+check "quota: a 403 rate limit after a landed push wakes (exit 2)" "$RC" 2
+check "quota: ... as QUOTA_EXHAUSTED, not WATCH_FAILED" "$(grep -c '^ci-watch QUOTA_EXHAUSTED' <<<"$ERR"):$(grep -c WATCH_FAILED <<<"$ERR")" "1:0"
+RESET_ISO=$(python3 -I -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$FUT")
+check "quota: ... names the reset time" "$(grep -c "until $RESET_ISO" <<<"$ERR")" 1
+check "quota: ... says the watch is not broken and how to resume" "$(grep -c 'not broken. Resume after the reset: node .* --sha ' <<<"$ERR")" 1
+check "quota: ... writes a QUOTA_EXHAUSTED report" "$(j 'd["status"]')" QUOTA_EXHAUSTED
+fx q403m; runs 1 "11:nix-ci:in_progress:"; CI_WATCH_FAKE_QUOTA=$FUT CI_WATCH_FAKE_QUOTA_ON=runs hk "git push" "$S"
+check "quota: refused mid-watch with the reset past the ceiling: QUOTA_EXHAUSTED" "$(grep -c '^ci-watch QUOTA_EXHAUSTED: o/r@' <<<"$ERR")" 1
+fx q403c; CI_WATCH_FAKE_QUOTA=$FUT cw --sha "$S"
+check "quota: the CLI exits 5 on a spent quota" "$RC" 5
+fx q403s; runs 1 "11:nix-ci:completed:success"
+CI_WATCH_FAKE_QUOTA=$(( $(date +%s) + 2 )) CI_WATCH_FAKE_QUOTA_ON=runs CEIL=8 hk "git push" "$S"
+check "quota: a reset that fits the budget is waited out, then GREEN" "$RC:$(grep -c '^ci-watch GREEN' <<<"$ERR")" "2:1"
+check "quota: ... with no call while waiting (the 403, then one list)" "$(calls "$RL")" 2
+fx q0; runs 1 "11:nix-ci:completed:success"; mkdir -p "$F/out/cache"
+printf '{"remaining":0,"reset":%s000,"at":0}' "$FUT" >"$F/out/cache/rate-github.json"; hk "git push" "$S"
+check "quota: shared state at 0 makes NO REST call and reports QUOTA_EXHAUSTED" "$(grep -c '^api -i' "$F/calls.log"):$(grep -c '^ci-watch QUOTA_EXHAUSTED' <<<"$ERR")" "0:1"
+
+pi() { node -e 'const {pollInterval}=require(process.argv[1]); const n=Date.now(); process.stdout.write(String(Math.round(pollInterval(JSON.parse(process.argv[2]).remaining===undefined?null:{remaining:+process.argv[3],reset:n+600e3,at:n},n))))' "$CW" "${2:-{\}}" "$1"; }
+check "backoff: plenty left keeps the 20 s interval" "$(pi 4000 '{"remaining":1}')" 20
+check "backoff: no rate known keeps 20 s" "$(pi 0)" 20
+check "backoff: 100 left (half the floor), 600 s to reset: half way, 310 s" "$(pi 100 '{"remaining":1}')" 310
+check "backoff: 0 left waits out the reset" "$(pi 0 '{"remaining":1}')" 600
+fx qslow; runs 1 "11:nix-ci:in_progress:"; POLL=0.05 CEIL=1.5 cw; fast=$(calls "$RL")
+fx qslow2; runs 1 "11:nix-ci:in_progress:"; CI_WATCH_FAKE_RATE="10:$(( $(date +%s) + 3000 ))" POLL=0.05 CEIL=1.5 cw; slow=$(calls "$RL")
+check "backoff: 10 left polls far less ($slow) than a full quota ($fast)" "$([ "$slow" -le 2 ] && [ "$fast" -ge 5 ] && echo yes)" yes
+check "backoff: ... still reports STILL_RUNNING on time, saying the quota was low" "$RC:$(grep -c 'quota was low' <<<"$ERR")" "4:1"
+
+# ---- SUPERSEDED: cancelled by a newer push ----------------------------------------
+cancelled() { runs 1 "51:installers:completed:cancelled"; printf '{"jobs":[{"databaseId":901,"name":"build","conclusion":"cancelled","url":"u","steps":[]}]}' >"$F/run-view-51.json"; }
+fx sup; cancelled; printf '{"status":"ahead"}' >"$F/compare-end.json"; hk "git push" "$S"
+check "superseded: cancelled + the branch moved past the sha wakes (exit 2)" "$RC" 2
+check "superseded: ... as ONE SUPERSEDED line" "$ERR" "ci-watch SUPERSEDED: o/r@${S:0:12} \"fix: thing\" — 1 run cancelled by a newer push to main (installers); nothing to fix"
+check "superseded: ... writes a SUPERSEDED report with no log read" "$(j 'd["status"]'):$(grep -c 'jobs/901/logs' "$F/calls.log")" "SUPERSEDED:0"
+fx suptip; cancelled; hk "git push" "$S"
+check "superseded: the sha still the tip stays RED" "$(grep -c '^ci-watch RED' <<<"$ERR")" 1
+fx supfail; runs 1 "51:installers:completed:cancelled"; printf '{"status":"ahead"}' >"$F/compare-end.json"
+printf '{"jobs":[{"databaseId":901,"name":"build","conclusion":"failure","url":"u","steps":[]},{"databaseId":902,"name":"b2","conclusion":"cancelled","url":"u","steps":[]}]}' >"$F/run-view-51.json"
+hk "git push" "$S"
+check "superseded: a cancelled run holding a FAILED job stays RED" "$(grep -c '^ci-watch RED' <<<"$ERR")" 1
+fx supmix; runs 1 "51:installers:completed:cancelled" "52:nix-ci:completed:failure"; printf '{"status":"ahead"}' >"$F/compare-end.json"
+printf '{"jobs":[]}' >"$F/run-view-51.json"; printf '{"jobs":[]}' >"$F/run-view-52.json"; hk "git push" "$S"
+check "superseded: a cancelled run next to a failed run stays RED" "$(grep -c '^ci-watch RED' <<<"$ERR")" 1
+fx superr; cancelled; printf 'not json' >"$F/compare-end.json"; hk "git push" "$S"
+check "superseded: a failed branch lookup stays RED (fail toward RED)" "$(grep -c '^ci-watch RED' <<<"$ERR")" 1
+fx supcli; cancelled; printf '{"status":"ahead"}' >"$F/compare.json"; cw
+check "superseded: the CLI exits 6 (never 0) with the line on stdout" "$RC:$(grep -c '^ci-watch SUPERSEDED' <<<"$OUT")" "6:1"
+glfx supgl; glruns 1 "591:canceled"; printf '[]' >"$F/gl-jobs-591.json"; CI_WATCH_FAKE_REMOTE=$GLR hk "git push" "$S"
+check "superseded: GitHub-only; a canceled GitLab pipeline stays RED" "$(grep -c '^ci-watch RED' <<<"$ERR")" 1
+
 # scripts/ci-land's own cases (real git, a local bare remote), counted into this suite.
 cl_out=$(bash "$(dirname "$0")/ci-land-cases.sh" 2>&1)
 printf '%s\n' "$cl_out" | grep '^FAIL' || true
@@ -438,5 +533,5 @@ pass=$((pass + ${pg_pass:-0}))
 fail=$((fail + ${pg_fail:-1}))
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
-FLOOR=150
+FLOOR=250
 [ "$fail" -eq 0 ] && [ "$pass" -ge "$FLOOR" ] || { [ "$pass" -lt "$FLOOR" ] && echo "case floor: $pass < $FLOOR"; exit 1; }

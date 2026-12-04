@@ -11,6 +11,48 @@ writes a JSON report (`schema: ci-watch/report@1`). Every wake-up names its outc
 but GREEN print the report's path. For a failure, the report holds the full sha, changed files, run/job/step ids and URLs, the numbered log
 lines around `##[error]` cut to the failing step, and the rerun commands.
 
+### The GitHub quota: one poll per repo branch, not per push (since 1.6.0)
+
+**Why.** On 2026-12-04 many parallel sessions pushed at once. GitHub's REST quota (5,000/h per
+account, shared by every `gh` call) ran out, and every later watch said `WATCH_FAILED` (HTTP
+403), which looked like a broken watch. 83 watches ran in two hours, 48 of them on one repo.
+
+**What changed.**
+- **Watchers share one runs list per repo branch** (`actions/runs?branch=&created>=`, filtered
+  by head_sha locally), through a cache file and a lock file in `<report dir>/cache/`. Whoever
+  finds it older than the poll interval refreshes it; the rest read it. Each watcher registers
+  its start time, so the list covers the earliest one. A list that does not fit in 3 pages is
+  never trusted: that watcher asks for its own sha.
+- **`gh run list` is gone from the poll.** It made 2 REST requests per poll (runs + workflows,
+  measured with `GH_DEBUG=api`); `gh api -i …/actions/runs` makes 1, with the same workflow name
+  in `name`, and returns the rate headers.
+- **Every REST call reads `X-RateLimit-Remaining`/`-Reset`** into one shared state file. Below
+  200 remaining the interval stretches toward the reset; at 0 no call is made, and the watcher
+  sleeps to the reset plus jitter while that fits under the 45-min ceiling.
+- **A quota refusal is `QUOTA_EXHAUSTED`** with the reset time and a resume command, never
+  `WATCH_FAILED`.
+
+**Calls per watch, before → after** (REST requests; `gh repo view` is 1 GraphQL call in both):
+
+| Watch | Before | After, alone | After, 5 at once on one repo |
+|---|---|---|---|
+| typical green (p50 249 s of 326 local green reports: 13 polls) | 29 | 16 | 28 in all (was 145) |
+| 45-min ceiling (≈132 polls at 20 s + call time) | ≈267 | ≈135 | ≈147 in all (was ≈1,335) |
+
+The poll counts come from the stub suite at 1/100 time scale (`tests/fixtures/gh-stub.js`
+counts every call). The 45-min row is computed: the scaled run polls 101 times because the
+stub's start-up eats into a 0.2 s interval.
+
+**What it does not fix.** Sessions on other machines don't share the cache, and every other
+`gh` call on the account spends the same quota. By the local reports, ci-watch spent roughly
+1,500 of the 5,000 in the worst hour that day; the rest came from other `gh` use.
+
+**SUPERSEDED (since 1.6.0, GitHub only).** A workflow whose `concurrency` group is per ref
+cancels an older push's pending run when a newer push lands; nix-config's installers build
+does this on purpose. When every non-passing run and job is `cancelled` and the branch has
+moved past the sha (one compare call at the end), the watch says `SUPERSEDED` in one line,
+like GREEN. Still the tip, a failed job, or a failed lookup stays `RED`.
+
 ### `scripts/poll-guard.js`: no foreground CI polling (since 1.4.0)
 
 A `PreToolUse` (Bash) hook that **denies** waiting on CI inside a turn, with the fix in the

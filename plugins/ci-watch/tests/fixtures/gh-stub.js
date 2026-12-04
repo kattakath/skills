@@ -5,13 +5,22 @@
 //   repo view                 -> repo.json
 //   api …/commits/<ref>       -> commit-<ref>.json, else commit.json
 //   api …/compare/<a>...<b>   -> compare.json, else {"status":"identical"}
-//   run list (call k)         -> run-list.<k>.json, clamped to the highest k that exists
+//   api …/actions/runs?… (call k) -> run-list.<k>.json, clamped to the highest k that exists,
+//                               served in the REST shape ({total_count, workflow_runs}); a
+//                               head_sha=<s> query keeps that sha's runs (headSha, default
+//                               the queried sha). $CI_WATCH_FAKE_PAGE caps a page (truncation)
+//   api rate_limit            -> {"resources":{"core":…}} from $CI_WATCH_FAKE_RATE
 //   run view <id>             -> run-view-<id>.json
 //   api …/jobs/<id>/logs      -> job-<id>.log (missing = HTTP 404, exit 1)
 //   git rev-parse <rev>       -> $CI_WATCH_FAKE_HEAD (unset = exit 128)
 //   git symbolic-ref …        -> $CI_WATCH_FAKE_BRANCH (default main)
 //   git rev-parse --is-inside-work-tree -> true, unless $CI_WATCH_FAKE_NOTREPO
 //   git config --get remote.<r>.url     -> $CI_WATCH_FAKE_REMOTE (default a github.com url)
+// `api -i <endpoint>` prints HTTP headers first: X-RateLimit-Remaining/-Reset from
+// $CI_WATCH_FAKE_RATE ("<remaining>:<reset epoch s>", default 4999:<now+3600>).
+// $CI_WATCH_FAKE_QUOTA=<reset epoch s> makes every gh `api` call except rate_limit answer
+// like GitHub's primary limit until that time: HTTP 403, remaining 0, and a stderr message;
+// exit 1. $CI_WATCH_FAKE_QUOTA_ON=runs limits that to the runs list.
 // glab (`api --hostname <h> <endpoint>`; the project is id 42 once resolved):
 //   projects/<url-encoded path>            -> gl-project.json
 //   projects/42/pipelines?sha=… (call k)   -> gl-pipelines.<k>.json, clamped like run list
@@ -24,8 +33,28 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const dir = process.env.CI_WATCH_FIXTURE || "";
-const args = process.argv.slice(2);
-fs.appendFileSync(path.join(dir, "calls.log"), `${args.join(" ")} @${process.cwd()}\n`);
+const raw = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, "calls.log"), `${raw.join(" ")} @${process.cwd()}\n`);
+const withHeaders = raw[0] === "api" && raw[1] === "-i";
+const args = withHeaders ? [raw[0], ...raw.slice(2)] : raw;
+const [fakeRemaining, fakeReset] = (process.env.CI_WATCH_FAKE_RATE || `4999:${Math.floor(Date.now() / 1000) + 3600}`).split(":");
+/** @param {string} body */
+const out = (body) => {
+  if (withHeaders) process.stdout.write(`HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Ratelimit-Remaining: ${fakeRemaining}\r\nX-Ratelimit-Reset: ${fakeReset}\r\n\r\n`);
+  process.stdout.write(body);
+  process.exit(0);
+};
+if (args[0] === "api" && args[1] === "rate_limit") {
+  const q = Date.now() / 1000 < Number(process.env.CI_WATCH_FAKE_QUOTA || 0) ? process.env.CI_WATCH_FAKE_QUOTA : "";
+  out(JSON.stringify({ resources: { core: { limit: 5000, remaining: q ? 0 : Number(fakeRemaining), reset: Number(q || fakeReset) } } }));
+}
+const quotaOn = process.env.CI_WATCH_FAKE_QUOTA_ON === "runs" ? /\/actions\/runs\?/.test(args[1] || "") : true;
+if (args[0] === "api" && args[1] !== "--hostname" && quotaOn && Date.now() / 1000 < Number(process.env.CI_WATCH_FAKE_QUOTA || 0)) {
+  const msg = '{"message":"API rate limit exceeded for user ID 1.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api"}';
+  if (withHeaders) process.stdout.write(`HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${process.env.CI_WATCH_FAKE_QUOTA}\r\n\r\n${msg}`);
+  process.stderr.write("gh: API rate limit exceeded for user ID 1. (HTTP 403)\n");
+  process.exit(1);
+}
 
 /** @param {string} f */
 const send = (f) => {
@@ -34,8 +63,7 @@ const send = (f) => {
     process.stderr.write(`gh: HTTP 404: Not Found (${f})\n`);
     process.exit(1);
   }
-  process.stdout.write(fs.readFileSync(p, "utf8"));
-  process.exit(0);
+  out(fs.readFileSync(p, "utf8"));
 };
 
 if (args[0] === "rev-parse" && args[1] === "--is-inside-work-tree") {
@@ -57,13 +85,15 @@ if (args[0] === "symbolic-ref") {
   process.exit(0);
 }
 /** @param {string} prefix */
-const counted = (prefix) => {
+const counted = (prefix, transform = (/** @type {string} */ x) => x) => {
   const counter = path.join(dir, `.${prefix}-count`);
   const k = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
   fs.writeFileSync(counter, String(k));
   let i = k;
   while (i > 1 && !fs.existsSync(path.join(dir, `${prefix}.${i}.json`))) i--;
-  send(`${prefix}.${i}.json`);
+  const p = path.join(dir, `${prefix}.${i}.json`);
+  if (!fs.existsSync(p)) send(`${prefix}.${i}.json`);
+  out(transform(fs.readFileSync(p, "utf8")));
 };
 if (args[0] === "api" && args[1] === "--hostname") {
   const ep = args[3] || "";
@@ -90,13 +120,32 @@ if (args[0] === "api" && args[1] === "--hostname") {
 if (args[0] === "repo" && args[1] === "view") send("repo.json");
 if (args[0] === "run" && args[1] === "list") counted("run-list");
 if (args[0] === "run" && args[1] === "view") send(`run-view-${args[2]}.json`);
+if (args[0] === "api" && /\/actions\/runs\?/.test(args[1])) {
+  const q = new URLSearchParams(args[1].split("?")[1]);
+  const sha = q.get("head_sha");
+  const page = Number(q.get("page") || 1);
+  const cap = sha ? 100 : Number(process.env.CI_WATCH_FAKE_PAGE || 100);
+  counted("run-list", (body) => {
+    const all = JSON.parse(body)
+      .map((/** @type {any} */ r) => ({
+        id: r.databaseId, name: r.workflowName, event: r.event, status: r.status, conclusion: r.conclusion || null,
+        html_url: r.url, created_at: r.createdAt, head_sha: r.headSha || sha || process.env.CI_WATCH_FAKE_HEAD || "", head_branch: r.headBranch || "main",
+      }))
+      .filter((/** @type {any} */ r) => !sha || r.head_sha === sha);
+    return JSON.stringify({ total_count: all.length, workflow_runs: all.slice((page - 1) * cap, page * cap) });
+  });
+}
 if (args[0] === "api") {
   const logs = /actions\/jobs\/(\d+)\/logs$/.exec(args[1]);
   if (logs) send(`job-${logs[1]}.log`);
   if (/\/compare\//.test(args[1])) {
+    // The hook's on-branch check reads compare.json; the SUPERSEDED check (watch end) reads
+    // compare-end.json when present, so one fixture can be "on the branch" then "moved past".
+    const end = fs.existsSync(path.join(dir, "compare-end.json")) && fs.existsSync(path.join(dir, ".compared"));
+    fs.writeFileSync(path.join(dir, ".compared"), "1");
+    if (end) send("compare-end.json");
     if (fs.existsSync(path.join(dir, "compare.json"))) send("compare.json");
-    process.stdout.write('{"status":"identical"}');
-    process.exit(0);
+    out('{"status":"identical"}');
   }
   const c = /commits\/([^/]+)$/.exec(args[1]);
   if (c) send(fs.existsSync(path.join(dir, `commit-${c[1]}.json`)) ? `commit-${c[1]}.json` : "commit.json");
