@@ -2,8 +2,20 @@
 """Deterministic half of the skill curator: usage from Claude Code transcripts -> states.
 
 Reads every transcript under the projects dir (default ~/.claude/projects), counts each
-skill use (a model `Skill` tool call, or a user typing `/<name>`), and classifies the
-content repo's own entries as active / stale / archive-candidate / deprecated / pinned / exempt.
+use of an entry, and classifies the content repo's own entries as active / stale /
+archive-candidate / deprecated / pinned / exempt. A use is any of:
+
+  skill         a model `Skill` tool call, or a user typing `/<name>`
+  mcp           a `mcp__plugin_<plugin>_<server>__<tool>` tool call
+  output_style  an `output_style` attachment naming `<plugin>:<style>`
+  hook          a `hook_success` attachment whose command runs from the plugin's own root
+                (`…/plugins/cache/<marketplace>/<plugin>/…` or a marketplace clone)
+
+The last three are counted at most once per transcript per day each, since a style or a
+hook repeats on every turn. Only `skill` uses of foreign names are reported as third-party.
+KNOWN GAP: current Claude Code records most plugin hooks as `command hook <N>` (or with
+`${CLAUDE_PLUGIN_ROOT}` unexpanded), which names no plugin, so a hook-only plugin can
+still read 0. Treat a 0 for such a plugin as unknown, not unused.
 No LLM, no writes: it prints a report, and the curator turns it into a PR.
 
     skill-usage.py --repo <content-repo> [--projects DIR] [--now YYYY-MM-DD] [--json]
@@ -21,14 +33,18 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 COMMAND = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
+MCP_TOOL = re.compile(r"^mcp__plugin_([a-z0-9][a-z0-9-]*)_")
+HOOK_ROOT = re.compile(r"/plugins/(?:cache/[^/\s\"']+|marketplaces/[^/\s\"']+/plugins)/([a-z0-9][a-z0-9-]*)/")
+NEEDLES = ('"Skill"', "<command-name>", '"mcp__plugin_', '"output_style"', '"hook_success"')
 
 
 def iter_uses(projects):
-    """Yield (skill_name, date) for every skill use recorded in transcripts."""
+    """Yield (name, date, kind) for every use recorded in transcripts (kinds: module doc)."""
     for path in Path(projects).expanduser().rglob("*.jsonl"):
+        seen = set()  # (name, day, kind) for the once-per-transcript-per-day kinds
         with path.open(errors="replace") as fh:
             for line in fh:
-                if '"Skill"' not in line and "<command-name>" not in line:
+                if not any(n in line for n in NEEDLES):
                     continue
                 try:
                     rec = json.loads(line)
@@ -39,16 +55,33 @@ def iter_uses(projects):
                     continue
                 day = datetime.fromisoformat(ts.replace("Z", "+00:00")).date()
                 content = (rec.get("message") or {}).get("content")
+                once = []
                 if rec.get("type") == "assistant" and isinstance(content, list):
                     for item in content:
-                        if item.get("type") == "tool_use" and item.get("name") == "Skill":
+                        if not isinstance(item, dict) or item.get("type") != "tool_use":
+                            continue
+                        tool = item.get("name") or ""
+                        if tool == "Skill":
                             name = (item.get("input") or {}).get("skill")
                             if name:
-                                yield name, day
+                                yield name, day, "skill"
+                        elif m := MCP_TOOL.match(tool):
+                            once.append((m.group(1), "mcp"))
                 elif rec.get("type") == "user":
                     text = content if isinstance(content, str) else json.dumps(content)
                     for name in COMMAND.findall(text):
-                        yield name, day
+                        yield name, day, "skill"
+                elif rec.get("type") == "attachment":
+                    att = rec.get("attachment") or {}
+                    style = att.get("style")
+                    if att.get("type") == "output_style" and isinstance(style, str) and ":" in style:
+                        once.append((style.split(":", 1)[0], "output_style"))
+                    elif att.get("type") == "hook_success" and (m := HOOK_ROOT.search(str(att.get("command") or ""))):
+                        once.append((m.group(1), "hook"))
+                for name, kind in once:
+                    if (name, day, kind) not in seen:
+                        seen.add((name, day, kind))
+                        yield name, day, kind
 
 
 def earliest_transcript(projects):
@@ -121,7 +154,8 @@ def main():
     rows, third_party = [], {}
     for p in entries:
         n = p["name"]
-        mine = [d for inv, d in uses if matches(n, inv)]
+        hits = [(d, k) for inv, d, k in uses if matches(n, inv)]
+        mine = [d for d, _ in hits]
         last = max(mine, default=None)
         added = git_added(repo, entry_dir(p))
         age = (today - added).days if added else None
@@ -148,10 +182,11 @@ def main():
             state = "active"
         rows.append({"name": n, "uses": len(mine), "last_used": str(last) if last else None,
                      "added": str(added) if added else None, "idle_days": idle, "state": state,
+                     "by_kind": {k: sum(1 for _, x in hits if x == k) for k in sorted({x for _, x in hits})},
                      "referenced_by": refs})
 
-    for inv, d in uses:
-        if not any(matches(n, inv) for n in names):
+    for inv, d, kind in uses:
+        if kind == "skill" and not any(matches(n, inv) for n in names):
             c = third_party.setdefault(inv, {"uses": 0, "last_used": d})
             c["uses"] += 1
             c["last_used"] = max(c["last_used"], d)

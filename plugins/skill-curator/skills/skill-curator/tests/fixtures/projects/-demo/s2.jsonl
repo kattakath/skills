@@ -1,0 +1,8 @@
+{"type":"assistant","timestamp":"2026-11-28T10:00:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"mcp__plugin_page-tools_playwright__browser_click","input":{}}]}}
+{"type":"assistant","timestamp":"2026-11-28T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"mcp__plugin_page-tools_playwright__browser_snapshot","input":{}}]}}
+{"type":"assistant","timestamp":"2026-11-28T10:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"mcp__plugin_someone-else_srv__tool","input":{}}]}}
+{"type":"attachment","timestamp":"2026-11-27T09:00:00Z","attachment":{"type":"output_style","style":"gif-meme:Meme Voice"}}
+{"type":"attachment","timestamp":"2026-11-27T09:05:00Z","attachment":{"type":"output_style","style":"gif-meme:Meme Voice"}}
+{"type":"attachment","timestamp":"2026-11-26T08:00:00Z","attachment":{"type":"hook_success","hookName":"PostToolUse:Bash","command":"node \"/home/u/.claude/plugins/cache/kattakath/silent-instruments/1.2.0/scripts/silent-instrument-lint.js\"","exitCode":0}}
+{"type":"attachment","timestamp":"2026-11-26T08:00:00Z","attachment":{"type":"hook_success","hookName":"PreToolUse:Bash","command":"command hook 14","exitCode":0}}
+{"type":"attachment","timestamp":"2026-11-26T08:00:00Z","attachment":{"type":"hook_success","hookName":"SessionStart","command":"node ${CLAUDE_PLUGIN_ROOT}/scripts/x.js","exitCode":0}}

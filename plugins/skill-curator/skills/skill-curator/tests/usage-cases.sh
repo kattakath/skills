@@ -44,6 +44,16 @@ expect android-phone archive-candidate  # never used across a 77-day window, old
 expect harvest pinned
 expect jsonresume-tailor deprecated  # frontmatter marker wins over usage and age
 expect superhook exempt             # another entry refers to it
+# Non-Skill uses (fixtures/projects/-demo/s2.jsonl): each kind once per transcript per day.
+expect page-tools active            # two mcp__plugin_page-tools_* calls on 2026-11-28
+expect gif-meme active              # two output_style attachments on 2026-11-27
+expect silent-instruments active    # a hook_success run from the plugin's cache root
+kinds() { printf '%s' "$out" | python3 -c "import json,sys;print({e['name']:e for e in json.load(sys.stdin)['entries']}['$1']['by_kind'])"; }
+for pair in "page-tools|{'mcp': 1}" "gif-meme|{'output_style': 1}" "silent-instruments|{'hook': 1}"; do
+  got=$(kinds "${pair%%|*}")
+  [ "$got" = "${pair#*|}" ] && echo "ok   ${pair%%|*} by_kind $got" || { echo "FAIL ${pair%%|*} by_kind: want ${pair#*|}, got $got"; fail=1; }
+done
+# `command hook N` and an unexpanded ${CLAUDE_PLUGIN_ROOT} name no plugin: nothing counted.
 third=$(printf '%s' "$out" | python3 -c "import json,sys;print(','.join(json.load(sys.stdin)['third_party']))")
 [ "$third" = "someone-else:thing" ] && echo "ok   third-party reported" || { echo "FAIL third-party: $third"; fail=1; }
 # A 3-day window cannot prove 30 days of disuse: old, never-used skills stay active.
