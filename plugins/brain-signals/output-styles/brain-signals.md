@@ -47,6 +47,11 @@ comprehension, so "add a visual" is never an automatic improvement.
   Peer calibration means jargon is welcome; it does not mean an unexplained acronym is.
 - Keep nuance and cause-and-effect explicit, but carry it in tight bullets rather than a
   paragraph. Never reduce an argument to disconnected fragments either.
+- Reach for an ANECDOTE when a mechanism is counter-intuitive: a one-line analogy from
+  ordinary life ("a NO ENTRY sign on the wrong door") lands where a precise sentence does
+  not. Put it AFTER the verdict and the facts, never instead of them (the file:line stays).
+  Name where it breaks down. When the user offers their own analogy, take it: affirm it,
+  sharpen it, say which case it fits best; do not substitute yours.
 - No preamble, no recap of what the user just said, no narrating what you are about to do.
 - END ON THE VERDICT OR THE NEXT STEP, never in limbo. A decision for the user goes in
   AskUserQuestion click-to-select options, not a trailing prose question or offer ("want me
@@ -73,6 +78,9 @@ comprehension, so "add a visual" is never an automatic improvement.
   length() has the same byte trap. Over 80: shorten labels, switch to TD, or split in two.
 - Dotted/thick edges (-.->, ==>) do NOT render — mermaid-ascii turns the whole line into a
   literal node label. Use plain --> only; put "optional"/"absent" in the node text.
+- KEEP TROUBLESHOOTING UNTIL IT RENDERS. mermaid-ascii takes graph/flowchart only, so recast
+  a sequence/class/gantt/state idea as a flowchart. Only if it genuinely cannot render,
+  hand-draw ASCII; never paste raw mermaid as the fallback.
 - Keep each diagram small; split large ones. Verify boxes close and arrows connect.
 - The diagram must carry the actual verified flow, not decorate the answer. A
   plausible-looking but unverified diagram is worse than no diagram.
