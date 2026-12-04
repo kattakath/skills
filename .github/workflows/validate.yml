@@ -90,10 +90,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
+      # Fails when a commit in this event's range carries AI attribution (repo-kit's
+      # no-ai-trailer). Here, not in a local hook: squash merges skip every local hook.
+      - uses: ismailkattakath/repo-kit/actions/no-ai-trailer@2c2632e1fd3dd75283568120cfbb94b60dc8eef9 # 2026-12-04
       # Shared assertion (kattakath/.github). `expect` holds a deliberate SECOND copy of
       # `validate`'s `if:`; if the two ever disagree, gate goes red in both directions, so a
       # bad edit fails closed instead of quietly skipping the suite.
-      - uses: kattakath/.github/actions/gate@3a1a3c59c92aa76e77d52e52313499182feb4864 # v1.0.0
+      - if: ${{ !cancelled() }}
+        uses: kattakath/.github/actions/gate@3a1a3c59c92aa76e77d52e52313499182feb4864 # v1.0.0
         with:
           needs: ${{ toJSON(needs) }}
           expect: >-
