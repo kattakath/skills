@@ -14,7 +14,7 @@ work to it with `SendMessage` and keeps only coordination.
 | `bin/project-session` | `name`, `ensure`, `status`. bash 3.2 + `git` + `jq`; macOS and Linux; no Nix |
 | `bin/ghostty-split` | Runs (or types, `--type-only`) a command in a Ghostty split below the focused pane; macOS (`osascript`). `ensure` uses it for the trust prompt. Ported from kattakath/nix-config `packages/ghostty-split.nix` (b4c732a5), with the exit codes moved to nix-dev-toolkit's CLI contract: **2** usage (was 64), **3** Ghostty unavailable (was 69), **4** `--wait` timed out (`--timeout SECS`, default 3600; new here), and `--help` on stdout with exit 0 (it was a usage error). |
 | `hooks/session-start` | SessionStart: in auto mode, resumes a stopped session (detached) and names it; otherwise names it and the skill |
-| `hooks/user-prompt-submit` | UserPromptSubmit, auto mode only: one line per prompt; creates a missing session in the caller's mode (detached) |
+| `hooks/user-prompt-submit` | UserPromptSubmit, auto mode only: one line when the session's state changes (failures every prompt); creates a missing session in the caller's mode (detached) |
 | `hooks/lib.sh` | Shared by the two: the gate, the 2 s bound, the detached `ensure` |
 | `hooks/pre-tool-use` | PreToolUse (Bash): adds the caller's `--permission-mode` to a `project-session ensure` call that names none |
 | `skills/project-sessions` | Hand the task over with SendMessage and relay the result; `ensure` by hand when not in auto mode |
@@ -104,6 +104,7 @@ decision instead.
 | `CLAUDE_CODE_SESSION_ATTENDED=1` | Auto mode on. Measured 2.1.330: interactive `1`, `-p` `0` (`CLAUDE_CODE_ENTRYPOINT`: `cli` vs `sdk-cli`) |
 | `PROJECT_SESSIONS_AUTO=1` | Force auto mode on (evals under `-p`) |
 | `PROJECT_SESSIONS_AUTO=0` | Force it off: SessionStart only names the session, UserPromptSubmit is silent |
+| `PROJECT_SESSIONS_UPS_DEDUPE=0` | UserPromptSubmit repeats its line on every prompt (default: only when `(session, name, state)` changes; marker under `$TMPDIR/project-sessions-ups/`) |
 
 Both hooks stay silent outside git, inside any background session, past a 2 s bound, and on
 any error. The background check is `status --session`: the hook's `session_id` matches a

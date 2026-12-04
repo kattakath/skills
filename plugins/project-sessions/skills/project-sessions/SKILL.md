@@ -19,7 +19,7 @@ The main interactive session coordinates. The project session does the work.
 The user can also type **`/ps <task>`**: that decides the handover, so send it without asking.
 
 In an attended session (or with `PROJECT_SESSIONS_AUTO=1`) the plugin's hooks create or
-resume the session themselves and name it in a context line, at start and on every prompt.
+resume the session themselves and name it in a context line, at start and on a prompt where its state changed.
 Do **not** run `ensure` yourself then.
 
 1. Send the task with **SendMessage**, `to: "<name>"`, the bare name the line shows.
