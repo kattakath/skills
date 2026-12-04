@@ -276,11 +276,25 @@ function main() {
   }
   if (hits.length === 0) process.exit(0);
 
+  // Per (session, entry): the full text the first time, a one-line tag after that.
+  const seen = seenEntries(payload && payload.session_id);
+  const fresh = hits.filter((h) => !seen.ids.has(h.id));
+  const again = hits.filter((h) => seen.ids.has(h.id));
+  seen.add(fresh.map((h) => h.id));
+
+  if (fresh.length === 0) {
+    write(
+      `silent-instruments: ${again.map((h) => `[${h.id}]`).join(" ")} again — same trap as earlier this session; cross-check before it becomes a claim.`,
+    );
+    process.exit(0);
+  }
+
   const lines = [
     "silent-instruments: this command can exit 0 having measured nothing.",
     "",
   ];
-  for (const h of hits) lines.push(`  [${h.id}] ${h.say}`);
+  for (const h of fresh) lines.push(`  [${h.id}] ${h.say}`);
+  if (again.length) lines.push(`  ${again.map((h) => `[${h.id}]`).join(" ")} again (full text earlier this session).`);
   lines.push("");
   lines.push(
     "Before this output becomes a claim, cross-check it with a DIFFERENTLY SHAPED",
@@ -290,15 +304,51 @@ function main() {
   );
   lines.push("primary sources: the skill's references/catalogue.md.");
 
+  write(lines.join("\n"));
+  process.exit(0); // advice, not an error: reverts nothing, blocks nothing
+}
+
+function write(text) {
   process.stdout.write(
     JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PostToolUse",
-        additionalContext: lines.join("\n"),
-      },
+      hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text },
     }) + "\n",
   );
-  process.exit(0); // advice, not an error: reverts nothing, blocks nothing
+}
+
+// The entries already shown in full this session, from a marker file under $TMPDIR
+// (one id per line). Measured: the same A14 entry fired 5 times in one review session,
+// 529-560 B each. Any doubt — no session id, an unreadable or unwritable marker,
+// SILENT_INSTRUMENTS_DEDUPE=0 — reports nothing seen, so the full text goes out.
+function seenEntries(sessionId) {
+  const none = { ids: new Set(), add() {} };
+  if (typeof sessionId !== "string" || !sessionId || process.env.SILENT_INSTRUMENTS_DEDUPE === "0") return none;
+  try {
+    const fs = require("fs");
+    const path = require("path");
+    const dir = path.join(process.env.TMPDIR || require("os").tmpdir(), "silent-instruments");
+    const file = path.join(dir, sessionId.replace(/[^A-Za-z0-9_-]/g, "-"));
+    let ids = new Set();
+    try {
+      ids = new Set(fs.readFileSync(file, "utf8").split("\n").filter(Boolean));
+    } catch {
+      // first finding of this session
+    }
+    return {
+      ids,
+      add(newIds) {
+        if (!newIds.length) return;
+        try {
+          fs.mkdirSync(dir, { recursive: true });
+          fs.appendFileSync(file, newIds.join("\n") + "\n");
+        } catch {
+          // unwritable: the next finding repeats in full, which is safe
+        }
+      },
+    };
+  } catch {
+    return none;
+  }
 }
 
 try {

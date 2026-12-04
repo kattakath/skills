@@ -64,7 +64,9 @@ described below. Any internal error also exits `0`, so an advisory can never wed
 **Noise is the real risk.** A rule that fires on ordinary work trains the reader to ignore the
 channel, and an ignored channel protects nothing — so `tests/lint-cases.sh` asserts the
 must-stay-QUIET half as carefully as the must-FLAG half, including every corrected form the
-advisory recommends.
+advisory recommends. For the same reason an entry is shown **in full once per session**; a
+repeat is a one-line `[ID] again` tag (marker under `$TMPDIR/silent-instruments/`; no session
+id, or `SILENT_INSTRUMENTS_DEDUPE=0`, gives the full text every time).
 
 ## The one rule
 

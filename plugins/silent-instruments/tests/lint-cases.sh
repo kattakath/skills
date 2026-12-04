@@ -155,6 +155,25 @@ for want in "differently shaped" "catalogue.md" "while IFS= read -r"; do
   else printf '  FAIL  TEXT       missing %s\n' "$want"; fail=$((fail+1)); fi
 done
 
+echo "== dedupe per (session, entry): full text once, then a one-line tag =="
+DD="$(mktemp -d)"
+sess_json() { python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","session_id":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$2"; }
+dd_msg() { TMPDIR="$DD" msg "$(sess_json "$1" "$2")"; }
+dd_check() { # label got-text want-grep [absent-grep]
+  if printf '%s' "$2" | grep -q -- "$3" && { [ -z "${4:-}" ] || ! printf '%s' "$2" | grep -q -- "$4"; }; then
+    printf '  ok    DEDUPE     %s\n' "$1"; pass=$((pass+1))
+  else printf '  FAIL  DEDUPE     %s (%s)\n' "$1" "$(printf '%s' "$2" | tr '\n' ' ' | cut -c1-120)"; fail=$((fail+1)); fi
+}
+WC='n=$(wc -l < items.txt); echo "$n"'
+dd_check "first hit in a session: full text"   "$(dd_msg "$WC" s-1)" "counts newlines"
+dd_check "same entry again: one-line tag"      "$(dd_msg "$WC" s-1)" "\[A14\] again" "counts newlines"
+dd_check "another session: full text again"    "$(dd_msg "$WC" s-2)" "counts newlines"
+dd_check "new entry + seen entry: new in full, seen as a tag" \
+  "$(dd_msg 'ps aux | grep d; n=$(wc -l < f)' s-1)" "\[A21\] " "counts newlines"
+dd_check "no session id: always full text"     "$(TMPDIR="$DD" msg "$(bash_json "$WC")")" "counts newlines"
+dd_check "SILENT_INSTRUMENTS_DEDUPE=0: full"   "$(SILENT_INSTRUMENTS_DEDUPE=0 dd_msg "$WC" s-1)" "counts newlines"
+rm -rf "$DD"
+
 echo
 printf -- "-- pass=%s fail=%s\n" "$pass" "$fail"
 [ "$fail" -eq 0 ]
