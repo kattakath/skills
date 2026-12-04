@@ -21,12 +21,19 @@ a report, so a green push and a lost watch never look the same.
 
 ## Landing a change
 
+**Before landing:** work in a worktree off `origin/<default>`, never on a branch of the main
+checkout. **Check only what you touched** (stage it, format it, build the output you
+changed); the full suite runs in CI on the push.
+
 **Use the landing command:** `"${CLAUDE_PLUGIN_ROOT}/scripts/ci-land"`, run from the checkout
-(`-C <dir>` elsewhere, `--dry-run` for the plan, `--help` for the rest). In one process it
+(`-C <dir>` elsewhere, `--dry-run` for the plan, `--help` for the rest). It is never on PATH:
+a plugin `bin/` would make ci-watch uninstallable on claude.ai and Cowork. In one process it
 refuses a dirty tree, fetches and rebases, runs the repo's own `.ci-land/check` if there is
 one, runs the leak gates, then pushes the sha those gates scanned to `<default>`. The gates
 are gitleaks plus the client-literal list, and nothing skips them. It uses SSH when workflow
-files changed. This hook watches a `ci-land` run like any push.
+files changed, because a `gh` token without the `workflow` scope cannot push them. It never
+force-pushes; the default branch's `non_fast_forward` rule stays on. This hook watches a
+`ci-land` run like any push.
 - Exit **3**: a leak gate refused, and nothing was pushed. Fix the commit, never the gate.
 - Exit **4**: the tree is dirty.
 - Exit **1**: git or the repo check failed.
@@ -47,7 +54,18 @@ The same steps by hand, where the command can't run:
    don't re-check, just carry on. Mention it only where a landing is being reported anyway.
 
 The hook fires only for pushes **the agent** runs. A push the user types (`! git push`)
-or makes outside the session is unwatched. Watch it by hand (below).
+or makes outside the session is unwatched, and so is a commit only a PR ever ran. Watch it
+by hand (below).
+
+**After landing, nothing waits.** Follow-up steps (activating a host, the next task) start
+straight away; only a step whose input CI produces, such as a deploy that needs a warmed
+binary cache, waits for that one workflow. Where the repo arms auto-merge on a PR, the armed
+merge IS the wait.
+
+**Never poll CI in the foreground**: no `sleep` loop, no foreground `gh pr checks --watch` or
+`gh run watch`, no re-running `gh pr view`. A foreground poll blocks the user's keyboard for
+the whole run and the run ends no sooner. Report only failures and follow-ups: `RED` with the
+check name and run URL, or "landed, needs a follow-up".
 
 ## When a wake-up arrives
 
