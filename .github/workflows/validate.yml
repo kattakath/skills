@@ -150,11 +150,11 @@ jobs:
       # devDependency in the root package.json, and the grep fails any plugin script that
       # `require`s or `import`s it at run time.
       #
-      # Pins, all exact, from package-lock.json via `npm ci` (integrity-checked):
-      #   - claude-agent-sdk 0.3.296: its `claudeCodeVersion` is 2.1.296. It now LAGS the CLI
-      #     pin (.github/claude-cli-version): only the hook TYPES
-      #     come from it. Raising it is a package-lock change of its own.
-      #   - typescript 6.0.3: the last JavaScript tsc. 7.x is native and arrives as an
+      # Pins, all exact, live in package.json + package-lock.json (installed by `npm ci`,
+      # integrity-checked). Their versions are not restated here; a copy goes stale.
+      #   - claude-agent-sdk: only the hook TYPES come from it, so it may lag the CLI pin
+      #     (.github/claude-cli-version). Raising it is a package-lock change of its own.
+      #   - typescript: 6.x, the last JavaScript tsc. 7.x is native and arrives as an
       #     optionalDependency (@typescript/typescript-<platform>), which --omit=optional drops.
       #   - --omit=optional is load-bearing: the SDK's optionalDependencies are its native CLI
       #     binaries, ~290 MB unpacked each (measured: the linux-x64 one), and tsc needs none.
@@ -213,9 +213,9 @@ jobs:
       # work here. `nix-instantiate --parse` is the strongest gate the artefact shape
       # allows, and it is the one that catches the failure that actually happened.
       #
-      # ubuntu-24.04 ships no Nix, so the parse step needs an installer. Pinned to the
-      # same SHA nix-config's own CI uses, so the two repos cannot drift onto different
-      # installers.
+      # ubuntu-24.04 ships no Nix, so the parse step needs an installer: cachix's, the
+      # action nix-config's CI also uses. The pin below is this repo's own; nix-config pins
+      # its own copy, and the two SHAs can differ (they already have).
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       - name: Nix assets parse
