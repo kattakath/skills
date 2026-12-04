@@ -31,6 +31,8 @@
           year = "2026";
           holder = "Ismail Kattakath";
         };
+        # .claude/settings.json: no AI attribution on commits or PRs (fleet audit A1).
+        claude.enable = true;
         # .github/dependabot.yml, generated: GitHub Actions only, weekly, one group, 7-day
         # cooldown. Every action here is SHA-pinned (a `# vX` comment for readability, the
         # `uses:` line takes the SHA), including anthropics/claude-plugins-community's
