@@ -149,9 +149,10 @@ def main():
     for b in bad:
         print(f"::error::{b}", file=sys.stderr)
     print(f"check-pins: {checked} runner spec(s) checked, {len(bad)} unpinned")
-    # Floor: a moved plugins/ tree or a broken glob must not pass as zero specs.
-    if checked < 5:
-        print(f"::error::expected at least 5 runner specs, found {checked}", file=sys.stderr)
+    # Floor: a moved plugins/ tree or a broken glob must not pass as zero specs. It tracks
+    # the real count: 4 since android-phone 2.0.0 dropped the android-chrome launcher.
+    if checked < 4:
+        print(f"::error::expected at least 4 runner specs, found {checked}", file=sys.stderr)
         sys.exit(1)
     sys.exit(1 if bad else 0)
 
