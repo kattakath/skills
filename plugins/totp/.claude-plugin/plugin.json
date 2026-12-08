@@ -1,0 +1,21 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "totp",
+  "version": "1.0.0",
+  "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI: mirror a site's setup key into Passwords.app and submit codes without printing them. A PreToolUse guard blocks the shapes that would put a seed or code in the transcript (totp code --print, keyed totp add, secret on totp:*, raw oathtool, echoing $TOTP).",
+  "author": {
+    "name": "Ismail Kattakath"
+  },
+  "homepage": "https://github.com/kattakath/skills/tree/main/plugins/totp",
+  "repository": "https://github.com/kattakath/skills",
+  "license": "MIT",
+  "keywords": [
+    "totp",
+    "2fa",
+    "otp",
+    "keychain",
+    "passwords-app",
+    "hooks",
+    "pretooluse"
+  ]
+}

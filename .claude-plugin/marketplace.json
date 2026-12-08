@@ -855,6 +855,26 @@
       "source": "./plugins/tool-habits"
     },
     {
+      "name": "totp",
+      "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI: mirror a site's setup key into Passwords.app and submit codes without printing them. A PreToolUse guard blocks the shapes that would put a seed or code in the transcript (totp code --print, keyed totp add, secret on totp:*, raw oathtool, echoing $TOTP).",
+      "author": {
+        "name": "Ismail Kattakath"
+      },
+      "category": "productivity",
+      "keywords": [
+        "totp",
+        "2fa",
+        "otp",
+        "keychain",
+        "passwords-app",
+        "hooks",
+        "pretooluse"
+      ],
+      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/totp",
+      "license": "MIT",
+      "source": "./plugins/totp"
+    },
+    {
       "name": "userscript-lab",
       "description": "Author Violentmonkey userscripts and redesign whole sites with a measure-first method, verified through Claude in Chrome. Includes the Greasy Fork readiness linter.",
       "author": {
