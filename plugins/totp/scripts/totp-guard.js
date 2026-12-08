@@ -1,57 +1,138 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * totp-guard: a PreToolUse(Bash) guard that keeps TOTP seeds and codes out of the transcript.
- * One rule behind all four checks: the `totp` CLI is the ONLY front door to a `totp:*` secret,
- * and it never hands the agent a seed or a code as text.
+ * totp-guard: a PreToolUse(Bash) habit guard that keeps credential seeds, codes and values out
+ * of the transcript. The agent NAMES a credential and never holds one: the `totp` and `secret`
+ * CLIs are the front doors, and neither hands the agent a value as text.
  *
- *   R1 `totp code … --print`        the code would land on stdout, so in the transcript.
- *   R2 `totp add` without `--from-clipboard`, or with stdin fed by a pipe/redirect/heredoc:
- *      the agent has no TTY, so the only other key sources put the seed in the command.
- *   R3 `secret <sub> … totp:*` for any <sub> but `ls`/`list`/`fp`: copy, exec, bind, set,
- *      reveal, adopt and rm all go through `totp` instead (copy/exec/bind/reveal leak the seed;
- *      set/adopt/rm skip its validation). `secret reveal` is also in the fleet deny list; this
- *      rule is wider, not a copy of it.
- *   R4 `oathtool` with anything but --help/--version: the key is an argument or a stdin pipe.
- *   R5 printing $TOTP: echo/printf/print with a $TOTP argument, `printenv TOTP`, and inside a
- *      `totp exec` a bare env dump (env, printenv, export -p, set, declare -p).
+ * Every table below comes from the keychain-secrets contract, read from the /nix/store path of
+ * the `secret` binary (kattakath/nix-config cli-contract.nix -> contract.json). The guard keeps
+ * NO fallback copy: only the trigger words `secret`, `totp` and `oathtool` are literal.
  *
- * Command-position aware, so a commit message, grep pattern or `cat > f <<EOF` body that only
- * MENTIONS these shapes passes. It looks through wrappers (sudo, env, timeout, nice, nohup,
- * command, exec, xargs, time), shell keywords, `$(…)`/backticks, `sh|bash|zsh -c '…'`, eval,
- * shell heredocs, nix runners, and the CMD after `--` in `totp exec` / `secret exec`.
- * Interpreters (`python -c`, `node -e`) are NOT parsed: a known gap, listed in ../README.md.
+ *   R1 `totp` with a human-only flag (contract totp.humanOnlyFlags), or an internal verb
+ *      (totp.internalVerbs).
+ *   R2 `totp add` with no clipboard source, or a stdin fed by a pipe/redirect/heredoc, or a
+ *      `pbcopy` in the same command line (the agent supplying the key itself).
+ *   R3 `secret <fenced verb>` (secret.fencedVerbs) on a literal reserved-prefix service;
+ *      `secret <print verb>` on anything; `secret bind` on a no-export prefix; `security`
+ *      naming a reserved prefix. A service built at run time is left to the CLI fence, which
+ *      refuses fenced verbs on reserved items for every caller.
+ *   R4 `oathtool` with anything but --help/--version.
+ *   R5 BINDING-KEYED: inside `totp exec … --` (totp.execEnv) and `secret exec NAME=svc … --`,
+ *      every bound NAME (and any name assigned from one) is denied to printers (echo/printf/
+ *      print), `printenv NAME`, `declare|typeset -p NAME`, a herestring, env dumps, and inline
+ *      interpreter bodies (python/node/perl/ruby/awk/php; osascript unless it only keystrokes).
+ *      A bare `secret exec SERVICE` binds a name the guard cannot see, so there ANY `$VAR` is
+ *      treated as bound. Use is fine: `curl -H "…$PW"` or a script run by path passes.
  *
- * Contract: a deny exits 2 with the reason on stderr (code.claude.com/docs/en/hooks, exit
- * code 2 = block for PreToolUse). Anything else exits 0 with no output. On an internal error
- * it fails CLOSED only when the raw command mentions totp/TOTP/oathtool, and open otherwise.
+ * Command-position aware: a commit message, grep pattern, single-quoted mention or `cat > f
+ * <<EOF` body passes. It looks through wrappers, shell keywords, `$(…)`/backticks, `sh -c`,
+ * eval, heredocs fed to a shell, nix runners, and the CMD after `--`.
  *
- * CLI flag and env names come from the totp contract (kattakath/nix-config,
- * modules/features/keychain-secrets/packages/totp.nix) and live ONLY in `CLI` below.
+ * Fail closed ON TOPIC: when a command word is secret/totp/oathtool and the contract is
+ * missing, not under /nix/store, not JSON, or lacks a required key, the command is denied with
+ * a message naming `activate`. Other commands never load the contract.
+ *
+ * Exit 2 with the reason on stderr denies (code.claude.com/docs/en/hooks); anything else exits
+ * 0 with no output.
  */
 "use strict";
 
 const fs = require("node:fs");
+const path = require("node:path");
 
-const CLI = Object.freeze({
-  bin: "totp",
-  print: "--print",
-  fromClipboard: "--from-clipboard",
-  env: "TOTP",
-  service: "totp:",
-});
+/** The only literals: the command words that make a command on-topic. */
+const TRIGGERS = new Set(["secret", "totp", "oathtool"]);
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const PRINTERS = new Set(["echo", "printf", "print"]);
-const DUMPERS = new Set(["env", "printenv", "export", "set", "declare", "typeset"]);
-const SECRET_OK = new Set(["ls", "list", "fp"]);
+const INTERPRETERS = new Set(["python", "python3", "node", "perl", "ruby", "awk", "gawk", "mawk", "php", "osascript"]);
 const OATH_OK = new Set(["--help", "-h", "--version", "-V"]);
-const TOTP_REF = new RegExp(`\\$\\{?${CLI.env}(?![A-Za-z0-9_])`);
 
-/** @typedef {{ words: string[], fed: boolean, body: string | null }} Segment */
+/**
+ * @typedef {{ schema: number, bins: string[], reservedPrefixes: Record<string, unknown>,
+ *   noExportPrefixes?: string[],
+ *   secret: { fencedVerbs: string[], printVerbs: string[] },
+ *   totp: { internalVerbs: string[], humanOnlyFlags: string[],
+ *     destructiveFlags: Record<string, string[]>, execEnv: string,
+ *     flags?: Record<string, string[]> } }} Contract
+ */
+
+/** @type {Contract | null | undefined} undefined = not loaded yet; null = unusable */
+let contract;
+let contractWhy = "";
+
+/** Find `secret` on PATH the way the shell would, and return its realpath. */
+function secretRealpath() {
+  for (const dir of (process.env.PATH || "").split(":")) {
+    if (!dir) continue;
+    const p = path.join(dir, "secret");
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      if (fs.statSync(p).isFile()) return fs.realpathSync(p);
+    } catch {
+      /* next */
+    }
+  }
+  return null;
+}
+
+/** @param {unknown} v */
+const nonEmptyList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && x);
+/** @param {unknown} v */
+const nonEmptyObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0;
+
+/** @returns {Contract | null} */
+function loadContract() {
+  if (contract !== undefined) return contract;
+  contract = null;
+  const bin = secretRealpath();
+  if (!bin) return ((contractWhy = "`secret` is not on PATH"), null);
+  if (!bin.startsWith("/nix/store/")) return ((contractWhy = `\`secret\` resolves outside /nix/store (${bin})`), null);
+  const file = path.join(path.dirname(path.dirname(bin)), "share", "keychain-secrets", "contract.json");
+  /** @type {any} */
+  let c;
+  try {
+    const real = fs.realpathSync(file);
+    if (!real.startsWith("/nix/store/")) return ((contractWhy = "contract.json resolves outside /nix/store"), null);
+    c = JSON.parse(fs.readFileSync(real, "utf8"));
+  } catch (e) {
+    return ((contractWhy = `no readable contract.json next to \`secret\` (${e instanceof Error ? e.message : e})`), null);
+  }
+  /** @type {[string, boolean][]} */
+  const req = [
+    ["schema == 1", c && c.schema === 1],
+    ["bins", nonEmptyList(c && c.bins)],
+    ["reservedPrefixes", nonEmptyObj(c && c.reservedPrefixes)],
+    ["secret.fencedVerbs", nonEmptyList(c && c.secret && c.secret.fencedVerbs)],
+    ["secret.printVerbs", nonEmptyList(c && c.secret && c.secret.printVerbs)],
+    ["totp.internalVerbs", nonEmptyList(c && c.totp && c.totp.internalVerbs)],
+    ["totp.humanOnlyFlags", nonEmptyList(c && c.totp && c.totp.humanOnlyFlags)],
+    ["totp.destructiveFlags", nonEmptyObj(c && c.totp && c.totp.destructiveFlags)],
+    ["totp.execEnv", typeof (c && c.totp && c.totp.execEnv) === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.totp.execEnv)],
+  ];
+  const missing = req.filter(([, ok]) => !ok).map(([k]) => k);
+  if (missing.length) return ((contractWhy = `contract.json lacks ${missing.join(", ")}`), null);
+  contract = /** @type {Contract} */ (c);
+  return contract;
+}
+
+/** @param {string} name */
+const refRe = (name) =>
+  // `$N`, `${N}`, `${N:-x}`…, but not `${N:+x}` / `${N+x}` (they expand to x, not the value)
+  // and not `${#N}` (the length).
+  new RegExp(`\\$${name}(?![A-Za-z0-9_])|\\$\\{${name}(?![A-Za-z0-9_]|:?\\+)`);
+/** Any variable reference, for an exec whose bound names are unknown. */
+const ANY_REF = /\$\{?[A-Za-z_][A-Za-z0-9_]*/;
+/**
+ * @typedef {{ words: string[], fed: boolean, pipe: boolean, toFile: boolean, away?: boolean,
+ *   body: string | null, here: string[] }} Segment
+ * fed: stdin from a pipe or redirect; pipe: stdin from a pipe; toFile: stdout to a file;
+ * away: stdout ends in a consumer or a file, not the transcript (set by check()).
+ */
 
 /** Stand-ins for `$` and a backtick inside single quotes, where neither expands. A word
- * keeps them so `echo '$TOTP'` matches no rule; check() turns them back before re-parsing
+ * keeps them so `echo '$NAME'` matches no rule; check() turns them back before re-parsing
  * the word as code (`sh -c '…'`, eval). */
 const SQ_DOLLAR = "";
 const SQ_TICK = "";
@@ -105,7 +186,8 @@ function parse(cmd) {
   /** @type {string[]} */
   const subs = [];
   /** @type {Segment} */
-  let seg = { words: [], fed: false, body: null };
+  let seg = { words: [], fed: false, pipe: false, toFile: false, body: null, here: [] };
+  let fd = "";
   /** @type {{ seg: Segment, end: string, dash: boolean }[]} */
   let pending = [];
   let word = "";
@@ -119,8 +201,10 @@ function parse(cmd) {
   const flushSeg = (/** @type {boolean} */ fedNext) => {
     flushWord();
     if (seg.words.length || seg.body !== null) segs.push(seg);
-    seg = { words: [], fed: fedNext, body: null };
+    seg = { words: [], fed: fedNext, pipe: fedNext, toFile: false, body: null, here: [] };
   };
+  /** @param {string} target */
+  const screen = (target) => /^(\/dev\/(stdout|stderr|tty|fd\/[12])|[12])$/.test(target);
   /** Read one word starting at i (after spaces), quotes removed. Used for heredoc tags. */
   const readTag = () => {
     while (cmd[i] === " " || cmd[i] === "\t") i++;
@@ -210,8 +294,8 @@ function parse(cmd) {
         i += 2;
       } else if (c === "&" && cmd[i + 1] === ">") {
         flushWord();
-        i += 2;
-        readTag();
+        i += cmd[i + 2] === ">" ? 3 : 2;
+        if (!screen(readTag())) seg.toFile = true;
       } else {
         flushSeg(c === "|");
         i++;
@@ -220,7 +304,7 @@ function parse(cmd) {
       flushWord();
       if (cmd.startsWith("<<<", i)) {
         i += 3;
-        readTag();
+        seg.here.push(readTag());
         seg.fed = true;
       } else if (cmd.startsWith("<<", i)) {
         i += 2;
@@ -229,21 +313,38 @@ function parse(cmd) {
         pending.push({ seg, end: readTag(), dash });
         seg.fed = true;
       } else {
-        i += cmd[i + 1] === "(" ? 0 : 1;
-        if (cmd[i] === "(") {
-          i++; // `<(…)` process substitution: its contents parse as their own segment
-          flushSeg(false);
+        if (cmd[i + 1] === "(") {
+          // `<(…)` process substitution: its output feeds this command, so it is checked as a
+          // captured substitution, and the whole thing is one file-name word here.
+          const k = closeParen(cmd, i + 2);
+          subs.push(cmd.slice(i + 2, k));
+          word += cmd.slice(i, k + 1);
+          inWord = true;
+          i = k + 1;
         } else {
+          i++;
           readTag();
           seg.fed = true;
         }
       }
+    } else if (c === ">" && cmd[i + 1] === "(") {
+      // `>(…)` process substitution: it reads this command's output; checked as captured.
+      const k = closeParen(cmd, i + 2);
+      subs.push(cmd.slice(i + 2, k));
+      word += cmd.slice(i, k + 1);
+      inWord = true;
+      i = k + 1;
     } else if (c === ">") {
       flushWord();
-      i += cmd[i + 1] === ">" || cmd[i + 1] === "|" || cmd[i + 1] === "&" ? 2 : 1;
-      readTag();
+      const dup = cmd[i + 1] === "&";
+      i += cmd[i + 1] === ">" || cmd[i + 1] === "|" || dup ? 2 : 1;
+      const target = readTag();
+      // Only stdout (no fd, or fd 1) sent to a real file takes output off the transcript.
+      if ((fd === "" || fd === "1") && !dup && !screen(target)) seg.toFile = true;
+      fd = "";
     } else if (/[0-9]/.test(c) && !inWord && /^[0-9]+[<>]/.test(cmd.slice(i))) {
-      while (/[0-9]/.test(cmd[i])) i++; // fd number before a redirect, e.g. 2>
+      fd = "";
+      while (/[0-9]/.test(cmd[i])) fd += cmd[i++]; // fd number before a redirect, e.g. 2>
     } else {
       word += c;
       inWord = true;
@@ -302,111 +403,236 @@ function unwrap(words) {
   }
 }
 
+
+/**
+ * @typedef {{ names: Set<string>, unknown: boolean, inExec: boolean, totp: boolean,
+ *   captured: boolean, pbcopy: boolean }} Ctx
+ * names: env names bound to a credential here; unknown: a bare `secret exec SERVICE` bound a
+ * name the guard cannot see; totp: inside `totp exec`; captured: inside a `$(…)`, whose
+ * output becomes a word rather than transcript text; pbcopy: the line also writes the clipboard.
+ */
+
+/** @param {string} s */
+const unSq = (s) => s.replace(new RegExp(SQ_DOLLAR, "g"), "$").replace(new RegExp(SQ_TICK, "g"), "`");
+
+/**
+ * Text filters: they pass what they read on to their own stdout, so a value piped through them
+ * still reaches the transcript unless something after them consumes it.
+ * Measured basis: printf-into-a-consumer is the commonest legitimate shape in local transcripts.
+ */
+const FILTERS = new Set(["cat", "tee", "grep", "egrep", "fgrep", "rg", "head", "tail", "sed", "awk", "gawk", "cut", "tr", "rev", "sort", "uniq", "fold", "nl", "column", "base64", "xxd", "od", "hexdump", "strings", "iconv", "jq", "less", "more"]);
+
 /**
  * @param {string} cmd
- * @param {boolean} inExec true inside a `totp exec … --` CMD, where $TOTP is live
+ * @param {Ctx} ctx
  * @param {number} depth
  * @returns {string | null} the deny reason, or null
  */
-function check(cmd, inExec, depth) {
+function check(cmd, ctx, depth) {
   if (depth > 8) return null;
-  const { segs, subs } = parse(cmd.replace(new RegExp(SQ_DOLLAR, "g"), "$").replace(new RegExp(SQ_TICK, "g"), "`"));
+  const { segs, subs } = parse(unSq(cmd));
+  /** @param {Segment} s */
+  const nameOf = (s) => base(unwrap(s.words)[0] || "");
+  if (segs.some((s) => nameOf(s) === "pbcopy")) ctx.pbcopy = true;
+  segs.forEach((s, i) => {
+    // Follow the pipeline through text filters: the value leaves the transcript only if a
+    // consumer reads it or stdout goes to a file.
+    let j = i + 1;
+    while (j < segs.length && segs[j].pipe && FILTERS.has(nameOf(segs[j])) && !segs[j - 1].toFile) j++;
+    s.away = s.toFile || segs[j - 1].toFile || (j < segs.length && segs[j].pipe && !segs[j - 1].toFile);
+  });
   for (const seg of segs) {
-    const r = checkWords(seg.words, seg, inExec, depth);
+    const r = checkWords(seg.words, seg, ctx, depth);
     if (r) return r;
   }
   for (const s of subs) {
-    const r = check(s, inExec, depth + 1);
+    const r = check(s, { ...ctx, captured: true }, depth + 1);
     if (r) return r;
   }
   return null;
 }
 
+/** Drop `$(…)` and backtick spans: they are checked on their own as substitutions. @param {string} w */
+function stripSubs(w) {
+  let out = "";
+  let i = 0;
+  while (i < w.length) {
+    if (w.startsWith("$(", i)) i = closeParen(w, i + 2) + 1;
+    else if (w[i] === "`") i = closeTick(w, i + 1) + 1;
+    else out += w[i++];
+  }
+  return out;
+}
+
+/** @param {Ctx} ctx @param {string} raw */
+function isRef(ctx, raw) {
+  const a = stripSubs(raw);
+  if (ctx.unknown && ANY_REF.test(a)) return true;
+  for (const n of ctx.names) if (refRe(n).test(a)) return true;
+  return false;
+}
+
+/** @param {Ctx} ctx @param {string} body */
+function mentions(ctx, body) {
+  if (ctx.unknown && /environ|ENV|process\.env|getenv|system attribute/.test(body)) return true;
+  for (const n of ctx.names) if (new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(body)) return true;
+  return false;
+}
+
+/** @param {Contract} C @param {string} s */
+const reserved = (C, s) => Object.keys(C.reservedPrefixes).some((p) => s.startsWith(p));
+
 /**
  * @param {string[]} raw
  * @param {Segment} seg
- * @param {boolean} inExec
+ * @param {Ctx} ctx
  * @param {number} depth
  * @returns {string | null}
  */
-function checkWords(raw, seg, inExec, depth) {
+function checkWords(raw, seg, ctx, depth) {
+  // Assignments from a bound name bind the new name too: `x=$NAME; echo $x`.
+  if (ctx.inExec)
+    for (const a of raw) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a);
+      if (!m) break;
+      if (isRef(ctx, m[2])) ctx.names.add(m[1]);
+    }
   const w = unwrap(raw);
   if (!w.length) return null;
   const name = base(w[0]);
   const args = w.slice(1);
+  /** @param {string[]} words @param {Ctx} c */
+  const sub = (words, c) => checkWords(words, { ...seg, words: [] }, c, depth + 1);
+  // A shell whose own stdout leaves the transcript takes its inner output with it.
+  const inner = seg.away ? { ...ctx, captured: true } : ctx;
 
   if (SHELLS.has(name)) {
     const ci = args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
-    if (ci >= 0 && args[ci + 1] !== undefined) return check(args[ci + 1], inExec, depth + 1);
-    if (seg.body !== null) return check(seg.body, inExec, depth + 1);
+    if (ci >= 0 && args[ci + 1] !== undefined) return check(args[ci + 1], inner, depth + 1);
+    if (seg.body !== null) return check(seg.body, inner, depth + 1);
     return null;
   }
-  if (name === "eval") return check(args.join(" "), inExec, depth + 1);
-
-  // Nix runners: `nix shell|develop … -c CMD`, `nix run <installable> -- ARGS`,
-  // `nix-shell … --run|--command 'CMD'`. oathtool is not on PATH on the fleet, so these
-  // are the realistic ways to reach it.
+  if (name === "eval") return check(args.join(" "), inner, depth + 1);
   if (name === "nix") {
     const ci = args.findIndex((a) => a === "-c" || a === "--command");
-    if (ci >= 0) return checkWords(args.slice(ci + 1), { words: [], fed: seg.fed, body: seg.body }, inExec, depth + 1);
+    if (ci >= 0) return sub(args.slice(ci + 1), ctx);
     if (args[0] === "run") {
       const inst = args.slice(1).find((a) => !a.startsWith("-")) || "";
       if (/oath/.test(inst)) {
         const dd = args.indexOf("--");
-        return checkWords(["oathtool", ...(dd >= 0 ? args.slice(dd + 1) : [])], seg, inExec, depth + 1);
+        return sub(["oathtool", ...(dd >= 0 ? args.slice(dd + 1) : [])], ctx);
       }
     }
     return null;
   }
   if (name === "nix-shell") {
     const ri = args.findIndex((a) => a === "--run" || a === "--command");
-    if (ri >= 0 && args[ri + 1] !== undefined) return check(args[ri + 1], inExec, depth + 1);
+    if (ri >= 0 && args[ri + 1] !== undefined) return check(args[ri + 1], ctx, depth + 1);
     return null;
   }
 
-  if (name === CLI.bin) {
-    const sub = args[0];
-    if (sub === "code" && args.includes(CLI.print))
-      return `totp-guard: \`totp code … ${CLI.print}\` prints the code into the transcript. Run \`totp code <issuer> <account>\` (clipboard, concealed, auto-cleared) for a human, or \`totp exec <issuer> <account> -- <typer>\` to hand it to a process as $${CLI.env}.`;
-    if (sub === "add") {
-      if (seg.fed)
-        return `totp-guard: \`totp add\` reads a piped or redirected stdin as the setup key, which puts the seed in this command or a file. The human copies the setup key; the agent runs \`totp add <issuer> <account> ${CLI.fromClipboard}\` with nothing on stdin.`;
-      if (!args.includes(CLI.fromClipboard))
-        return `totp-guard: from an agent, \`totp add\` must use \`${CLI.fromClipboard}\`. There is no TTY for the hidden prompt, and every other key source puts the seed in the command. The human copies the setup key first.`;
-    }
-    if (sub === "exec") {
-      const dd = args.indexOf("--");
-      if (dd >= 0) return checkWords(args.slice(dd + 1), { words: [], fed: false, body: seg.body }, true, depth + 1);
-    }
-    return null;
-  }
-
-  if (name === "secret") {
-    const sub = args[0] || "";
+  if (TRIGGERS.has(name)) {
+    const C = loadContract();
+    if (!C)
+      return `totp-guard: cannot check this \`${name}\` command: ${contractWhy}. The guard reads its rules from the keychain-secrets contract shipped with \`secret\` (kattakath/nix-config) and fails closed without it. Ask the user to run \`activate\`.`;
     const dd = args.indexOf("--");
-    const own = dd >= 0 ? args.slice(1, dd) : args.slice(1);
-    if (!SECRET_OK.has(sub) && own.some((a) => a.includes(CLI.service)))
-      return `totp-guard: \`secret ${sub}\` on a ${CLI.service}* service bypasses the totp CLI, the only front door to a TOTP seed (copy/exec/bind/reveal expose the seed; set/adopt/rm skip its validation). Use \`totp add|code|exec|ls|rm|doctor\`. \`secret ls\` and \`secret fp\` stay allowed.`;
-    if (sub === "exec" && dd >= 0) return checkWords(args.slice(dd + 1), { words: [], fed: false, body: seg.body }, inExec, depth + 1);
-    return null;
-  }
 
-  if (name === "oathtool") {
+    if (name === "totp") {
+      const verb = args[0] || "";
+      if (C.totp.internalVerbs.includes(verb))
+        return `totp-guard: \`totp ${verb}\` is internal to the totp CLI; agents use its public verbs.`;
+      const human = args.find((a) => C.totp.humanOnlyFlags.includes(a));
+      if (human)
+        return `totp-guard: \`${human}\` is human-only (contract totp.humanOnlyFlags): it puts a code or seed where the transcript can see it. Ask the user to run it in their own terminal.`;
+      if (verb === "add") {
+        if (seg.fed || ctx.pbcopy)
+          return "totp-guard: the agent is supplying the setup key itself (a pipe, redirect, heredoc or pbcopy on the same line), which puts the seed in the transcript. The human copies the key; the agent only runs `totp add` with the clipboard source.";
+        const drop = new Set([...C.totp.humanOnlyFlags, ...((C.totp.destructiveFlags || {}).add || [])]);
+        const sources = ((C.totp.flags || {}).add || []).filter((f) => !drop.has(f));
+        if (!sources.length) return "totp-guard: contract.json names no agent key source for `totp add`; failing closed.";
+        if (!args.some((a) => sources.includes(a)))
+          return `totp-guard: from an agent, \`totp add\` must read the key from the clipboard (${sources.join(" | ")}): there is no TTY for the hidden prompt, and every other source puts the seed in the command.`;
+      }
+      if (verb === "exec" && dd >= 0)
+        return sub(args.slice(dd + 1), { ...ctx, names: new Set([...ctx.names, C.totp.execEnv]), inExec: true, totp: true });
+      return null;
+    }
+
+    if (name === "secret") {
+      const verb = args[0] || "";
+      const own = (dd >= 0 ? args.slice(1, dd) : args.slice(1)).filter((a) => !a.startsWith("-"));
+      if (C.secret.printVerbs.includes(verb))
+        return `totp-guard: \`secret ${verb}\` prints a value into the transcript. Use \`secret exec NAME=SERVICE -- <program>\` or \`secret copy\` instead.`;
+      if (C.secret.fencedVerbs.includes(verb)) {
+        /** @type {string[]} */
+        const services = [];
+        /** @type {string[]} */
+        const bound = [];
+        let bare = false;
+        own.forEach((a, i) => {
+          const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a);
+          if (verb === "exec" && m) {
+            bound.push(m[1]);
+            services.push(m[2]);
+          } else if (verb === "exec") {
+            bare = true;
+            services.push(a);
+          } else if (i === 0) services.push(a); // bind/copy/…: the service comes first
+        });
+        const hit = services.find((s) => reserved(C, s));
+        if (hit)
+          return `totp-guard: \`secret ${verb}\` on reserved prefix ${Object.keys(C.reservedPrefixes).find((p) => hit.startsWith(p))} bypasses its own CLI, the only front door to that credential. \`secret ls\` and \`secret fp\` stay allowed.`;
+        if (verb === "bind" && (C.noExportPrefixes || []).some((p) => (services[0] || "").startsWith(p)))
+          return "totp-guard: `secret bind` on a no-export prefix (contract noExportPrefixes) would make it ambient in every shell.";
+        if (verb === "exec" && dd >= 0)
+          return sub(args.slice(dd + 1), {
+            ...ctx,
+            names: new Set([...ctx.names, ...bound]),
+            unknown: ctx.unknown || bare,
+            inExec: true,
+          });
+      }
+      return null;
+    }
+
+    // oathtool
     if (args.length && args.every((a) => OATH_OK.has(a))) return null;
-    return "totp-guard: raw `oathtool` takes the TOTP key as an argument or on stdin, which puts the seed in the transcript. Use `totp code` / `totp exec`; they call oathtool with the seed kept off argv.";
+    return "totp-guard: raw `oathtool` takes the key as an argument or on stdin, which puts the seed in the transcript. Use `totp code` / `totp exec`.";
   }
 
-  if (PRINTERS.has(name) && args.some((a) => TOTP_REF.test(a)))
-    return `totp-guard: \`${name}\` with $${CLI.env} prints the code into the transcript. Pass it straight to the process that types it, e.g. \`totp exec <issuer> <account> -- sh -c 'adb shell input text "$${CLI.env}"'\`.`;
-  if (name === "printenv" && args.includes(CLI.env))
-    return `totp-guard: \`printenv ${CLI.env}\` prints the code into the transcript.`;
-  if (inExec && DUMPERS.has(name)) {
-    const bare =
-      (name === "env" || name === "printenv") ? args.length === 0
-      : name === "set" ? args.length === 0
-      : args.length === 0 || (args.length === 1 && args[0] === "-p");
-    if (bare)
-      return `totp-guard: \`${name}\` inside \`totp exec\` dumps the environment, including $${CLI.env}.`;
+  if (name === "security" && args.some((a) => /:/.test(a))) {
+    const C = loadContract();
+    if (C && args.some((a) => reserved(C, a)))
+      return "totp-guard: `security` on a reserved-prefix item bypasses its CLI, the only front door to that credential.";
+  }
+
+  if (!ctx.inExec) return null;
+  const why = `inside a credential exec (bound: ${[...ctx.names].join(", ") || "unknown names"})`;
+  // Printing is fine when the output goes to a consumer, a file or a `$(…)`: that is use.
+  const shown = !seg.away && !ctx.captured;
+  if (shown && PRINTERS.has(name) && args.some((a) => isRef(ctx, a)))
+    return `totp-guard: \`${name}\` of a bound credential ${why} prints it into the transcript. Pipe it into the program that uses it, or pass it as that program's argument.`;
+  if (shown && (FILTERS.has(name) || PRINTERS.has(name)) && seg.here.some((h) => isRef(ctx, h)))
+    return `totp-guard: a herestring of a bound credential ${why} into \`${name}\` prints it into the transcript.`;
+  if (shown && name === "printenv" && (ctx.unknown || args.some((a) => ctx.names.has(a))))
+    return `totp-guard: \`printenv\` ${why} prints the credential.`;
+  if (name === "printenv" && args.length === 0) return `totp-guard: \`printenv\` ${why} dumps the credential.`;
+  if (name === "env" && args.length === 0) return `totp-guard: \`env\` ${why} dumps the credential.`;
+  if (["export", "set", "declare", "typeset"].includes(name)) {
+    const ops = args.filter((a) => !a.startsWith("-"));
+    if (args.length === 0 || (args.includes("-p") && (ops.length === 0 || ctx.unknown || ops.some((a) => ctx.names.has(a)))))
+      return `totp-guard: \`${name}\` ${why} dumps the credential.`;
+  }
+  // Inline interpreters only inside `totp exec`: a 6-digit code has no inline use but typing it.
+  // Under `secret exec`, inline API calls are the commonest legitimate shape in local
+  // transcripts (17 of 2,388), so interpreters there stay a declared residual.
+  if (ctx.totp && INTERPRETERS.has(name)) {
+    const body = args.join(" ");
+    if (mentions(ctx, body)) {
+      const typesOnly = name === "osascript" && /keystroke/.test(body) && !/\b(return|log|display|do shell script)\b/.test(body);
+      if (!typesOnly)
+        return `totp-guard: an inline \`${name}\` body reads a bound credential ${why}; it can print it. Put the program in a script file and run it by path, or (macOS) keystroke it with osascript.`;
+    }
   }
   return null;
 }
@@ -418,21 +644,20 @@ function main() {
   } catch {
     process.exit(0);
   }
-  /** @type {string} */
   let command = "";
   try {
     const input = JSON.parse(raw);
     if (input.tool_name !== "Bash") process.exit(0);
     command = String((input.tool_input && input.tool_input.command) || "");
-    const reason = check(command, false, 0);
+    const reason = check(command, { names: new Set(), unknown: false, inExec: false, totp: false, captured: false, pbcopy: false }, 0);
     if (reason) {
       process.stderr.write(reason + "\n");
       process.exit(2);
     }
     process.exit(0);
   } catch (e) {
-    if (/totp|oathtool/i.test(command || raw)) {
-      process.stderr.write(`totp-guard: internal error (${e instanceof Error ? e.message : String(e)}); failing closed because the command mentions totp/oathtool.\n`);
+    if (/\b(secret|totp|oathtool)\b/.test(command)) {
+      process.stderr.write(`totp-guard: internal error (${e instanceof Error ? e.message : String(e)}); failing closed because the command names secret/totp/oathtool.\n`);
       process.exit(2);
     }
     process.exit(0);

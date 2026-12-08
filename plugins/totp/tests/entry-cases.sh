@@ -30,7 +30,7 @@ j 'ls -la' | PATH="$S/without" /bin/sh "$scripts/guard-entry.sh" 2>/dev/null; rc
 # guard-entry.sh with node: execs the real guard.
 j 'totp code a b --print' | /bin/sh "$scripts/guard-entry.sh" 2>/dev/null; rc=$?
 [ "$rc" = 2 ] && ok || bad "node on-topic: rc=$rc"
-j 'totp code a b' | /bin/sh "$scripts/guard-entry.sh"; rc=$?
+j 'ls -la' | /bin/sh "$scripts/guard-entry.sh"; rc=$?
 [ "$rc" = 0 ] && ok || bad "node allow: rc=$rc"
 
 echo "$((n-fail))/$n totp entry cases pass"

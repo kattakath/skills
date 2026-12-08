@@ -1,60 +1,102 @@
 # totp
 
-Procedure and guardrails for **TOTP 2FA codes kept in macOS Keychain**, around the fleet
-`totp` CLI. The CLI lives in kattakath/nix-config
-(`modules/features/keychain-secrets/packages/totp.nix`, flake attr
-`packages.aarch64-darwin.totp`); this plugin holds **no second implementation**. The split
-mirrors android-phone: CLI in Nix, procedure + guards here.
+Procedure and guardrails for **TOTP 2FA codes and other credentials kept in macOS Keychain**,
+around the fleet `totp` and `secret` CLIs. Both live in kattakath/nix-config (the
+keychain-secrets feature, flake attrs `packages.aarch64-darwin.totp` and `.secret`); this
+plugin holds **no second implementation and no copy of their names**. The split mirrors
+android-phone: CLI in Nix, procedure + guards here.
 
 ## What it ships
 
 | Piece | Event | What it does |
 |---|---|---|
-| `skills/totp` | — | enroll a site (human copies the key → `totp add --from-clipboard` → Passwords.app → compare codes) and submit a code without printing it (`totp exec … -- <typer>`) |
-| `scripts/totp-guard.js` via `guard-entry.sh` | `PreToolUse` (Bash) | blocks five shapes that put a seed or code in the transcript (below); exit 2, reason on stderr |
+| `skills/totp` | — | enroll a site (the human handles the seed), submit a code without printing it (`totp exec … -- <typer>`), and hand any credential to a program with `secret exec` |
+| `scripts/totp-guard.js` via `guard-entry.sh` | `PreToolUse` (Bash) | denies the shapes that put a seed, code or credential value in the transcript (below); exit 2, reason on stderr |
 | `scripts/path-check.sh` | `SessionStart` | silent when `totp` is on PATH; otherwise one message pointing at `activate` |
+
+## One source: the contract
+
+Every table the guard uses (reserved prefixes, fenced and print verbs, human-only and
+destructive flags, internal verbs, the exec env name) comes from **`contract.json`**, which
+nix-config renders from `cli-contract.nix` into the `secret` derivation.
+
+- **Read from the store only:** the guard walks PATH for `secret`, takes its realpath, and
+  reads `<that store path>/share/keychain-secrets/contract.json`. Both paths must be under
+  `/nix/store/`. A mutable path (XDG) lost: it is agent-writable, and a present but permissive
+  file would fail open.
+- **Fails closed, on topic only:** a missing, non-JSON or `{}` file, or one lacking a required
+  key or holding an empty list, denies every command whose word is `secret`, `totp` or
+  `oathtool`, with a message naming `activate`. Other commands never load it.
+- **No fallback constants.** Only those three trigger words are literal in the guard.
+  Keeping a copy of the CLI's flags as a fallback lost: it is a second copy, and the guard
+  already fails closed without the contract.
+- **Drift check:** nix-config's `credential-guard-parity` reads this tree at the pin and
+  compares `tests/fixtures/contract.json` with the rendered file (`jq -S`).
 
 ## What the guard blocks
 
 | Rule | Blocks | Why |
 |---|---|---|
-| R1 | `totp code … --print` | the code lands on stdout, so in the transcript |
-| R2 | `totp add` without `--from-clipboard`, or with a piped/redirected/heredoc stdin | the agent has no TTY for the hidden prompt; stdin and argv put the seed in the command |
-| R3 | `secret <sub> … totp:*` for every `<sub>` but `ls`/`list`/`fp` | one front door: copy/exec/bind/reveal expose the seed, set/adopt/rm skip `totp`'s validation |
-| R4 | `oathtool` with anything but `--help`/`--version` | its key is an argument or a stdin pipe |
-| R5 | `echo`/`printf`/`print` of `$TOTP`, `printenv TOTP`, bare `env`/`printenv`/`export -p`/`set`/`declare -p` inside `totp exec` | prints the live code |
+| R1 | `totp` with a human-only flag (`totp.humanOnlyFlags`) or an internal verb (`totp.internalVerbs`) | prints a code, or puts the seed on the clipboard |
+| R2 | `totp add` without its clipboard source, with a fed stdin, or after `pbcopy` on the same line | the agent would be supplying the seed itself |
+| R3 | `secret <fencedVerbs>` on a literal `reservedPrefixes` service; `secret <printVerbs>` on anything; `secret bind` on `noExportPrefixes`; `security` naming a reserved item | one front door per credential. A service built at run time is left to the CLI fence, which refuses fenced verbs on reserved items for every caller |
+| R4 | `oathtool` except `--help`/`--version` | its key is an argument or a stdin pipe |
+| R5 | **binding-keyed:** every name bound by `totp exec` or `secret exec NAME=svc`, and any name assigned from one, is denied to printers whose output reaches the screen (directly or only through text filters), `printenv NAME`, a herestring into a filter, env dumps, and (inside `totp exec`) inline interpreter bodies | the measured `secret exec PW=… -- sh -c 'echo $PW'` pass |
 
-- **Command-position aware.** A commit message, grep pattern, single-quoted `'$TOTP'` or
-  `cat > f <<EOF` body that only mentions a shape passes. It looks through
-  `sudo`/`env`/`timeout`/`nice`/`nohup`/`command`/`exec`/`xargs`/`time`, shell keywords
-  (`if !`, `do`, `{`), `$(…)` and backticks (quoted or not), `sh|bash|zsh -c '…'`, `eval`, a
-  heredoc fed to a shell, `nix shell|develop -c`, `nix run …oath…`, `nix-shell --run`, and the
-  CMD after `--` in `totp exec` and `secret exec`. Anything else it cannot parse as a command
-  (e.g. `python -c`, `node -e`) is a known gap.
-- **Deny, not advice.** Every blocked shape is a secret egress the fleet's written policy
-  already forbids (redact secret values; `secret reveal` and Keychain `-w` are in the fleet
-  `permissions.deny`), and none has a legitimate agent use the CLI does not cover. Contrast
-  tool-habits' in-place-edit rule, which advises because it would hit 8.5% of Bash calls.
-- **Fails closed on topic only.** Without node, `guard-entry.sh` blocks any Bash command that
-  mentions totp/TOTP/oathtool and passes the rest; an internal guard error does the same.
+- **Use passes, printing does not.** A printer piped into a consumer (`gh secret set`,
+  `pbcopy`, `gpg`, `ssh`), written to a file, or inside `$(…)` / `<(…)` is use. Measured on
+  2026-12-08 over 2,399 distinct agent commands with `secret`/`totp`/`oathtool` in command
+  position from local transcripts: the first binding rule denied **86**; following pipes,
+  substitutions and `${N:+x}` brought that to 22, and leaving run-time service names to the
+  CLI fence brought it to **8 of 2,402 (0.3%)**: 4 print a value through filters only, 2 run
+  raw `oathtool`, 2 run `secret reveal`.
+- **Command-position aware.** A commit message, grep pattern, single-quoted mention or
+  `cat > f <<EOF` body passes. It looks through wrappers (`sudo`, `env`, `timeout`, `nice`,
+  `nohup`, `command`, `exec`, `xargs`, `time`), shell keywords, `$(…)`/backticks/`<(…)`,
+  `sh|bash|zsh -c`, `eval`, heredocs fed to a shell, `nix shell|develop -c`, `nix run …oath…`,
+  `nix-shell --run`, and the CMD after `--`.
+- **Red-team table:** `tests/fixtures/red-team-cases.tsv` holds the 33 commands from the
+  2026-12-08 hardening study verbatim. 1.0.0 denied 8 of them; 1.1.0 denies the 23 marked
+  `guard`, and the other 10 name the layer that owns them (the CLI fence, the ask/deny floor,
+  or a declared gap).
+
+## Decisions it follows
+
+| ID | Decision | Here |
+|---|---|---|
+| D1 | MCP shell tools bypass the Bash matcher: **accepted risk** | listed in known gaps; no matcher added |
+| D4 | destructive verbs on fenced seeds (`totp rm --yes`, `totp add --force` over an existing seed, `secret rm totp:*`) are **currently ungated by Claude Code rules**: a declared residual, by the operator's choice when scoping nix-config Phase 2 | listed in known gaps; the skill says "only on the user's explicit say-so" |
+| D6 | recovery codes are human-only | the skill keeps the agent away from them |
 
 ## Rejected alternatives
 
 | Option | Why it lost |
 |---|---|
-| `permissions.deny` rules shipped by the plugin | the plugin layout and manifest have no permissions field (code.claude.com/docs/en/plugins-reference, read 2026-12-08), and a prefix rule cannot express "`--print` anywhere", "no `--from-clipboard`" or "`$TOTP` inside `sh -c`" |
-| `"onFailure": "block"` (superhook's choice) | blocks EVERY Bash call when the guard cannot start; right for a repo-wide gate, too wide for one CLI |
-| An MCP server that types codes | the code would travel as a tool parameter or result, which is the transcript |
-| Re-implementing TOTP here (`oathtool` + `secret`) | a second implementation of the nix-config CLI; one source |
-| Advisory (exit 0 + context) instead of deny | the advice arrives after the code or seed is already printed |
-| `claude plugin eval` suite (kattakath-workspace has one) | the rules are deterministic, so a case table proves them exactly; an eval measures model behaviour and needs a live model per run |
+| `permissions.deny` rules shipped by the plugin | the plugin layout has no permissions field (plugins-reference, read 2026-12-08), and a prefix rule cannot express these checks |
+| `"onFailure": "block"` (superhook's choice) | blocks EVERY Bash call when the guard cannot start |
+| An MCP server that types codes | the code would travel as a tool parameter or result |
+| Denying inline interpreters under `secret exec` too | 17 of 2,399 measured commands are legitimate inline API calls there; interpreters stay a declared residual outside `totp exec` |
+| Denying every printer of a bound name | 86 measured denies, most of them `printf %s "$V" \| consumer`, the sanctioned way to feed stdin |
+| `claude plugin eval` suite | the rules are deterministic, so case tables prove them exactly |
 
-## Known gaps (a Bash hook cannot see these)
+## Known gaps (declared, not closed)
 
-- **Browser and device reads:** a `browser_snapshot`, screenshot or `get_page_text` of a setup-key
-  page, or of a filled code field. The skill says when not to read the page.
-- **`pbpaste` after `totp code`:** blocking `pbpaste` everywhere would be too broad.
-- **Scripts run by path** (`./x.sh`) are not opened; neither are MCP tool calls.
+- **MCP shell tools (D1):** desktop-commander `start_process`, macos-automator
+  `execute_script`, page-tools `evaluate_script` / `run_code_unsafe` / network bodies. The
+  hook matcher is Bash only.
+- **Destructive verbs on fenced seeds (D4):** `totp rm --yes`, `totp add --force` over an
+  existing seed (replaces silently) and `secret rm totp:*` are ungated by Claude Code rules
+  (operator's choice); the skill is the only friction.
+- **Interpreters and scripts:** `python -c` / `node -e` under `secret exec`, and any script
+  run by path.
+- **Indirection on unfenced items** (a service name held in a variable), `echo "$(printf %s
+  "$V")"` (a substitution whose output its caller prints), a value written to a file and read
+  back, and consumers that echo their input (`xargs echo`).
+- **Contract shape:** the agent's `totp add` key source is derived as the `add` flags minus
+  the human-only and destructive ones, so a new `add` flag in the contract widens it.
+- **Reads the floor owns:** `pbpaste`, `osascript … the clipboard`, `ps -E` (ask rules in
+  nix-config, Phase 2).
+- **Browser reads after a paste:** snapshots, screenshots, page text.
 
 ## Install
 
@@ -67,10 +109,14 @@ On the fleet, enable it declaratively instead: add `"totp@kattakath"` to `operat
 
 ## Requirements
 
-- The `totp` CLI on PATH (fleet Mac, `activate`). The SessionStart hook says when it is missing.
-- Node.js on PATH for the guard; without it the sh entry fails closed on totp commands.
+- `secret` from nix-config with `share/keychain-secrets/contract.json` (nix-config bf18f928 or
+  later), and `totp` on PATH. Without the contract, credential commands are denied.
+- Node.js on PATH; without it `guard-entry.sh` fails closed on commands mentioning totp or
+  oathtool.
 
 ## Tests
 
-`bash plugins/totp/tests/run.sh`: the guard case table through the real hook entry (each rule
-has deny, allow and mention-as-data rows), plus the two sh entries with PATH stubbed.
+`bash plugins/totp/tests/run.sh` (needs `nix`): the rule table (deny, allow and
+mention-as-data rows per rule), 11 fail-closed cases against real `nix store add-path`
+fixtures (`{}`, non-JSON, a missing key, an empty list, no file, `secret` outside the store,
+no `secret`), the 33-row red-team table, and the two sh entries.

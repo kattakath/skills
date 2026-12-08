@@ -446,8 +446,9 @@ jobs:
       - name: tool-habits cases
         run: bash plugins/tool-habits/tests/run.sh
 
-      # totp: the seed/code guard denies its five shapes, passes mentions-as-data, and the sh
-      # entries stay silent with totp on PATH and fail closed on topic only without node.
+      # totp: the credential guard against real `nix store add-path` contract fixtures: its five
+      # rules, fail-closed on a missing/{}/partial contract, the 33-row red-team table, and the
+      # sh entries (silent with totp on PATH; fail closed on topic only without node).
       - name: totp cases
         run: bash plugins/totp/tests/run.sh
 
