@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "bins": ["secret","set-secret","totp","oathtool","pb-conceal"],
+ "servicePattern": "[A-Za-z_][A-Za-z0-9_.:-]*",
+ "envPattern": "[A-Za-z_][A-Za-z0-9_]*",
+ "reservedPrefixes": { "totp:": { "ambient": false, "fenced": true } },
+ "noExportPrefixes": ["totp:", "pw:"],
+ "secret": {
+   "verbs": ["set","reveal","rm","ls","list","exec","copy","clip","-c","fp","fingerprint","bind","unbind","adopt","load"],
+   "printVerbs": ["reveal"],
+   "fencedVerbs": ["exec","copy","clip","-c","reveal","bind","adopt"],
+   "fencedCaller": { "bin": "totp", "argv1": ["__gen","__exec","__mirror"] }
+ },
+ "totp": {
+   "verbs": ["add","code","exec","ls","list","rm","doctor"],
+   "internalVerbs": ["__gen","__exec","__mirror"],
+   "flags": { "add": ["--from-clipboard","--force","--mirror"], "code": ["--print","--no-clip"], "rm": ["--yes"] },
+   "humanOnlyFlags": ["--print","--mirror"],
+   "destructiveFlags": { "add": ["--force"], "rm": ["--yes"] },
+   "execEnv": "TOTP",
+   "servicePrefix": "totp:",
+   "issuerPattern": "[A-Za-z0-9.-]+",
+   "accountEncoding": "each byte outside [A-Za-z0-9.-] -> _XX (uppercase hex), '_' included; reversible"
+ },
+ "clipboardSeconds": { "secretCopy": 45, "totpCode": 30, "totpMirror": 45 },
+ "exitCodes": { "ok": 0, "failure": 1, "usage": 64 }
+}

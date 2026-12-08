@@ -856,7 +856,7 @@
     },
     {
       "name": "totp",
-      "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI: mirror a site's setup key into Passwords.app and submit codes without printing them. A PreToolUse guard blocks the shapes that would put a seed or code in the transcript (totp code --print, keyed totp add, secret on totp:*, raw oathtool, echoing $TOTP).",
+      "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI, and hand any Keychain credential to a program with secret exec, without printing either. A PreToolUse guard reads its rules from the store-path contract.json shipped with secret, fails closed without it, and denies human-only flags, keyed adds, fenced secret verbs on reserved items, raw oathtool, and printing any name bound by totp exec or secret exec.",
       "author": {
         "name": "Ismail Kattakath"
       },
