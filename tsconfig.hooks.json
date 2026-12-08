@@ -22,6 +22,7 @@
     "plugins/ci-watch/scripts/ci-watch.js",
     "plugins/ci-watch/scripts/poll-guard.js",
     "plugins/tool-habits/scripts/edit-habit.js",
+    "plugins/totp/scripts/totp-guard.js",
     "plugins/ci-watch/tests/fixtures/gh-stub.js"
   ]
 }

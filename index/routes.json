@@ -125,6 +125,14 @@
       "gap": true
     },
     {
+      "goal": "Enroll a site's TOTP 2FA in Keychain and Passwords.app, and submit codes without printing them",
+      "steps": [
+        "totp"
+      ],
+      "note": "Procedure and guards only; the totp CLI ships from nix-config. Not yet walked end to end.",
+      "gap": true
+    },
+    {
       "goal": "Free disk space on a Mac with per-item approval, from a read-only report",
       "steps": [
         "disk-cleanup"

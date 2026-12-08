@@ -446,6 +446,11 @@ jobs:
       - name: tool-habits cases
         run: bash plugins/tool-habits/tests/run.sh
 
+      # totp: the seed/code guard denies its five shapes, passes mentions-as-data, and the sh
+      # entries stay silent with totp on PATH and fail closed on topic only without node.
+      - name: totp cases
+        run: bash plugins/totp/tests/run.sh
+
       # canon-review's deterministic half: the state, the stable capped body, the window.
       - name: canon-review cases
         run: bash plugins/canon-review/skills/canon-review/tests/run.sh
