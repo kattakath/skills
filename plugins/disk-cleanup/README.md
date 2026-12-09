@@ -36,7 +36,8 @@ names a removal and otherwise fails open, like `mac-app-send`'s guard.
 - macOS, Node.js.
 - `disk-report` with the per-item `cleaner` field (kattakath/nix-config, `packages/disk-report.py`).
   Its categories, risks and cleaners live in one data file there, `packages/disk-report-rules.toml`;
-  this plugin holds no copy.
+  this plugin holds no copy. Without it the plugin is unusable off the fleet; a SessionStart hook
+  (`scripts/path-check.sh`) says so once, naming `activate`, and is silent when it is on PATH.
 
 ## Tests
 

@@ -45,7 +45,10 @@ send different finger IDs, so enroll by the route you will unlock with).
 
 The `android-phone` CLI on `PATH` (packaged in
 [`kattakath/nix-config`](https://github.com/kattakath/nix-config) as `packages/android-phone.nix`),
-plus `adb` and `scrcpy`, which the wrapper resolves at run time:
+for the `android-phone` skill only: without it that skill is unusable off the fleet, while the
+`android-emulator` skill and the `mobile-mcp` server still work. A SessionStart hook
+(`scripts/path-check.sh`) says so once, naming `activate`, and is silent when it is on PATH.
+The CLI needs `adb` and `scrcpy`, which the wrapper resolves at run time:
 - **adb:** the Android SDK's platform-tools copy, through `$ADB` (set fleet-wide), else
   `adb` on `PATH`. There is no Homebrew adb: nix-config removed the `android-platform-tools`
   cask.

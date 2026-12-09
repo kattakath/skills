@@ -298,7 +298,16 @@ jobs:
       # disk-cleanup's guard is the human gate in front of every removal during a cleanup:
       # must-ASK (KEEP, outside the plan, unapproved cleaner, halt) and must-ALLOW halves.
       - name: disk-cleanup guard cases
-        run: node --test plugins/disk-cleanup/tests/*.test.js
+        run: |
+          node --test plugins/disk-cleanup/tests/*.test.js
+          bash plugins/disk-cleanup/tests/path-check-cases.sh
+
+      # Fleet-bound plugins say once at session start when their nix-config CLI is missing:
+      # silent with the CLI on PATH, one SessionStart JSON line naming `activate` without it.
+      - name: fleet CLI path checks (gif-meme, android-phone)
+        run: |
+          bash plugins/gif-meme/tests/run.sh
+          bash plugins/android-phone/tests/run.sh
 
       # mail-cloak's guard is the human gate in front of every email, so both halves are
       # pinned: every send.sh run and every raw SMTP bypass must ASK, and reading or grepping

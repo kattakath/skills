@@ -1,0 +1,16 @@
+{
+  "description": "android-phone: says once at session start when the android-phone CLI is not on PATH.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/scripts/path-check.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

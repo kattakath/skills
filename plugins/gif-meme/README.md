@@ -28,7 +28,9 @@ search actually looks — with the per-site footguns measured and pre-empted.
 - **`media-gif` on PATH** — the encoder, from `kattakath/nix-config`'s media-cli capsule
   (`modules/features/media-cli/packages/media-gif.nix`, enabled by `local.mediaCli.enable`). It
   pins its own ffmpeg and gifsicle. This plugin ships **no** encoder of its own: one source of truth
-  for the ladder, and the shellcheck/CI that the Nix build gives it.
+  for the ladder, and the shellcheck/CI that the Nix build gives it. Without it, encoding is
+  unusable off the fleet (the browser upload half still works); a SessionStart hook
+  (`scripts/path-check.sh`) says so once, naming `activate`, and is silent when it is on PATH.
 - **Claude in Chrome** — the browser extension and its `mcp__claude-in-chrome__*` tools, acting in
   the user's own Chrome. It is not a plugin dependency; this plugin runs no MCP server of its own.
   A per-site permission wall is the operator's to grant.

@@ -22,7 +22,8 @@
         "device",
         "mirroring",
         "wireless-debugging",
-        "emulator"
+        "emulator",
+        "fleet"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/android-phone",
       "license": "MIT",
@@ -197,7 +198,8 @@
         "cleanup",
         "apfs",
         "guard",
-        "approval"
+        "approval",
+        "fleet"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/disk-cleanup",
       "license": "MIT",
@@ -261,7 +263,8 @@
         "looping",
         "upload",
         "claude-in-chrome",
-        "media"
+        "media",
+        "fleet"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/gif-meme",
       "license": "MIT",
@@ -412,7 +415,8 @@
         "google-tasks",
         "google-forms",
         "google-contacts",
-        "maps"
+        "maps",
+        "fleet"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/kattakath-workspace",
       "license": "MIT",
@@ -889,7 +893,8 @@
         "keychain",
         "passwords-app",
         "hooks",
-        "pretooluse"
+        "pretooluse",
+        "fleet"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/totp",
       "license": "MIT",
