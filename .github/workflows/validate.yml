@@ -452,6 +452,13 @@ jobs:
       - name: totp cases
         run: bash plugins/totp/tests/run.sh
 
+      # opera-bookmarks: the 22 synthetic-fixture CLI asserts moved from nix-config (file mode,
+      # *.example.invalid only), settings/audit/doctor (incl. a 0.0.0.0-bound port FAILS doctor),
+      # the guard's golden allow/deny cases, and the README settings table vs config.schema.json.
+      # Needs Node 22 (global WebSocket), which setup-node above provides.
+      - name: opera-bookmarks cases
+        run: bash plugins/opera-bookmarks/tests/run.sh
+
       # canon-review's deterministic half: the state, the stable capped body, the window.
       - name: canon-review cases
         run: bash plugins/canon-review/skills/canon-review/tests/run.sh

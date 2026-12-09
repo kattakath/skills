@@ -1,0 +1,29 @@
+{
+  "description": "opera-bookmarks guard: bookmark changes only through the CLI's verbs; bulk removals only after a --json preview in the same session.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.js\" pre",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.js\" post",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

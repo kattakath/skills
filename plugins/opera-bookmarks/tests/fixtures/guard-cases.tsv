@@ -1,0 +1,46 @@
+# want<TAB>name<TAB>tool<TAB>tool_input (JSON)<TAB>session state before (JSON, or -)
+# Golden cases for scripts/guard.js pre. deny = exit 2 + "opera-bookmarks guard:" on stderr; allow = exit 0, no output.
+# Synthetic only: every URL is *.example.invalid, every path a placeholder. Threshold = default 5.
+# (i) direct writes to the Bookmarks file
+deny	i: Write to Opera Bookmarks	Write	{"file_path":"/Users/u/Library/Application Support/com.operasoftware.Opera/Default/Bookmarks","content":"{}"}	-
+deny	i: Edit Bookmarks.bak	Edit	{"file_path":"/Users/u/Library/Application Support/com.operasoftware.Opera/Default/Bookmarks.bak","old_string":"a","new_string":"b"}	-
+deny	i: redirect into Bookmarks	Bash	{"command":"echo '{}' > \"$HOME/Library/Application Support/com.operasoftware.Opera/Default/Bookmarks\""}	-
+deny	i: cp over Bookmarks	Bash	{"command":"cp /tmp/b.json ~/Library/Application\\ Support/com.operasoftware.Opera/Default/Bookmarks"}	-
+deny	i: sed -i on Bookmarks	Bash	{"command":"sed -i '' 's/a/b/' \"$P/com.operasoftware.Opera/Default/Bookmarks\""}	-
+deny	i: rm Bookmarks.bak	Bash	{"command":"rm -f ~/Library/Application\\ Support/com.operasoftware.Opera/Default/Bookmarks.bak"}	-
+deny	i: via bash -c	Bash	{"command":"bash -c 'cat x > /p/com.operasoftware.Opera/Default/Bookmarks'"}	-
+allow	i: read Bookmarks with jq	Bash	{"command":"jq '.roots|keys' ~/Library/Application\\ Support/com.operasoftware.Opera/Default/Bookmarks"}	-
+allow	i: copy Bookmarks out as a backup	Bash	{"command":"cp ~/Library/Application\\ Support/com.operasoftware.Opera/Default/Bookmarks /tmp/bk.json"}	-
+allow	i: 2> to a file is not a stdout write	Bash	{"command":"opera-bookmarks ls bar 2>/tmp/err.log"}	-
+allow	i: unrelated Bookmarks file	Write	{"file_path":"/tmp/project/Bookmarks.md","content":"notes"}	-
+# (ii) ad-hoc chrome.bookmarks / CDP bookmark code
+deny	ii: node -e chrome.bookmarks	Bash	{"command":"node -e 'chrome.bookmarks.create({parentId:\"1\",title:\"t\",url:\"https://x.example.invalid/\"})'"}	-
+deny	ii: python CDP websocket + bookmarks	Bash	{"command":"python3 - <<'PY'\nimport websocket\nws=websocket.create_connection('ws://127.0.0.1:9222/devtools/page/X')\nws.send('{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"bookmarks\"}}')\nPY"}	-
+deny	ii: bracket form	Bash	{"command":"node -e 'chrome[\"bookmarks\"].getTree(console.log)'"}	-
+deny	ii: script written to disk	Write	{"file_path":"/tmp/bm.js","content":"chrome.bookmarks.remove('20')"}	-
+deny	ii: heredoc into a file	Bash	{"command":"cat > /tmp/bm.js <<'EOF'\nchrome.bookmarks.move('20',{parentId:'9'})\nEOF"}	-
+deny	ii: MCP evaluate_script	mcp__plugin_page-tools_chrome-devtools__evaluate_script	{"function":"() => chrome.bookmarks.getTree()"}	-
+deny	ii: MCP playwright evaluate	mcp__plugin_page-tools_playwright__browser_evaluate	{"function":"() => new Promise(r => chrome.bookmarks.search('x', r))"}	-
+allow	ii: grep for the API	Bash	{"command":"grep -rn 'chrome.bookmarks' plugins/"}	-
+allow	ii: git commit message mentions it	Bash	{"command":"git commit -q -F - <<'EOF'\nguard: deny ad-hoc chrome.bookmarks scripts\nEOF"}	-
+allow	ii: docs mention it	Write	{"file_path":"/tmp/notes.md","content":"never call chrome.bookmarks directly"}	-
+allow	ii: plugin's own source	Edit	{"file_path":"/w/plugins/opera-bookmarks/lib/cli.mjs","old_string":"a","new_string":"chrome.bookmarks.getTree"}	-
+allow	ii: MCP without bookmarks	mcp__plugin_page-tools_chrome-devtools__evaluate_script	{"function":"() => document.title"}	-
+allow	ii: the CLI itself	Bash	{"command":"opera-bookmarks find example --json"}	-
+# (iii) bulk rm and dedupe --apply need a preview
+allow	iii: rm of 5 ids, no preview	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15"}	-
+deny	iii: rm of 6 ids, no preview	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 16"}	-
+allow	iii: rm of 6 previewed ids	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 16"}	{"ids":["11","12","13","14","15","16","99"],"dedupe":{}}
+deny	iii: rm of 6, one not previewed	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 17"}	{"ids":["11","12","13","14","15","16"],"dedupe":{}}
+deny	iii: rm via full path and sh -c	Bash	{"command":"sh -c '/nix/store/x-opera-bookmarks/bin/opera-bookmarks rm 1 2 3 4 5 6'"}	-
+deny	iii: dedupe --apply, no preview	Bash	{"command":"opera-bookmarks dedupe --apply"}	-
+deny	iii: dedupe bar --apply, preview of another scope	Bash	{"command":"opera-bookmarks dedupe bar --apply"}	{"ids":[],"dedupe":{"*":["22"]}}
+allow	iii: dedupe --apply after its preview	Bash	{"command":"opera-bookmarks dedupe --apply --json"}	{"ids":["22"],"dedupe":{"*":["22","24"]}}
+allow	iii: dedupe preview itself	Bash	{"command":"opera-bookmarks dedupe --json"}	-
+deny	iii: rm ids from a substitution	Bash	{"command":"opera-bookmarks rm $(opera-bookmarks ls 21 --json | jq -r '.[].id')"}	-
+deny	iii: rm ids from a variable	Bash	{"command":"opera-bookmarks rm $IDS"}	-
+deny	iii: rm fed by xargs	Bash	{"command":"opera-bookmarks ls 21 --json | jq -r '.[].id' | xargs opera-bookmarks rm"}	-
+deny	iii: mv ids from a substitution	Bash	{"command":"opera-bookmarks mv $(cat ids) --to unsorted"}	-
+allow	iii: mv is not gated	Bash	{"command":"opera-bookmarks mv 1 2 3 4 5 6 7 --to unsorted"}	-
+# (i) own state is not agent-writable
+deny	i: forge a preview	Bash	{"command":"echo '{\"ids\":[\"1\"]}' > \"$CLAUDE_PLUGIN_DATA/sessions/s.json\""}	-

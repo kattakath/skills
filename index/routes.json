@@ -104,6 +104,13 @@
       "gap": true
     },
     {
+      "goal": "Read or organise Opera's bookmarks, Speed Dial and Pinboards so Opera sync carries the change",
+      "steps": [
+        "opera-bookmarks"
+      ],
+      "note": "One CLI over Opera's own chrome.bookmarks API via CDP; the guard keeps agents off ad-hoc CDP scripts and the Bookmarks file. File-mode suite walked here; live writes were walked in nix-config on a throwaway profile."
+    },
+    {
       "goal": "Drive the operator's real Chrome from an agent other than Claude, or debug a page in a throwaway Chrome",
       "steps": [
         "page-tools"

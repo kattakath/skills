@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# opera-bookmarks: every suite, on the node first on PATH (CI: Node 22 from setup-node).
+#   file-mode.sh     the 22 synthetic-fixture asserts moved from nix-config 44dc5a97
+#   doctor-audit.sh  settings loader, audit log, doctor, the WebSocket feature check
+#   guard-cases.js   golden PreToolUse/PostToolUse cases (fixtures/guard-cases.tsv)
+#   settings-doc.js  README settings table matches config.schema.json (--check)
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+bin="$here/../bin/opera-bookmarks"
+rc=0
+bash "$here/file-mode.sh" "$bin" || rc=1
+bash "$here/doctor-audit.sh" "$bin" || rc=1
+node "$here/guard-cases.js" || rc=1
+node "$here/../scripts/settings-doc.js" --check || rc=1
+exit "$rc"
