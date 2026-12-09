@@ -455,6 +455,13 @@ jobs:
       - name: tool-habits cases
         run: bash plugins/tool-habits/tests/run.sh
 
+      # Universality: the runner is not the operator's fleet, so every plugin's PreToolUse
+      # (Bash) and SessionStart hook must stay quiet here on ordinary commands, with a bare
+      # PATH (node + /usr/bin:/bin), an empty HOME and an empty project. No deny, no ask, no
+      # block, no error. A plugin that needs the fleet must stand down, not get in the way.
+      - name: Stranger smoke test (plugin hooks off the fleet)
+        run: python3 scripts/stranger-smoke.py
+
       # totp: the credential guard against real `nix store add-path` contract fixtures: its five
       # rules, fail-closed on a missing/{}/partial contract, the 33-row red-team table, and the
       # sh entries (silent with totp on PATH; fail closed on topic only without node).
