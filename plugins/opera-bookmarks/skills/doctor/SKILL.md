@@ -30,8 +30,9 @@ and exits 1 when any row is `fail`, so CI and scripts can gate on it.
   manager or PATH; the fix is theirs (or their machine config's).
 - **`cdp.exposure` fail:** say plainly that anyone on the network can drive the browser, and
   that Opera must be restarted with `--remote-debugging-address=127.0.0.1`.
-- **`cdp.live` warn:** writes exit 3 until Opera runs with CDP; see the main skill's
-  exit-code table (`opera-cdp restart` on the fleet).
+- **`cdp.live` warn:** writes exit 3 until Opera runs with CDP. The row names the remedy:
+  `opera-cdp restart` when that helper is on PATH (run it without asking, then wait for
+  `opera-cdp status` to exit 0), otherwise the exact launch flags to report.
 - **`config` fail:** run `opera-bookmarks config --json` to show each value and its source.
 
 Never print bookmark titles or URLs while diagnosing; ids and counts are enough.

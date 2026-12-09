@@ -47,8 +47,17 @@ count), but a dedupe preview must be the bare `--json` output.
 |---|---|---|
 | 0 | ok | — |
 | 1 | failure (no such node, refused root, `find` with no hit) | read stderr; for `find`, treat as "none" |
-| 3 | a write needs live Opera (file mode is read-only) | Opera must run with `--remote-debugging-port=<cdp.port>` on 127.0.0.1: ask the user to restart it that way (where an `opera-cdp` helper exists, `opera-cdp restart` does it); then retry once |
+| 3 | a write needs live Opera (file mode is read-only); usually Opera was reopened from the Dock without CDP | **self-heal**, see below |
 | 64 | usage, or a Node without global WebSocket | fix the arguments; for the runtime line, run `/opera-bookmarks:doctor` |
+
+### Exit 3: self-heal, then retry once
+
+1. If `command -v opera-cdp` succeeds, run `opera-cdp restart` **without asking**: it quits
+   and reopens Opera with CDP, and Opera restores its tabs (operator decision).
+2. Poll `opera-cdp status` (exit 0 = live; exit 2 = not on yet) for up to ~20 s.
+3. Retry the original command **once**. If it exits 3 again, stop and report both outputs.
+4. Without `opera-cdp` (not the fleet): do not restart anything. Report the exact flags:
+   `--remote-debugging-port=<cdp.port, default 9222> --remote-debugging-address=127.0.0.1`.
 
 ## The four recipes
 
