@@ -578,16 +578,33 @@ async function doctor(json) {
   return fails ? 1 : 0;
 }
 
+// Exit only after stdout and stderr have drained. On a pipe Node writes asynchronously, and
+// process.exit() drops whatever is still queued: a piped `export` was cut at the pipe buffer
+// (65,536 bytes on macOS, measured with a slow reader, 8 of 8 runs). A zero-length write's
+// callback fires after every earlier write on that stream has been flushed.
+// A reader that stops early (`| head -c N`) closes the pipe: that is the reader's choice, not
+// a failure, so EPIPE ends the process quietly with the exit code already decided.
+for (const s of [process.stdout, process.stderr])
+  s.on("error", (e) => {
+    if (e.code === "EPIPE") process.exit(process.exitCode ?? 0);
+    throw e;
+  });
+
+function finish(code) {
+  process.exitCode = code;
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+
 main(process.argv.slice(2)).then(
   (code) => {
     writeAudit(code ?? 0);
-    process.exit(code ?? 0);
+    finish(code ?? 0);
   },
   (e) => {
     console.error(`opera-bookmarks: ${e.message}`);
     if (e instanceof UsageError) console.error(USAGE);
     const code = e instanceof UsageError ? 64 : e instanceof NeedsLive ? 3 : 1;
     writeAudit(code);
-    process.exit(code);
+    finish(code);
   },
 );

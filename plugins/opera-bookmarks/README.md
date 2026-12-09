@@ -154,6 +154,10 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 - `doctor-audit.sh`: 23/23. It covers settings precedence, audit lines, doctor rows (incl. the
   exit-3 remedy with and without `opera-cdp` on PATH), and a
   `0.0.0.0` listener failing doctor.
+- `pipe-drain.sh`: 8/8 (since 1.1.1). A ~2.7 MB synthetic export goes through a slow pipe,
+  5 times per format, and must arrive byte for byte. A reader that stops early (`head -c`)
+  must cause no EPIPE noise and exit 0. 1.1.0 failed it: `process.exit()` dropped the
+  undrained pipe writes, cutting output at one pipe buffer.
 - `guard-cases.js`: 52/52.
 - The settings-table drift check.
 
