@@ -113,6 +113,11 @@ On the fleet, enable it declaratively instead: add `"totp@kattakath"` to `operat
   later), and `totp` on PATH. Without the contract, credential commands are denied.
 - Node.js on PATH; without it `guard-entry.sh` fails closed on commands mentioning totp or
   oathtool.
+- **Fleet only, by design.** On a machine whose `secret` is not nix-config's `/nix/store`
+  binary, the guard denies every `secret`, `totp` and `oathtool` command, including an
+  unrelated tool that happens to be named `secret`. It cannot trust a `secret` it did not get
+  from the store: a planted one earlier on PATH would ship its own permissive contract. So do
+  not enable this plugin off the fleet.
 
 ## Tests
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "disk-cleanup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Operator-approved disk cleanup on a Mac, thin over the fleet's read-only disk-report: present its SAFE / ASK / KEEP plan with each item's native cleaner from the report's JSON, get SAFE approved as one batch and every ASK item one by one, run only the approved cleaners, and show before/after. A PreToolUse guard, active only in the session that saved a plan, asks before a removal that reaches a KEEP item or leaves the approved paths.",
   "author": {
     "name": "Ismail Kattakath"
@@ -15,6 +15,7 @@
     "cleanup",
     "apfs",
     "guard",
-    "approval"
+    "approval",
+    "fleet"
   ]
 }

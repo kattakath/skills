@@ -169,7 +169,12 @@ node --test plugins/kattakath-workspace/tests/*.test.js
 The **Kattakath Workspace** custom connector on the Claude account for chat and cloud
 sessions; local Claude Code can use this plugin's `.mcp.json`. Connect once, then press
 **Authorize** per app on the portal page. The portal is infrastructure in
-`kattakath/nix-config` (`infra/cloudflare/mcp-portals.nix`).
+`kattakath/nix-config` (`infra/cloudflare/mcp-portals.nix`): the operator's own portal, not
+one this plugin can stand up for another account.
+
+`KATTAKATH_WS_TRUSTED_PARENTS` (set by nix-config's launchd job) is the only folder carve-out in
+the write guard (`scripts/write-guard.js`). Unset or empty, every create or copy into a folder
+asks.
 
 ## History
 

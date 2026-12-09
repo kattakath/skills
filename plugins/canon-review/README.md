@@ -74,3 +74,7 @@ check. Measured live: the pinned gitleaks fires on a planted fake token (exit 42
 
 The plugin enabled where you say "canon review" (on the operator's Mac, nix-config's declared
 plugin set). Also `git`, `curl`, `jq`, Python 3, and `gh` for the report dispatch.
+
+It reads the fleet repo list (`.claude/skills/fleet-doctor/fleet-repos.txt`) and the canon
+(`claude/CLAUDE.md`) live from kattakath/nix-config `main` (`skills/canon-review/scripts/inputs.sh`), so it only
+ever reviews the operator's fleet; it exits with an error when either cannot be fetched.

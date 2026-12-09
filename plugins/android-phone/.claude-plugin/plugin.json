@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "android-phone",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Connect and operate a physical Android device over ADB, wired or wireless: pairing, connecting, TCP/IP bootstrap and scrcpy mirroring, plus unlocking an Android Emulator AVD by PIN or fingerprint.",
   "author": {
     "name": "Ismail Kattakath"
@@ -17,6 +17,7 @@
     "device",
     "mirroring",
     "wireless-debugging",
-    "emulator"
+    "emulator",
+    "fleet"
   ]
 }
