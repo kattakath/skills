@@ -47,9 +47,12 @@ Then install the plugin:
 
 ## Cache, measured
 
-On aarch64-darwin with nixpkgs `d5cc6833` (2026-11-28), a first install **compiles
-nothing**. An empty store fetches 68 paths (148.7 MiB) in about **42 s**, and only the
-`buildEnv` symlink tree is built locally.
+On aarch64-darwin with nixpkgs `e713fda5` (2026-12-09, nix-config's pin after its #1146), a
+first install **compiles nothing**: `tests/run.sh --cache` printed "nothing to compile; every
+server substitutes from cache", and all 7 servers answered `initialize`. Only the `buildEnv`
+symlink tree is built locally. The download size was last measured at `d5cc6833`
+(2026-11-28): an empty store fetched 68 paths (148.7 MiB) in about **42 s**; not re-measured
+for `e713fda5`.
 
 - **marksman needs no override here.** Stock `marksman` and its `dotnet-runtime-9.0.22` are
   both on cache.nixos.org.
