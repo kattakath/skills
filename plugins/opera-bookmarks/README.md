@@ -71,6 +71,7 @@ File: `$XDG_CONFIG_HOME/opera-bookmarks/config.json` (JSON, nested by the dots i
 | `cdp.url` | string | `""` | `OPERA_CDP_URL` | Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, its host and port override bind and port. |
 | `cdp.bind` | string | `"127.0.0.1"` | `OPERA_BOOKMARKS_CDP_BIND` | Address the CLI connects to and doctor expects Opera to listen on. Must be loopback unless allowRemote is true. |
 | `cdp.allowRemote` | boolean | `false` | `OPERA_BOOKMARKS_CDP_ALLOW_REMOTE` | Accept a non-loopback bind, and a port reachable from another interface. Leave false: CDP gives full control of the browser. |
+| `cdp.timeoutMs` | integer 100–600000 | `30000` | `OPERA_BOOKMARKS_CDP_TIMEOUT_MS` | Longest wait, in milliseconds, for Opera to answer one CDP call (and to open the socket). Past it the call fails, the socket closes and the CLI exits 1, so a caller holding an opera-cdp lease gets control back. |
 | `guard.enable` | boolean | `true` | `OPERA_BOOKMARKS_GUARD_ENABLE` | Run the guard. Off = every tool call passes it. |
 | `guard.previewThreshold` | integer 0–1000 | `5` | `OPERA_BOOKMARKS_PREVIEW_THRESHOLD` | An `rm` of more ids than this needs every id to have appeared in a --json preview earlier in the session. |
 | `audit.enable` | boolean | `true` | `OPERA_BOOKMARKS_AUDIT_ENABLE` | Append to the audit log on every write. |
