@@ -35,11 +35,17 @@ j 'ls -la' | PATH="$S/without:$S/fleet" /bin/sh "$scripts/guard-entry.sh" 2>/dev
 j 'totp code a b --print' | PATH="$S/without" /bin/sh "$scripts/guard-entry.sh" 2>/dev/null; rc=$?
 [ "$rc" = 0 ] && ok || bad "no-node off-fleet on-topic passes: rc=$rc"
 
-# guard-entry.sh with node: execs the real guard.
-j 'totp code a b --print' | /bin/sh "$scripts/guard-entry.sh" 2>/dev/null; rc=$?
-[ "$rc" = 2 ] && ok || bad "node on-topic: rc=$rc"
-j 'ls -la' | /bin/sh "$scripts/guard-entry.sh"; rc=$?
-[ "$rc" = 0 ] && ok || bad "node allow: rc=$rc"
+# guard-entry.sh with node: execs the real guard. PATH is explicit so the result does not
+# depend on the machine running the test (a fleet Mac vs a CI runner).
+nodedir=$(dirname "$(command -v node)")
+# Fleet (a store `secret` whose contract is absent): on-topic denies.
+j 'totp code a b --print' | PATH="$nodedir:$S/fleet:/usr/bin:/bin" /bin/sh "$scripts/guard-entry.sh" 2>/dev/null; rc=$?
+[ "$rc" = 2 ] && ok || bad "node fleet on-topic: rc=$rc"
+j 'ls -la' | PATH="$nodedir:$S/fleet:/usr/bin:/bin" /bin/sh "$scripts/guard-entry.sh"; rc=$?
+[ "$rc" = 0 ] && ok || bad "node fleet allow: rc=$rc"
+# Off the fleet (no store `secret`): on-topic passes.
+j 'totp code a b --print' | PATH="$nodedir:/usr/bin:/bin" /bin/sh "$scripts/guard-entry.sh"; rc=$?
+[ "$rc" = 0 ] && ok || bad "node off-fleet on-topic passes: rc=$rc"
 
 echo "$((n-fail))/$n totp entry cases pass"
 [ "$fail" = 0 ]
