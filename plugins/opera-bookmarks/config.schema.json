@@ -25,6 +25,12 @@
           "description": "Port Opera listens on (--remote-debugging-port).",
           "x-env": "OPERA_CDP_PORT"
         },
+        "url": {
+          "type": "string",
+          "default": "",
+          "description": "Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, its host and port override bind and port.",
+          "x-env": "OPERA_CDP_URL"
+        },
         "bind": {
           "type": "string",
           "default": "127.0.0.1",
