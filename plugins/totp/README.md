@@ -20,13 +20,20 @@ Every table the guard uses (reserved prefixes, fenced and print verbs, human-onl
 destructive flags, internal verbs, the exec env name) comes from **`contract.json`**, which
 nix-config renders from `cli-contract.nix` into the `secret` derivation.
 
-- **Read from the store only:** the guard walks PATH for `secret`, takes its realpath, and
-  reads `<that store path>/share/keychain-secrets/contract.json`. Both paths must be under
-  `/nix/store/`. A mutable path (XDG) lost: it is agent-writable, and a present but permissive
-  file would fail open.
-- **Fails closed, on topic only:** a missing, non-JSON or `{}` file, or one lacking a required
-  key or holding an empty list, denies every command whose word is `secret`, `totp` or
-  `oathtool`, with a message naming `activate`. Other commands never load it.
+- **Read from the store only:** the guard checks EVERY PATH entry for a `secret` whose
+  realpath is under `/nix/store/`, and reads `<that store path>/share/keychain-secrets/contract.json`.
+  A non-store `secret` anywhere on PATH, even ahead of the store one, is ignored: it can
+  neither hide the fleet nor supply a contract. A mutable path (XDG) lost: it is
+  agent-writable, and a present but permissive file would fail open.
+- **Fleet: fails closed, on topic only.** With a store `secret` on PATH, a missing, non-JSON or
+  `{}` contract, or one lacking a required key or holding an empty list, denies every command
+  whose word is `secret`, `totp` or `oathtool`, with a message naming `activate`. Other
+  commands never load it.
+- **Off the fleet: stands down.** With no store `secret` on PATH there are no fleet seeds to
+  protect, and a `secret`/`totp`/`oathtool` there is someone else's tool, so the guard allows
+  it. That is Claude Code's documented default for a hook whose dependency is absent
+  (code.claude.com/docs/en/hooks: a hook fails open unless `onFailure: "block"`), and how the
+  official LSP plugins treat a missing language server.
 - **No fallback constants.** Only those three trigger words are literal in the guard.
   Keeping a copy of the CLI's flags as a fallback lost: it is a second copy, and the guard
   already fails closed without the contract.
@@ -110,18 +117,19 @@ On the fleet, enable it declaratively instead: add `"totp@kattakath"` to `operat
 ## Requirements
 
 - `secret` from nix-config with `share/keychain-secrets/contract.json` (nix-config bf18f928 or
-  later), and `totp` on PATH. Without the contract, credential commands are denied.
-- Node.js on PATH; without it `guard-entry.sh` fails closed on commands mentioning totp or
-  oathtool.
-- **Fleet only, by design.** On a machine whose `secret` is not nix-config's `/nix/store`
-  binary, the guard denies every `secret`, `totp` and `oathtool` command, including an
-  unrelated tool that happens to be named `secret`. It cannot trust a `secret` it did not get
-  from the store: a planted one earlier on PATH would ship its own permissive contract. So do
-  not enable this plugin off the fleet.
+  later), and `totp` on PATH. On the fleet, without the contract, credential commands are
+  denied.
+- Node.js on PATH; without it `guard-entry.sh` fails closed on the fleet only, on commands
+  mentioning totp or oathtool.
+- **Built for the fleet.** Off it (no nix-config `secret` in `/nix/store` on PATH) the plugin
+  does nothing useful: the skill's CLI is missing, the SessionStart hook says so once, and the
+  guard stands down, so an unrelated tool named `secret` is never blocked.
 
 ## Tests
 
 `bash plugins/totp/tests/run.sh` (needs `nix`): the rule table (deny, allow and
-mention-as-data rows per rule), 11 fail-closed cases against real `nix store add-path`
-fixtures (`{}`, non-JSON, a missing key, an empty list, no file, `secret` outside the store,
-no `secret`), the 33-row red-team table, and the two sh entries.
+mention-as-data rows per rule), 12 fleet/off-fleet cases against real `nix store add-path`
+fixtures (fleet: `{}`, non-JSON, a missing key, an empty list, no file, a planted non-store
+`secret` ahead of the store one; off-fleet: only a non-store `secret`, no `secret`), the 33-row
+red-team table, every guard-owned red-team row again with a planted `secret` ahead, and the
+two sh entries (no-node: blocks on the fleet, passes off it).
