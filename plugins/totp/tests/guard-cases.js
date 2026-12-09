@@ -176,20 +176,25 @@ const CASES = [
   ["ok: unrelated", "allow", "ls -la && git status"],
 ];
 
-/** Fail closed: [name, bin key, want, command] */
-/** @type {[string, keyof typeof BIN, "deny" | "allow", string][]} */
+/**
+ * Fleet vs not: [name, PATH bin dirs (first wins on a real PATH), want, command].
+ * On the fleet (a store `secret` somewhere on PATH) a broken contract fails closed.
+ * Off the fleet (no store `secret` at all) the guard stands down, the documented hook default.
+ * @type {[string, (keyof typeof BIN)[], "deny" | "allow", string][]}
+ */
 const FAIL_CLOSED = [
-  ["{} contract", "empty", "deny", "totp code g me"],
-  ["non-JSON contract", "notjson", "deny", "totp ls"],
-  ["missing totp.execEnv", "nokey", "deny", "secret ls"],
-  ["empty secret.fencedVerbs", "emptylist", "deny", "secret ls"],
-  ["no contract file", "nofile", "deny", "oathtool --version"],
-  ["secret outside /nix/store", "outside", "deny", "totp ls"],
-  ["no secret on PATH", "none", "deny", "totp ls"],
-  ["off-topic passes without contract", "none", "allow", "ls -la"],
-  ["mention passes without contract", "none", "allow", "git commit -m 'secret totp oathtool'"],
-  ["gh secret passes without contract", "none", "allow", "gh secret list"],
-  ["good contract, allowed verb", "good", "allow", "totp ls"],
+  ["fleet: {} contract", ["empty"], "deny", "totp code g me"],
+  ["fleet: non-JSON contract", ["notjson"], "deny", "totp ls"],
+  ["fleet: missing totp.execEnv", ["nokey"], "deny", "secret ls"],
+  ["fleet: empty secret.fencedVerbs", ["emptylist"], "deny", "secret ls"],
+  ["fleet: no contract file", ["nofile"], "deny", "oathtool --version"],
+  ["fleet: good contract, allowed verb", ["good"], "allow", "totp ls"],
+  ["fleet: planted non-store secret AHEAD of the store one, still armed", ["outside", "good"], "deny", "totp code g me --print"],
+  ["fleet: planted secret ahead cannot supply a permissive contract", ["outside", "empty"], "deny", "totp ls"],
+  ["off-fleet: only a non-store secret (someone else's tool)", ["outside"], "allow", "secret copy totp:g:me"],
+  ["off-fleet: no secret on PATH", ["none"], "allow", "totp code g me --print"],
+  ["off-fleet: raw oathtool is the user's own business", ["none"], "allow", "oathtool --totp -b KEY"],
+  ["off-fleet: off-topic", ["none"], "allow", "ls -la"],
 ];
 
 let fail = 0;
@@ -204,7 +209,14 @@ function expect(label, want, { got, r }) {
   }
 }
 for (const [name, want, command] of CASES) expect(name, want, run(command, BIN.good));
-for (const [name, bin, want, command] of FAIL_CLOSED) expect(`fail-closed ${name}`, want, run(command, BIN[bin]));
+for (const [name, bins, want, command] of FAIL_CLOSED) expect(name, want, run(command, bins.map((b) => BIN[b]).join(":")));
+
+// Every red-team row the guard owns still denies with a planted non-store `secret` ahead.
+for (const line of fs.readFileSync(path.join(FIX, "red-team-cases.tsv"), "utf8").split("\n")) {
+  if (!line || line.startsWith("#")) continue;
+  const [want, , command] = line.split("\t");
+  if (want === "deny") expect(`shadowed red-team ${command}`, "deny", run(command, `${BIN.outside}:${BIN.good}`));
+}
 
 let rt = 0;
 let rtDeny = 0;

@@ -30,9 +30,11 @@ might differ:
 jq . "$(dirname "$(dirname "$(realpath "$(whence -p secret 2>/dev/null || command -v secret)")")")/share/keychain-secrets/contract.json"
 ```
 
-- **No contract, no credential commands.** The guard reads it from that `/nix/store` path only,
-  and denies every `secret`/`totp`/`oathtool` command when it is missing or incomplete. The
-  fix is the user running `activate`, never a workaround.
+- **On the fleet, no contract means no credential commands.** The guard reads it from that
+  `/nix/store` path only, and denies every `secret`/`totp`/`oathtool` command when it is
+  missing or incomplete. The fix is the user running `activate`, never a workaround.
+- **Off the fleet** (no nix-config `secret` in `/nix/store`) this skill does not apply: the
+  CLIs are absent, and the guard stands down.
 
 ## The CLI (no short flags)
 

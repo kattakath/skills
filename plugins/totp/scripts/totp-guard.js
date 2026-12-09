@@ -29,9 +29,11 @@
  * <<EOF` body passes. It looks through wrappers, shell keywords, `$(…)`/backticks, `sh -c`,
  * eval, heredocs fed to a shell, nix runners, and the CMD after `--`.
  *
- * Fail closed ON TOPIC: when a command word is secret/totp/oathtool and the contract is
- * missing, not under /nix/store, not JSON, or lacks a required key, the command is denied with
- * a message naming `activate`. Other commands never load the contract.
+ * Fleet vs not: the fleet is any host where SOME PATH entry's `secret` resolves under
+ * /nix/store. Off the fleet the guard stands down (fail open, the documented hook default).
+ * On the fleet it fails closed ON TOPIC: when a command word is secret/totp/oathtool and the
+ * contract next to that store `secret` is missing, not JSON, or lacks a required key, the
+ * command is denied with a message naming `activate`. Other commands never load the contract.
  *
  * Exit 2 with the reason on stderr denies (code.claude.com/docs/en/hooks); anything else exits
  * 0 with no output.
@@ -63,19 +65,30 @@ let contract;
 let contractWhy = "";
 
 /** Find `secret` on PATH the way the shell would, and return its realpath. */
+/**
+ * The fleet's `secret`: the first PATH entry whose `secret` resolves under /nix/store. Every
+ * PATH entry is checked, so a non-store `secret` planted EARLIER on PATH can neither hide the
+ * fleet (the guard stays armed) nor supply the contract (only a store copy is read).
+ * null = no store `secret` anywhere on PATH: this host is not the fleet.
+ */
 function secretRealpath() {
   for (const dir of (process.env.PATH || "").split(":")) {
     if (!dir) continue;
     const p = path.join(dir, "secret");
     try {
       fs.accessSync(p, fs.constants.X_OK);
-      if (fs.statSync(p).isFile()) return fs.realpathSync(p);
+      if (!fs.statSync(p).isFile()) continue;
+      const real = fs.realpathSync(p);
+      if (real.startsWith("/nix/store/")) return real;
     } catch {
       /* next */
     }
   }
   return null;
 }
+
+/** True once loadContract() found no store `secret`: off the fleet, the guard stands down. */
+let offFleet = false;
 
 /** @param {unknown} v */
 const nonEmptyList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && x);
@@ -87,8 +100,13 @@ function loadContract() {
   if (contract !== undefined) return contract;
   contract = null;
   const bin = secretRealpath();
-  if (!bin) return ((contractWhy = "`secret` is not on PATH"), null);
-  if (!bin.startsWith("/nix/store/")) return ((contractWhy = `\`secret\` resolves outside /nix/store (${bin})`), null);
+  if (!bin) {
+    // Off the fleet: there are no fleet seeds to protect, and a `secret`/`totp`/`oathtool`
+    // here is someone else's tool. Fail open, the documented default for a hook whose
+    // dependency is absent (code.claude.com/docs/en/hooks).
+    offFleet = true;
+    return ((contractWhy = "no /nix/store `secret` on PATH (not the fleet)"), null);
+  }
   const file = path.join(path.dirname(path.dirname(bin)), "share", "keychain-secrets", "contract.json");
   /** @type {any} */
   let c;
@@ -533,6 +551,7 @@ function checkWords(raw, seg, ctx, depth) {
 
   if (TRIGGERS.has(name)) {
     const C = loadContract();
+    if (!C && offFleet) return null;
     if (!C)
       return `totp-guard: cannot check this \`${name}\` command: ${contractWhy}. The guard reads its rules from the keychain-secrets contract shipped with \`secret\` (kattakath/nix-config) and fails closed without it. Ask the user to run \`activate\`.`;
     const dd = args.indexOf("--");
