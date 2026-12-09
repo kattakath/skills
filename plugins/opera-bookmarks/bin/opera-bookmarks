@@ -3,6 +3,8 @@
 # packager may symlink it, so the link is resolved before ../lib is found.
 # Node 22+ for the built-in WebSocket and fetch; no npm dependencies. lib/cli.mjs checks the
 # runtime itself and exits 64 with one clear line on an older Node.
+# OPERA_BOOKMARKS_NODE pins the runtime (nix-config sets it to a Nix nodejs_22) so a version
+# manager's older `node` first on PATH (fnm, nvm) cannot win; unset, the PATH `node` runs.
 self="$0"
 while [ -L "$self" ]; do
   link="$(readlink "$self")"
@@ -11,4 +13,4 @@ while [ -L "$self" ]; do
     *) self="$(dirname "$self")/$link" ;;
   esac
 done
-exec node "$(dirname "$self")/../lib/cli.mjs" "$@"
+exec "${OPERA_BOOKMARKS_NODE:-node}" "$(dirname "$self")/../lib/cli.mjs" "$@"

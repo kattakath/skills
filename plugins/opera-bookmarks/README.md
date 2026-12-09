@@ -145,8 +145,12 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 - **Without Nix:** enabling the plugin puts `bin/opera-bookmarks` on PATH. It needs Node 22+
   first on PATH. Configure through the settings file or env above.
 - **On the fleet (nix-config):** add `"opera-bookmarks@kattakath"` to `operatorIds` in
-  `modules/home/claude-plugins.nix` and run `activate`. nix-config packages the CLI from this
-  source with its own Node 22, and derives its module options from `config.schema.json`.
+  `modules/home/claude-plugins.nix` and run `activate`. nix-config sets
+  `OPERA_BOOKMARKS_NODE` to a Nix `nodejs_22`, and derives its module options from
+  `config.schema.json`.
+- **`OPERA_BOOKMARKS_NODE`:** the launcher runs this Node when it is set, and the `node` first
+  on PATH otherwise. Set it when a version manager (fnm, nvm) puts an older Node first: the
+  plugin's `bin/` sits ahead of every other copy on PATH in Claude Code sessions.
 
 ## Requirements
 
