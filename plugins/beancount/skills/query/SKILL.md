@@ -1,5 +1,6 @@
 ---
 name: query
+compatibility: "Requires Python with beancount (bean-query)."
 description: >
   This skill should be used when the user asks a question their Beancount journal can answer —
   "what did I spend on groceries last month", "net worth today", "balance of my card",

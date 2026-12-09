@@ -149,8 +149,10 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
   `OPERA_BOOKMARKS_NODE` to a Nix `nodejs_22`, and derives its module options from
   `config.schema.json`.
 - **`OPERA_BOOKMARKS_NODE`:** the launcher runs this Node when it is set, and the `node` first
-  on PATH otherwise. Set it when a version manager (fnm, nvm) puts an older Node first: the
-  plugin's `bin/` sits ahead of every other copy on PATH in Claude Code sessions.
+  on PATH otherwise. Set it when a version manager (fnm, nvm) puts an older Node first.
+  Claude Code APPENDS a plugin's `bin/` to PATH (measured 2026-12-09: entry 18, after
+  `/usr/bin`; code.claude.com/docs/en/plugins/components), so any other `opera-bookmarks` on
+  PATH would win over this launcher. Keep only one.
 
 ## Requirements
 

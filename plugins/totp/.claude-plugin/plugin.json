@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "totp",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI, and hand any Keychain credential to a program with secret exec, without printing either. A PreToolUse guard reads its rules from the store-path contract.json shipped with secret, fails closed without it, and denies human-only flags, keyed adds, fenced secret verbs on reserved items, raw oathtool, and printing any name bound by totp exec or secret exec.",
   "author": {
     "name": "Ismail Kattakath"

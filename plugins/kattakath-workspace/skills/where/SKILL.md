@@ -2,6 +2,7 @@
 description: "Find where something lives across Gmail, Drive, Calendar and Chat when the app is unknown: one cross-app search, returned as a locator table. Run only when the user types /kattakath-workspace:where."
 argument-hint: "<what to find, e.g. an invoice number, a name, a phrase>"
 disable-model-invocation: true
+compatibility: "Requires the Kattakath Workspace connector (the operator's own MCP portal)."
 ---
 
 Locate `$ARGUMENTS` across the user's Workspace with one cross-app search. Read

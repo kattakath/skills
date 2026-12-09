@@ -1,5 +1,6 @@
 ---
 name: totp
+compatibility: "macOS. Requires the fleet `totp` and `secret` CLIs and the contract.json shipped with `secret` (kattakath/nix-config keychain-secrets)."
 description: >-
   Enroll and use TOTP two-factor (2FA) codes from macOS Keychain with the fleet `totp` CLI
   (kattakath/nix-config, packages.aarch64-darwin.totp): add a site's authenticator setup key,

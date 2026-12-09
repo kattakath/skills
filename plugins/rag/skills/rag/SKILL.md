@@ -1,5 +1,6 @@
 ---
 name: rag
+compatibility: "Requires a Cloudflare AI Search instance reachable through the Cloudflare connector; optional local pgvector fallback."
 description: >-
   Retrieval-augmented generation over the operator's RAG corpus in Cloudflare AI Search,
   on every Claude surface. Use when the user wants to add documents/text to the searchable

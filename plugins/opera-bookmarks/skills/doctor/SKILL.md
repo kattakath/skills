@@ -1,5 +1,6 @@
 ---
 name: doctor
+compatibility: "Requires Node.js 22+ (or OPERA_BOOKMARKS_NODE) and Opera."
 description: >-
   This skill should be used to check that opera-bookmarks can work on this machine: the user
   runs /opera-bookmarks:doctor, or says "is opera-bookmarks set up", "why do bookmark writes

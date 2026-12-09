@@ -1,5 +1,6 @@
 ---
 name: android-emulator
+compatibility: "Requires the Android SDK emulator and adb on PATH."
 description: >-
   Unlock, and set up biometric unlock on, an Android Emulator AVD (Android Virtual Device)
   driven over adb from a Mac. Use when the user says "unlock the emulator", "the swipe is

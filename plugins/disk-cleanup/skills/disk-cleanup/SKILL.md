@@ -1,5 +1,6 @@
 ---
 name: disk-cleanup
+compatibility: "macOS. Requires the `disk-report` CLI (kattakath/nix-config packages/disk-report.py) and Node.js for the guard."
 description: Free disk space on a Mac with the operator's approval, item by item, from the read-only `disk-report --json`. Use when the fleet's "Mac: under 10% free" alert fires, or the operator asks to "free up disk space", "clean up the disk", "the disk is full", "what can I delete", or "reclaim space on the Mac". Presents a SAFE / ASK / KEEP plan with each item's native cleaner copied from the report, gets SAFE approved as one batch and every ASK item one by one, runs only the approved cleaners, and shows before/after. Never on a schedule; never without approval.
 ---
 
