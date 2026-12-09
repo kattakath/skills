@@ -31,7 +31,8 @@
 // appends ONE JSON line {ts, verb, ids, counts, exit} to audit.path, never a title or URL.
 // DOCTOR is read-only and exits 1 on any FAIL, so CI and Home Manager activation can run it.
 //
-// Exit codes: 0 ok, 1 failure, 3 a write needs live Opera, 64 usage.
+// Exit codes: 0 ok, 1 failure (including a CDP link that drops or stalls: cdp.timeoutMs),
+// 3 a write needs live Opera, 64 usage.
 import { appendFileSync, accessSync, constants, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -167,31 +168,85 @@ async function cdpEndpoint() {
   }
 }
 
+/** The CDP link to Opera broke or stalled. Exit 1, not 3: see main's error handler. */
+class CdpError extends Error {}
+
+/**
+ * One CDP connection. Every call settles: an answer, Opera's error, the socket closing or
+ * erroring (every pending call is rejected, later calls reject at once), or cdp.timeoutMs.
+ * Before 1.3.0 a socket that dropped mid-write left its promise pending, so Node exited 0
+ * with nothing printed and no audit line; a callback that never fired hung the CLI, and any
+ * opera-cdp lease holder with it. Timers are cleared on settle, so a fast run exits at once.
+ */
 class Cdp {
-  constructor(wsUrl) {
+  constructor(wsUrl, timeoutMs) {
+    this.timeoutMs = timeoutMs;
+    /** Why the link is unusable, once it is. @type {string | null} */
+    this.broken = null;
     this.ws = new WebSocket(wsUrl);
     this.id = 0;
+    /** @type {Map<number, {resolve: Function, reject: Function, timer: any, method: string}>} */
     this.pending = new Map();
     this.ws.addEventListener("message", (ev) => {
       const m = JSON.parse(ev.data);
       const p = this.pending.get(m.id);
       if (!p) return;
       this.pending.delete(m.id);
+      clearTimeout(p.timer);
       m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
     });
+    this.ws.addEventListener("close", () => this.fail("CDP connection closed"));
+    this.ws.addEventListener("error", () => this.fail("CDP connection error"));
+  }
+  /** Mark the link broken and reject every pending call with the method it was waiting on. */
+  fail(reason) {
+    if (this.broken) return;
+    this.broken = reason;
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new CdpError(`${reason} before ${p.method} answered`));
+    }
+    this.pending.clear();
+    try {
+      this.ws.close();
+    } catch {
+      /* already closed */
+    }
   }
   open() {
     return new Promise((res, rej) => {
-      this.ws.addEventListener("open", res, { once: true });
-      this.ws.addEventListener("error", () => rej(new Error("CDP connection failed")), { once: true });
+      const timer = setTimeout(() => {
+        this.fail(`CDP connection did not open within ${this.timeoutMs} ms`);
+        rej(new CdpError(this.broken || "CDP connection did not open"));
+      }, this.timeoutMs);
+      this.ws.addEventListener("open", () => (clearTimeout(timer), res(undefined)), { once: true });
+      this.ws.addEventListener("error", () => (clearTimeout(timer), rej(new CdpError("CDP connection failed"))), { once: true });
     });
   }
   send(method, params = {}, sessionId) {
-    const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    if (this.broken) return Promise.reject(new CdpError(`${this.broken}; ${method} not sent`));
+    return new Promise((resolve, reject) => {
+      const id = ++this.id;
+      // A ref'd timer: it also keeps Node alive until the call settles (see cdpEndpoint).
+      const timer = setTimeout(() => {
+        // A stalled call means an unhealthy link: fail it all, so the closing steps that
+        // follow (closeTarget in end()) reject at once instead of waiting again.
+        this.pending.delete(id);
+        reject(new CdpError(`Opera did not answer ${method} within ${this.timeoutMs} ms (cdp.timeoutMs)`));
+        this.fail(`CDP call ${method} timed out`);
+      }, this.timeoutMs);
+      this.pending.set(id, { resolve, reject, timer, method });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      } catch (e) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(new CdpError(`CDP send failed for ${method}: ${e instanceof Error ? e.message : e}`));
+      }
+    });
   }
   close() {
+    this.broken ||= "CDP connection closed by the CLI";
     this.ws.close();
   }
 }
@@ -205,7 +260,7 @@ const PAGE_LIB = `
 `;
 
 async function liveSession(ep) {
-  const cdp = new Cdp(ep.webSocketDebuggerUrl);
+  const cdp = new Cdp(ep.webSocketDebuggerUrl, Number(CFG.values["cdp.timeoutMs"]));
   await cdp.open();
   const { targetInfos } = await cdp.send("Target.getTargets");
   let target = targetInfos.find((t) => t.type === "page" && /^(opera|chrome):\/\/bookmarks/.test(t.url));
@@ -620,7 +675,16 @@ main(process.argv.slice(2)).then(
     finish(code ?? 0);
   },
   (e) => {
-    console.error(`opera-bookmarks: ${e.message}`);
+    // A CDP drop or stall is exit 1, never 3. Exit 3 means "Opera's CDP was not there, nothing
+    // was changed": the skill re-runs it under an opera-cdp lease without a second thought.
+    // A drop mid-write is a different state: the write may be partly applied. Every write is
+    // idempotent (mkdir/add return what exists, mv/rm move to a fixed target, dedupe
+    // recomputes), so re-running is safe, but it is a decision to make after a look, not a
+    // reflex, so the message says so.
+    const midWrite = e instanceof CdpError && audit;
+    console.error(
+      `opera-bookmarks: ${e.message}${midWrite ? ". The write may be partly applied; every write is idempotent, so check with ls and re-run it" : ""}`,
+    );
     if (e instanceof UsageError) console.error(USAGE);
     const code = e instanceof UsageError ? 64 : e instanceof NeedsLive ? 3 : 1;
     writeAudit(code);

@@ -596,7 +596,7 @@
     },
     {
       "name": "opera-bookmarks",
-      "description": "Opera bookmarks, Speed Dial and Pinboards through one deterministic CLI (ls, tree, find, mkdir, add, mv, rm to Trash, dedupe, export, doctor) that writes through Opera's own API over CDP so sync carries it. Ships the CLI on PATH, a guard that blocks Bookmarks-file edits, ad-hoc chrome.bookmarks scripts and unpreviewed bulk removals, a read-only doctor, an id-only audit log, and a Nix package plus Home Manager module built from one settings schema.",
+      "description": "Opera bookmarks, Speed Dial and Pinboards through one deterministic CLI (ls, tree, find, mkdir, add, mv, rm to Trash, dedupe, export, doctor) that writes through Opera's own API over CDP so sync carries it. Ships the CLI on PATH, a guard that blocks Bookmarks-file edits, ad-hoc chrome.bookmarks scripts and unpreviewed bulk removals, a read-only doctor, an id-only audit log, and one settings schema external packagers can derive options from.",
       "author": {
         "name": "Ismail Kattakath"
       },
@@ -607,9 +607,7 @@
         "speed-dial",
         "pinboards",
         "cdp",
-        "hooks",
-        "home-manager",
-        "nix"
+        "hooks"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/opera-bookmarks",
       "license": "MIT",

@@ -42,6 +42,14 @@
           "default": false,
           "description": "Accept a non-loopback bind, and a port reachable from another interface. Leave false: CDP gives full control of the browser.",
           "x-env": "OPERA_BOOKMARKS_CDP_ALLOW_REMOTE"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 600000,
+          "default": 30000,
+          "description": "Longest wait, in milliseconds, for Opera to answer one CDP call (and to open the socket). Past it the call fails, the socket closes and the CLI exits 1, so a caller holding an opera-cdp lease gets control back.",
+          "x-env": "OPERA_BOOKMARKS_CDP_TIMEOUT_MS"
         }
       }
     },
