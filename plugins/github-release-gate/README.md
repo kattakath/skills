@@ -39,7 +39,7 @@ prefix or it silently runs as the wrong identity.
 |---|---|
 | `assets/ruleset.json` | The required-status-check ruleset; pass it as a **file** (`--input`), never a pasted one-liner |
 | `assets/auto-merge.yml` | The arm workflow — mints the App token, arms squash auto-merge, both actions SHA-pinned; skips drafts and forks; runs on `pull_request`, not `pull_request_target` |
-| `references/merge-queue.md` | The costs and three traps of a merge queue, before adopting one |
+| `references/merge-queue.md` | The merge queue's current state on the fleet (on since 2026-11-02), its six traps, and the 2026-08 → 09 record |
 
 ## Verify on the branch, not by trust
 

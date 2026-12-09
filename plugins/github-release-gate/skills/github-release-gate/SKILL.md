@@ -132,9 +132,13 @@ and `gh run list --workflow <ci>.yml --event push` then shows a run for the merg
 
 ## Merge queue
 
-Not by default. It re-runs the whole gate once more per PR and only pays off with concurrent
-contributors. Read `references/merge-queue.md` before adopting one: it lists the costs,
-and the three traps (org-only, `merge_group:` triggers, the queue app not being able to bypass rules).
+Not by default for a standalone repo: without a shared gate it re-runs the whole suite once
+more per PR. The kattakath fleet runs one again since 2026-11-02, because its shared `gate`
+skips the heavy jobs on the PR so the suite runs once, in the queue. Read
+`references/merge-queue.md` before adopting one: current state, the six traps (org-only,
+`merge_group:` triggers, the queue app cannot bypass rules, a wall-clock timeout that counts
+runner wait, uncached queue builds, and checks advisory on the PR but required in the queue),
+and the 2026-08 → 09 record.
 
 ## Declarative alternative
 
