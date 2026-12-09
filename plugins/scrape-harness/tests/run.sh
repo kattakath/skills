@@ -4,6 +4,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 py=${PYTHON:-python3}
+# hooks/run itself, with no python3 at all (needs none).
+bash "$here/run-entry-cases.sh"
 "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "need python >= 3.11 (tomllib)")'
 chmod +x "$here/fixtures/stubcli"
 

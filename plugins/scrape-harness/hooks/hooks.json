@@ -1,5 +1,5 @@
 {
-  "description": "scrape-harness gates. `run` fails closed (exit 2) without python3; guard.py fails closed on any error or a broken pipeline.toml.",
+  "description": "scrape-harness gates. `run` exits 0 in a project with no pipeline.toml (nothing to guard); with one, it fails closed (exit 2) without python3, and guard.py fails closed on any error or a broken pipeline.toml.",
   "hooks": {
     "PreToolUse": [
       {
