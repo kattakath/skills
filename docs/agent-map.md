@@ -614,7 +614,7 @@ What `validate` checks on every PR and every push to `main` [measured, `.github/
 
 > **Pitfall:** the author reported "ruleset added", but `GET /repos/.../rulesets` returned `[]`. Always read the rule back from the branch (`GET /rules/branches/main`) rather than trusting a setting was saved. [measured, 2026-09-23; ruleset created 12:12:10Z]
 
-> **Why no merge queue?** nix-config tried one (2026-08-22 to 2026-09-22): it doubled CI and is org-only. [source, nix-config `docs/auto-merge-and-merge-queue.md`] Full record: [§8.5](#85-why-no-github-merge-queue); lessons: [§12.2](#122-recorded-in-the-harness-docs-merge-queue).
+> **Merge queue: back since 2026-11-02.** nix-config tried one (2026-08-22 to 2026-09-22) and removed it because it doubled CI; the shared `gate` now runs the suite once, in the queue, so both nix-config and this repo have a `merge_queue` rule again (15-min check timeout, read 2026-12-09). [source, nix-config `docs/auto-merge-and-merge-queue.md` §3] Record and current state: [§8.5](#85-why-no-github-merge-queue); lessons: [§12.2](#122-recorded-in-the-harness-docs-merge-queue).
 
 ### 5.5 How the layers stack
 
@@ -912,7 +912,8 @@ requiring the check (2) is the failure measured in PR #5.* [source:
   `.github/workflows/auto-merge.yml`]
 - **Drafts for work in flight.** Auto-merge fires the moment checks go green, even if more
   commits are coming. Arming survives draft state and releases on `ready_for_review`. [source]
-- **Merge queue: not by default.** See the costs below. [source: `references/merge-queue.md`]
+- **Merge queue: on for the fleet since 2026-11-02; not by default for a standalone repo.**
+  See the current state and traps below. [source: `references/merge-queue.md`]
 
 **Pinned third-party parts** [source: `assets/auto-merge.yml`]
 
@@ -921,17 +922,21 @@ requiring the check (2) is the failure measured in PR #5.* [source:
 | `actions/create-github-app-token` | `bcd2ba49…` (v3.2.0) | Mints the App installation token |
 | `peter-evans/enable-pull-request-automerge` | `a660677d5469627102a1c1e11409dd063606628d` (v3.0.0) | Off-the-shelf; its `action.yml` just runs `gh pr merge --auto` (a thin wrapper, adopted anyway per the motto) |
 
-**Merge-queue record** (from nix-config, adopted 2026-08-22, removed 2026-09-22) [source:
-`skills/github-release-gate/references/merge-queue.md`]
+**Merge-queue record** (from nix-config: adopted 2026-08-22, removed 2026-09-22, **back
+since 2026-11-02**; both nix-config and this repo have a `merge_queue` rule with a 15-min
+check timeout, read 2026-12-09) [source: `skills/github-release-gate/references/merge-queue.md`]
 
 | Aspect | Finding |
 |---|---|
-| Cost | Doubles CI: 10m27s on the PR + 7m29s in the queue; 18m56s open → merged |
+| Cost (history, 2026-09) | Doubled CI: 10m27s on the PR + 7m29s in the queue; 18m56s open → merged. Refuted since 2026-11-02: the shared `gate` skips heavy jobs on the PR, so the suite runs once, in the queue |
 | Benefit | No stall under strict up-to-date; catches cross-PR conflicts, which are real only at queue depth > 1 |
 | Trap 1 | Org-only: `merge_queue` rule on a user-owned repo → `422 Invalid rule` |
 | Trap 2 | Every required workflow needs a `merge_group:` trigger or the entry times out |
 | Trap 3 | The queue merges as the Merge Queue app, which cannot use your bypass |
-| Hidden dependency | Its delay was an accidental grace period; removing it let a PR merge with five commits left behind |
+| Trap 4 (2026-12-09, nix-config #1146) | The 15-min timeout is wall-clock and counts runner wait (~7 min queued before starting) |
+| Trap 5 (#1146) | Queue runs don't push to Cachix, so a cold source build re-runs every retry: a ~17-min leg timed out the queue twice until its source-build override was removed (~4 min) |
+| Trap 6 (#1146) | A check advisory on the PR (darwin) can be required in the queue (linux, behind `gate`): `claude-code-pin-exit` got the PR rejected with `failed_checks` |
+| Hidden dependency (history) | Its delay was an accidental grace period; removing it in 2026-09 let a PR merge with five commits left behind |
 
 **Evidence** [measured, 2026-09-23]
 
@@ -1520,7 +1525,7 @@ The ladder comes from the author's motto: "Off-the-shelf over hand-rolled. Prove
 | 8.2 | App token or `GITHUB_TOKEN` to arm auto-merge? | App installation token | `[measured]` |
 | 8.3 | Why a peter-evans action that is a thin wrapper? | Adopt it and say it is thin | `[measured]` + `[inferred]` |
 | 8.4 | Why require the check before arming? | Ruleset first, arming second | `[measured]` |
-| 8.5 | Why no merge queue? | Required check + auto-merge only | `[measured]` + `[source]` |
+| 8.5 | Why no merge queue? (history: the queue is back since 2026-11-02) | Then: required check + auto-merge only. Now: required `gate` + merge queue | `[measured]` + `[source]` |
 | 8.6 | Why not Mergify? | Native auto-merge + community action | `[inferred]` |
 | 8.7 | Why a generated index, not a hand-written one? | Generate from JSON, check in CI | `[measured]` |
 | 8.8 | Why ASCII diagrams and generated artifacts? | Text-first, derived from data | `[measured]` + `[inferred]` |
@@ -1579,7 +1584,19 @@ The ladder comes from the author's motto: "Off-the-shelf over hand-rolled. Prove
 
 ### 8.5 Why no GitHub merge queue?
 
-- **Decision:** a required check plus auto-merge, and no merge queue. `[measured]` (ruleset 23878103; no queue rule)
+> **Superseded, 2026-11-02: the merge queue is back.** This section is the record of the
+> 2026-09-23 decision. Current state (read 2026-12-09): both `kattakath/nix-config` and this
+> repo have a `merge_queue` rule in their `main` ruleset (squash, ALLGREEN,
+> `check_response_timeout_minutes: 15`), behind the shared `gate` from `kattakath/.github`.
+> The cost argument below was refuted: `gate` skips the heavy jobs on the PR, so the suite
+> runs once, in the queue (skills #174: PR run skipped `validate`; `merge_group` ran it in
+> 84 s). `[source: nix-config docs/auto-merge-and-merge-queue.md §3]` `[measured]`
+> (`gh api repos/<repo>/rulesets/<id>`). New traps from nix-config #1146 (2026-12-09): the
+> timeout counts runner wait; queue runs don't warm Cachix, so cold builds repeat on every
+> retry; a check advisory on the PR can be required in the queue. Details:
+> `references/merge-queue.md`.
+
+- **Decision (2026-09-23, superseded):** a required check plus auto-merge, and no merge queue. `[measured]` (ruleset 23878103; no queue rule at the time)
 - **Why:** nix-config adopted a merge queue on 2026-08-22, removed it on 2026-09-22, and recorded why in `docs/auto-merge-and-merge-queue.md`: `[source: nix-config docs/auto-merge-and-merge-queue.md]`
   - it doubled CI: PR run 10m27s plus queue run 7m29s, 18m56s from open to merge;
   - it is org-only: a `merge_queue` rule on a user-owned repo returns 422 "Invalid rule";
@@ -1601,7 +1618,7 @@ The ladder comes from the author's motto: "Off-the-shelf over hand-rolled. Prove
   | Mergify | Proprietary app; more than this repo needs `[inferred]` |
   | Kodiak, Bulldozer | Older tools `[measured]` (survey note) |
   | Renovate / Dependabot automerge | Built for dependency PRs, not all same-repo PRs `[inferred]` |
-  | Merge queue | See 8.5 `[measured]` |
+  | Merge queue | Rejected then; adopted since 2026-11-02. See 8.5 `[measured]` |
 
 ### 8.7 Why a generated index and not a hand-written INDEX.md?
 
@@ -1941,7 +1958,7 @@ Role legend:
 | [repository-settings/app](https://github.com/repository-settings/app) | **Surveyed** | Settings as code, but its rulesets support is "still under development" [source] |
 | `commit-commands` `/clean_gone` | **Surveyed** (covers local branch cleanup) | Already exists; not re-implemented [measured] |
 | Mergify | **Rejected** | Proprietary app; conflicts with the motto ("Community Legos over proprietary monoliths") [source: author, 2026-09-23 session] |
-| GitHub merge queue | **Rejected** | nix-config adopted it on 2026-08-22 and removed it on 2026-09-22: doubled CI (18m56s from open to merge), org-only (422 on user repos), needs `merge_group:` everywhere [source: nix-config docs/auto-merge-and-merge-queue.md] |
+| GitHub merge queue | **Adopted** (since 2026-11-02; rejected 2026-09-23) | Then: nix-config adopted it on 2026-08-22 and removed it on 2026-09-22 (doubled CI, 18m56s from open to merge; org-only, 422 on user repos; needs `merge_group:` everywhere). Now: the shared `gate` runs the suite once, in the queue; both repos' rulesets have `merge_queue` (15-min timeout, read 2026-12-09) [source: nix-config docs/auto-merge-and-merge-queue.md §3] |
 | Kodiak / Bulldozer | **Rejected** | Older options, surveyed alongside native auto-merge [measured, [§6 step 4](#63-the-full-log)] |
 
 > **Measured (gap analysis):** Searching the 2,282-entry community index found **no** plugin that provides any of the following: a GitHub release gate / auto-merge, a Nix flake integration (the 8 "flake" hits were false positives such as Snowflake), physical-phone ADB, userscripts, landing harvested skills through a gated PR into a separate content repo, reproducible (e.g. Nix-pinned) marketplace declaration, composition across marketplaces, or usage-based curation of installed third-party plugins [measured]. The repo's original code sits in these gaps [inferred]. The ● "charted only here" routes in INDEX.md mark them (8 of 17 at PR #11) [measured].
@@ -2395,7 +2412,7 @@ SECI (Nonaka, 1994) has no arXiv entry. It is cited by name in [Section 9](#9-pr
 
 ## 12. Pitfalls and gotchas
 
-*Twenty numbered traps plus five merge-queue lessons, measured ones first: each lists the symptom, the cause, the fix, and the evidence.*
+*Twenty numbered traps plus eight merge-queue lessons, measured ones first: each lists the symptom, the cause, the fix, and the evidence.*
 
 Most of the measured pitfalls cluster around one moment: the point where a merge becomes a
 release. The diagram places each one on that path so a reader can see where it bites.
@@ -2448,20 +2465,24 @@ release. The diagram places each one on that path so a reader can see where it b
 
 ### 12.2 Recorded in the harness docs (merge queue)
 
-*Five merge-queue lessons read from nix-config's docs, not re-run.*
+*Eight merge-queue lessons from nix-config: five read from its docs (2026-09-23), three from its #1146 (2026-12-09).*
 
 These come from `docs/auto-merge-and-merge-queue.md` in https://github.com/kattakath/nix-config,
-which records a merge queue adopted on 2026-08-22 and removed on 2026-09-22. They were
-re-read, not re-run, on 2026-09-23. They are the reason `github-release-gate` ships no merge
-queue (`skills/github-release-gate/references/merge-queue.md`).
+which records a merge queue adopted on 2026-08-22, removed on 2026-09-22 and **back since
+2026-11-02** (both nix-config and this repo, 15-min check timeout, read 2026-12-09). The first
+five were re-read, not re-run, on 2026-09-23; the last three come from nix-config #1146
+(2026-12-09). Current state and traps: `skills/github-release-gate/references/merge-queue.md`.
 
 | Symptom | Cause | Fix | Evidence |
 |---|---|---|---|
-| CI time roughly doubles: PR 10m27s + queue 7m29s, 18m56s from open to merge. | The PR is gated first, then the queue re-runs the same gate on its own entry. | For a solo maintainer, use required checks + auto-merge without a queue. | [source] nix-config doc; `skills/github-release-gate/references/merge-queue.md` |
+| (history, 2026-09; refuted since 2026-11-02) CI time roughly doubles: PR 10m27s + queue 7m29s, 18m56s from open to merge. | The PR is gated first, then the queue re-runs the same gate on its own entry. | Then: required checks + auto-merge without a queue. Now: the shared `gate` skips heavy jobs on the PR, so the suite runs once, in the queue. | [source] nix-config doc §3; `skills/github-release-gate/references/merge-queue.md` |
 | A `merge_queue` rule is rejected with 422 "Invalid rule". | Merge queues are org-only. The repo is user-owned. | Don't plan on a queue for user-owned repos. | [source] nix-config doc |
 | A queue entry's required check never reports, and the entry times out. | Every required workflow needs a `merge_group:` trigger. | Add `merge_group:` to every required workflow, or don't use a queue. | [source] nix-config doc; `references/merge-queue.md` |
 | The queue can't get past a rule. | The queue merges as the GitHub Merge Queue app, which can't bypass rules; an admin bypass does not transfer. | Don't rely on a bypass: every rule must be one the queue app can satisfy. | [source] nix-config doc; `references/merge-queue.md` |
 | After the queue was removed, auto-merge merged a PR while commits were still being pushed, leaving five commits behind. | An accidental "grace period": the queue's extra run had delayed every merge; without it, auto-merge fires the moment checks go green. | Open in-flight work as a **draft**. The workflow arms only non-draft PRs. | [source] nix-config doc; `references/merge-queue.md` |
+| A queue entry times out though every job is short. | The 15-min `check_response_timeout_minutes` is wall-clock from enqueue; runner wait counts (jobs sat ~7 min before starting). | Keep queue-path jobs well under the budget, runner wait included. | [source] nix-config #1146 (2026-12-09) |
+| The same leg times out the queue on every retry. | Queue runs don't push to Cachix, so a cold source build re-runs each time (a ~17-min linux leg from an otelcol Go 1.26 source-build override). | Keep queue-path inputs cached; removing the override brought the leg to ~4 min. | [source] nix-config #1146 |
+| A PR passes review but is rejected from the queue with `failed_checks`. | A check advisory on the PR (darwin leg) is required in the queue (linux suite, behind `gate`): `claude-code-pin-exit`. | Treat a red advisory check on the PR as a queue failure in waiting. | [source] nix-config #1146; its timeline shows 6 queue entries on 2026-12-09, merged on the sixth [measured] |
 
 ### 12.3 Pitfalls from the research
 
