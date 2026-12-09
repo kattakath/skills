@@ -31,6 +31,10 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
   (measured in nix-config), so it is not used.
 - **A non-Opera endpoint is refused**: the live backend requires `OPR/` in the User-Agent.
 - **Without live Opera, every write exits 3**; reads come from the Bookmarks file.
+- **Exit 3 self-heals** (operator decision, since 1.1.0). When `opera-cdp` is on PATH, the
+  skill runs `opera-cdp restart` without asking, waits for `opera-cdp status` to exit 0, and
+  retries the command once. Without the helper it reports the exact launch flags. Doctor's
+  `cdp.live` warning names the same remedy.
 
 ## What the guard blocks
 
@@ -147,7 +151,8 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 
 `bash plugins/opera-bookmarks/tests/run.sh` runs four suites:
 - `file-mode.sh`: 22/22, the synthetic `*.example.invalid` fixture moved from nix-config.
-- `doctor-audit.sh`: 21/21. It covers settings precedence, audit lines, doctor rows, and a
+- `doctor-audit.sh`: 23/23. It covers settings precedence, audit lines, doctor rows (incl. the
+  exit-3 remedy with and without `opera-cdp` on PATH), and a
   `0.0.0.0` listener failing doctor.
 - `guard-cases.js`: 52/52.
 - The settings-table drift check.

@@ -538,10 +538,16 @@ async function doctor(json) {
   if (exposed.length) add("cdp.exposure", allowRemote ? "warn" : "fail", `port ${PORT} reachable on ${exposed.join(", ")}: Opera is bound beyond loopback (0.0.0.0?)`);
   else add("cdp.exposure", "ok", `port ${PORT} not reachable from any non-loopback interface`);
   const ep = listening ? await cdpEndpoint() : null;
+  // The usual cause: Opera reopened from the Dock, without CDP. The remedy names the fleet's
+  // `opera-cdp` helper when it is on PATH, else the exact launch flags.
+  const hasHelper = (process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, "opera-cdp")));
+  const remedy = hasHelper
+    ? "run `opera-cdp restart` (Opera restores its tabs), wait for `opera-cdp status` to exit 0"
+    : `start Opera with --remote-debugging-port=${PORT} --remote-debugging-address=127.0.0.1`;
   add(
     "cdp.live",
     ep && !ep.notOpera ? "ok" : "warn",
-    ep && !ep.notOpera ? `Opera ${String(ep.Browser || "").replace(/^Opera\//, "")} on ${BIND}:${PORT}` : ep?.notOpera ? `${ep.browser || "a non-Opera browser"} on ${PORT}; writes refuse` : `nothing on ${BIND}:${PORT}; writes exit 3 until Opera runs with CDP`,
+    ep && !ep.notOpera ? `Opera ${String(ep.Browser || "").replace(/^Opera\//, "")} on ${BIND}:${PORT}` : ep?.notOpera ? `${ep.browser || "a non-Opera browser"} on ${PORT}; writes refuse` : `nothing on ${BIND}:${PORT}; writes exit 3 until Opera runs with CDP: ${remedy}`,
   );
   let raw = null;
   try {

@@ -37,6 +37,14 @@ d="$("$bin" doctor --json)" && ok "doctor exits 0 with no FAIL" || no "doctor rc
 [ "$(jq -r '[.rows[] | select(.check=="cdp.live")][0].status' <<<"$d")" = warn ] && ok "doctor: no Opera is a warning" || no "doctor live"
 [ "$(jq -r '[.rows[] | select(.check=="sync")][0].status' <<<"$d")" = warn ] && ok "doctor: no sync_metadata is a warning" || no "doctor sync"
 
+# The cdp.live remedy: `opera-cdp restart` when that helper is on PATH, else the launch flags.
+stub="$dir/stub"; mkdir -p "$stub"; printf '#!/bin/sh\nexit 2\n' >"$stub/opera-cdp"; chmod +x "$stub/opera-cdp"
+live() { jq -r '.rows[] | select(.check=="cdp.live") | .detail'; }
+PATH="$stub:$PATH" "$bin" doctor --json | live | grep -qF 'opera-cdp restart' && ok "doctor: names opera-cdp restart when it is on PATH" || no "remedy with helper"
+nodedir="$(dirname "$(command -v node)")"
+PATH="$nodedir:/usr/bin:/bin" "$bin" doctor --json | live | grep -qF -- '--remote-debugging-port=1 --remote-debugging-address=127.0.0.1' \
+  && ok "doctor: names the launch flags without opera-cdp" || no "remedy without helper"
+
 # A non-loopback bind fails doctor unless allowRemote.
 [ "$(OPERA_BOOKMARKS_CDP_BIND=0.0.0.0 rc doctor)" = 1 ] && ok "doctor: bind 0.0.0.0 FAILS" || no "bind fail"
 [ "$(OPERA_BOOKMARKS_CDP_BIND=0.0.0.0 OPERA_BOOKMARKS_CDP_ALLOW_REMOTE=true rc doctor)" = 0 ] && ok "doctor: allowRemote accepts it" || no "allowRemote"

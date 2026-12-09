@@ -81,10 +81,18 @@ Exports go to stdout only; write them under a scratch dir, never into a repo.
 File mode is read-only. Opera must be running with CDP on `cdp.port` (default 9222, bound to
 127.0.0.1):
 
-1. `opera-bookmarks mode` says why (no listener, or a non-Opera browser on the port).
-2. Ask the user to restart Opera with
-   `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`.
-   - Where an `opera-cdp` helper is installed (kattakath/nix-config does this), run
-     `opera-cdp status`, then `opera-cdp restart`. It quits and reopens Opera; session restore
-     follows Opera's startup setting.
-3. Retry the write once.
+The usual cause is Opera reopened from the Dock, which starts it without CDP.
+
+```sh
+if command -v opera-cdp >/dev/null; then
+  opera-cdp restart                       # no need to ask: Opera restores its tabs
+  for _ in $(seq 1 20); do opera-cdp status >/dev/null && break; sleep 1; done
+  opera-bookmarks add "$F" "<title>" "<url>"   # the original command, retried ONCE
+else
+  echo "start Opera with --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
+fi
+```
+
+- `opera-bookmarks mode` says why a write would exit 3: no listener, or a non-Opera browser
+  on the port.
+- If the retry exits 3 again, stop and report; do not loop.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "opera-bookmarks",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Opera bookmarks, Speed Dial and Pinboards through one deterministic CLI (ls, tree, find, mkdir, add, mv, rm to Trash, dedupe, export, doctor) that writes through Opera's own API over CDP so sync carries it. Ships the CLI on PATH, a guard that blocks Bookmarks-file edits, ad-hoc chrome.bookmarks scripts and unpreviewed bulk removals, a read-only doctor, an id-only audit log, and a Nix package plus Home Manager module built from one settings schema.",
   "author": {
     "name": "Ismail Kattakath"
