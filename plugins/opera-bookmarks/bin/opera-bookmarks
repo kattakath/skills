@@ -5,12 +5,15 @@
 # runtime itself and exits 64 with one clear line on an older Node.
 # OPERA_BOOKMARKS_NODE pins the runtime (nix-config sets it to a Nix nodejs_22) so a version
 # manager's older `node` first on PATH (fnm, nvm) cannot win; unset, the PATH `node` runs.
+# Shell builtins only, so it runs where no coreutils are on PATH (a Nix build sandbox): the
+# directory comes from parameter expansion, and `readlink` is used only to follow a symlink.
 self="$0"
 while [ -L "$self" ]; do
-  link="$(readlink "$self")"
+  link="$(readlink "$self")" || exit 64
   case "$link" in
     /*) self="$link" ;;
-    *) self="$(dirname "$self")/$link" ;;
+    *) case "$self" in */*) self="${self%/*}/$link" ;; *) self="$link" ;; esac ;;
   esac
 done
-exec "${OPERA_BOOKMARKS_NODE:-node}" "$(dirname "$self")/../lib/cli.mjs" "$@"
+case "$self" in */*) dir="${self%/*}" ;; *) dir=. ;; esac
+exec "${OPERA_BOOKMARKS_NODE:-node}" "$dir/../lib/cli.mjs" "$@"

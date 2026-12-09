@@ -15,5 +15,14 @@ out=$(PATH="$S/path:/usr/bin:/bin" /bin/sh "$bin" version)
 case "$out" in "path "*"/lib/cli.mjs version") ;; *) echo "FAIL unset: $out"; fail=1 ;; esac
 out=$(PATH="$S/path:/usr/bin:/bin" OPERA_BOOKMARKS_NODE='' /bin/sh "$bin" version)
 case "$out" in "path "*) ;; *) echo "FAIL empty: $out"; fail=1 ;; esac
-[ "$fail" = 0 ] && echo "3/3 launcher node cases pass"
+# Builtins only: PATH holds nothing but the stub node (no dirname, readlink or coreutils).
+out=$(PATH="$S/path" /bin/sh "$bin" version)
+case "$out" in "path "*"/lib/cli.mjs version") ;; *) echo "FAIL no coreutils: $out"; fail=1 ;; esac
+# A symlinked launcher (how a packager installs it) still finds the real ../lib.
+mkdir -p "$S/elsewhere"
+ln -s "$(cd "${bin%/*}" && pwd)/${bin##*/}" "$S/elsewhere/opera-bookmarks"
+out=$(PATH="$S/path:/usr/bin:/bin" /bin/sh "$S/elsewhere/opera-bookmarks" version)
+real_lib="$(cd "${bin%/*}/../lib" && pwd)"
+case "$out" in "path ${real_lib%/lib}/bin/../lib/cli.mjs version") ;; *) echo "FAIL symlink: $out"; fail=1 ;; esac
+[ "$fail" = 0 ] && echo "5/5 launcher node cases pass"
 exit "$fail"
