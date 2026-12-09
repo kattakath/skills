@@ -1,6 +1,5 @@
 ---
 name: kattakath-workspace
-compatibility: "Requires the Kattakath Workspace connector (the operator's own MCP portal)."
 description: "Use this, not google-workspace, for the user's own Google Workspace through the 'Kattakath Workspace' connector: Gmail (search, read, draft, labels, trash), Calendar (events, free time, invites), Drive files, Google Docs/Sheets/Slides (read, edit), Google Chat (find, read, post), Google Tasks (read, add, complete, edit), Google Forms (responses, create, edit), Google Contacts (look up, add, edit), Maps (places, routes, weather), NixOS packages/options, or a docs/drive/mail/calendar/chat.google.com link. Also use to make or edit a Doc/Sheet/Slides, send mail, post in Chat or change an event: it picks the account and guards the write. Not for local files, Keep or Meet."
 ---
 
