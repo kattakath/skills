@@ -39,6 +39,15 @@ names a removal and otherwise fails open, like `mac-app-send`'s guard.
   this plugin holds no copy. Without it the plugin is unusable off the fleet; a SessionStart hook
   (`scripts/path-check.sh`) says so once, naming `activate`, and is silent when it is on PATH.
 
+## Kept in sync with nix-config
+
+nix-config's skills-cli-contracts check (b3c9bb85) reads this plugin at its pin. It takes every
+flag the skill passes to disk-report from SKILL.md and asserts disk-report's help offers it, and
+every field the Requires line above names in backticks and asserts disk-report emits it. So keep
+two shapes: write a flag inside the same code span as the tool name (or as a lone flag code
+span on that line or the next two), and backtick only real output fields in the Requires line.
+A flag written any other way is simply not checked.
+
 ## Tests
 
 `node --test plugins/disk-cleanup/tests/guard.test.js` — must-ASK, must-ALLOW, session

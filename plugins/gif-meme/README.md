@@ -36,6 +36,13 @@ search actually looks — with the per-site footguns measured and pre-empted.
   A per-site permission wall is the operator's to grant.
 - **The user's Tenor (Google) and GIPHY accounts.** Sign-in is the user's step, every time.
 
+## Kept in sync with nix-config
+
+nix-config's media-cli-gif-meme-contract check (b3c9bb85, macOS) reads this plugin at its pin and
+asserts that every flag the skill passes to media-gif is one media-gif offers. It finds a flag
+only inside the same code span as the tool name, or as a lone flag code span on that line or the
+next two, so keep that shape in SKILL.md. A flag written any other way is simply not checked.
+
 ## What it does not do
 
 - Stickers (transparent GIFs) — a different upload path on both sites.
