@@ -23,6 +23,8 @@
     "plugins/ci-watch/scripts/poll-guard.js",
     "plugins/tool-habits/scripts/edit-habit.js",
     "plugins/totp/scripts/totp-guard.js",
+    "plugins/opera-bookmarks/scripts/guard.js",
+    "plugins/opera-bookmarks/lib/config.js",
     "plugins/ci-watch/tests/fixtures/gh-stub.js"
   ]
 }

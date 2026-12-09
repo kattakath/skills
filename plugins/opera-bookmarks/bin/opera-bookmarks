@@ -1,0 +1,14 @@
+#!/bin/sh
+# opera-bookmarks launcher. With the plugin enabled, Claude Code puts this bin/ on PATH; a
+# packager may symlink it, so the link is resolved before ../lib is found.
+# Node 22+ for the built-in WebSocket and fetch; no npm dependencies. lib/cli.mjs checks the
+# runtime itself and exits 64 with one clear line on an older Node.
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname "$self")/$link" ;;
+  esac
+done
+exec node "$(dirname "$self")/../lib/cli.mjs" "$@"

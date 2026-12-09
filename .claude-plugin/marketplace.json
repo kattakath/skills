@@ -591,6 +591,27 @@
       "source": "./plugins/nixd"
     },
     {
+      "name": "opera-bookmarks",
+      "description": "Opera bookmarks, Speed Dial and Pinboards through one deterministic CLI (ls, tree, find, mkdir, add, mv, rm to Trash, dedupe, export, doctor) that writes through Opera's own API over CDP so sync carries it. Ships the CLI on PATH, a guard that blocks Bookmarks-file edits, ad-hoc chrome.bookmarks scripts and unpreviewed bulk removals, a read-only doctor, an id-only audit log, and a Nix package plus Home Manager module built from one settings schema.",
+      "author": {
+        "name": "Ismail Kattakath"
+      },
+      "category": "productivity",
+      "keywords": [
+        "opera",
+        "bookmarks",
+        "speed-dial",
+        "pinboards",
+        "cdp",
+        "hooks",
+        "home-manager",
+        "nix"
+      ],
+      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/opera-bookmarks",
+      "license": "MIT",
+      "source": "./plugins/opera-bookmarks"
+    },
+    {
       "name": "page-tools",
       "description": "Two browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing.",
       "author": {

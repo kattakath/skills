@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kattakath/skills/tree/main/plugins/opera-bookmarks/config.schema.json",
+  "title": "opera-bookmarks settings",
+  "description": "The ONE schema for every opera-bookmarks knob. Read by lib/config.js (CLI, guard hook, doctor) and rendered into the README settings table by scripts/settings-doc.js. Stable path for external packagers (e.g. builtins.fromJSON to derive module options): every leaf has type, default, description and x-env. Precedence: the x-env variable, then $XDG_CONFIG_HOME/opera-bookmarks/config.json, then this default.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "type": "string",
+      "default": "",
+      "description": "Opera profile directory holding the Bookmarks file. Empty = the macOS default, ~/Library/Application Support/com.operasoftware.Opera/Default.",
+      "x-env": "OPERA_PROFILE"
+    },
+    "cdp": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opera's Chrome DevTools Protocol endpoint, which every write goes through.",
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 9222,
+          "description": "Port Opera listens on (--remote-debugging-port).",
+          "x-env": "OPERA_CDP_PORT"
+        },
+        "bind": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Address the CLI connects to and doctor expects Opera to listen on. Must be loopback unless allowRemote is true.",
+          "x-env": "OPERA_BOOKMARKS_CDP_BIND"
+        },
+        "allowRemote": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept a non-loopback bind, and a port reachable from another interface. Leave false: CDP gives full control of the browser.",
+          "x-env": "OPERA_BOOKMARKS_CDP_ALLOW_REMOTE"
+        }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The PreToolUse guard hook.",
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the guard. Off = every tool call passes it.",
+          "x-env": "OPERA_BOOKMARKS_GUARD_ENABLE"
+        },
+        "previewThreshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 5,
+          "description": "An `rm` of more ids than this needs every id to have appeared in a --json preview earlier in the session.",
+          "x-env": "OPERA_BOOKMARKS_PREVIEW_THRESHOLD"
+        }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One JSON line per write: {ts, verb, ids, counts, exit}. Never titles or URLs.",
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append to the audit log on every write.",
+          "x-env": "OPERA_BOOKMARKS_AUDIT_ENABLE"
+        },
+        "path": {
+          "type": "string",
+          "default": "",
+          "description": "Audit log file. Empty = $XDG_STATE_HOME/opera-bookmarks/audit.jsonl (~/.local/state when unset).",
+          "x-env": "OPERA_BOOKMARKS_AUDIT_PATH"
+        }
+      }
+    }
+  }
+}
