@@ -291,14 +291,17 @@ function ghApi(endpoint) {
  * cache entry is read; a stale one is refreshed by whoever takes the lock; the rest wait for
  * that refresh rather than calling too. A lock older than 60 s is a dead holder's and is
  * taken over. Any cache trouble (an unwritable dir) falls back to a direct call.
- * @template V @param {string} key @param {() => V} fetch @returns {V}
+ * `usable` lets a caller treat a fresh entry that cannot serve it as stale, so it refreshes
+ * the shared entry (for everyone) instead of working around it.
+ * @template V @param {string} key @param {() => V} fetch
+ * @param {(v: V) => boolean} [usable] @returns {V}
  */
-function shared(key, fetch) {
+function shared(key, fetch, usable = () => true) {
   const file = path.join(cacheDir(), `${key}.json`);
   const lock = `${file}.lock`;
   const fresh = () => {
     const c = readJson(file);
-    return c && Date.now() - c.at < T.poll * 1000 ? c : null;
+    return c && Date.now() - c.at < T.poll * 1000 && usable(c.value) ? c : null;
   };
   try {
     fs.mkdirSync(cacheDir(), { recursive: true });
@@ -449,8 +452,18 @@ const FORGES = {
      */
     runs(t) {
       if (t.since) {
-        const b = shared(`runs-${slug(t.repo)}--${t.branch.replace(/\//g, "--")}`, () => branchRuns(t));
-        if (b.complete && b.from <= t.since) return b.runs.filter((r) => r.headSha === t.sha);
+        // A cached list fetched before this watcher registered may start after its `since`
+        // (two pushes watched at once, the later-registered one with the earlier start).
+        // Treat that list as stale: the refresh reads the registry, which now holds this
+        // watcher, so its window is covered and the branch keeps ONE shared list. Measured:
+        // before this, 2 of 50 concurrent pairs fell back to a per-sha query.
+        const since = /** @type {number} */ (t.since);
+        const b = shared(
+          `runs-${slug(t.repo)}--${t.branch.replace(/\//g, "--")}`,
+          () => branchRuns(t),
+          (v) => !v.complete || v.from <= since,
+        );
+        if (b.complete && b.from <= since) return b.runs.filter((r) => r.headSha === t.sha);
       }
       return shared(`runs-${slug(t.repo)}-${t.sha}`, () =>
         (ghApi(`repos/${t.repo}/actions/runs?head_sha=${t.sha}&per_page=100&exclude_pull_requests=true`).workflow_runs || []).map(restRun),
