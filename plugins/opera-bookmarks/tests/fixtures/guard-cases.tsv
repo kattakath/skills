@@ -33,6 +33,10 @@ deny	iii: rm of 6 ids, no preview	Bash	{"command":"opera-bookmarks rm 11 12 13 1
 allow	iii: rm of 6 previewed ids	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 16"}	{"ids":["11","12","13","14","15","16","99"],"dedupe":{}}
 deny	iii: rm of 6, one not previewed	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 17"}	{"ids":["11","12","13","14","15","16"],"dedupe":{}}
 deny	iii: rm via full path and sh -c	Bash	{"command":"sh -c '/nix/store/x-opera-bookmarks/bin/opera-bookmarks rm 1 2 3 4 5 6'"}	-
+deny	iii: rm of 6 under an opera-cdp lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks rm 11 12 13 14 15 16"}	-
+deny	iii: rm of 6 in a batch under one lease	Bash	{"command":"opera-cdp exec -- sh -c 'opera-bookmarks add 1 t https://a.example.invalid/ && opera-bookmarks rm 11 12 13 14 15 16'"}	-
+allow	iii: previewed rm under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks rm 11 12 13 14 15 16"}	{"ids":["11","12","13","14","15","16"],"dedupe":{}}
+allow	iii: add under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks add 1 t https://a.example.invalid/"}	-
 deny	iii: dedupe --apply, no preview	Bash	{"command":"opera-bookmarks dedupe --apply"}	-
 deny	iii: dedupe bar --apply, preview of another scope	Bash	{"command":"opera-bookmarks dedupe bar --apply"}	{"ids":[],"dedupe":{"*":["22"]}}
 allow	iii: dedupe --apply after its preview	Bash	{"command":"opera-bookmarks dedupe --apply --json"}	{"ids":["22"],"dedupe":{"*":["22","24"]}}

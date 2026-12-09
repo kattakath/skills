@@ -37,10 +37,27 @@ d="$("$bin" doctor --json)" && ok "doctor exits 0 with no FAIL" || no "doctor rc
 [ "$(jq -r '[.rows[] | select(.check=="cdp.live")][0].status' <<<"$d")" = warn ] && ok "doctor: no Opera is a warning" || no "doctor live"
 [ "$(jq -r '[.rows[] | select(.check=="sync")][0].status' <<<"$d")" = warn ] && ok "doctor: no sync_metadata is a warning" || no "doctor sync"
 
-# The cdp.live remedy: `opera-cdp restart` when that helper is on PATH, else the launch flags.
+# The cdp.live remedy: a lease through `opera-cdp exec` when that helper is on PATH (never
+# `opera-cdp restart` since 1.2.0), else the launch flags.
 stub="$dir/stub"; mkdir -p "$stub"; printf '#!/bin/sh\nexit 2\n' >"$stub/opera-cdp"; chmod +x "$stub/opera-cdp"
 live() { jq -r '.rows[] | select(.check=="cdp.live") | .detail'; }
-PATH="$stub:$PATH" "$bin" doctor --json | live | grep -qF 'opera-cdp restart' && ok "doctor: names opera-cdp restart when it is on PATH" || no "remedy with helper"
+PATH="$stub:$PATH" "$bin" doctor --json | live | grep -qF 'opera-cdp exec -- opera-bookmarks' && ok "doctor: names opera-cdp exec when it is on PATH" || no "remedy with helper"
+PATH="$stub:$PATH" "$bin" doctor --json | live | grep -qF 'restart' && no "doctor still names restart" || ok "doctor: no restart remedy"
+
+# A write in file mode exits 3 and prints the exact command to re-run under a lease.
+set +e; err="$(XDG_STATE_HOME="$dir/state-exit3" PATH="$stub:$PATH" "$bin" mkdir bar "New Folder" 2>&1 >/dev/null)"; r=$?; set -e
+[ "$r" = 3 ] && ok "write without CDP exits 3" || no "write rc $r"
+grep -qF "opera-cdp exec -- opera-bookmarks mkdir bar 'New Folder'" <<<"$err" && ok "exit 3 names opera-cdp exec with the quoted command" || no "exit-3 remedy: $err"
+grep -qF 'restart' <<<"$err" && no "exit 3 still names restart" || ok "exit 3: no restart remedy"
+
+# The endpoint comes from OPERA_CDP_URL (what `opera-cdp exec` exports) over OPERA_CDP_PORT.
+d="$(OPERA_CDP_URL=http://127.0.0.1:7 OPERA_CDP_PORT=1 "$bin" doctor --json)"
+[ "$(jq -r '[.rows[] | select(.check=="cdp.url")][0].status' <<<"$d")" = ok ] && ok "doctor: cdp.url ok" || no "cdp.url row"
+live <<<"$d" | grep -qF '127.0.0.1:7' && ok "OPERA_CDP_URL's port overrides OPERA_CDP_PORT" || no "url override: $(live <<<"$d")"
+OPERA_CDP_URL=http://127.0.0.1:7 "$bin" mode | grep -qF 'port 7' && ok "mode uses the OPERA_CDP_URL port" || no "mode url port"
+OPERA_CDP_PORT=8 "$bin" mode | grep -qF 'port 8' && ok "mode uses OPERA_CDP_PORT without a URL" || no "mode env port"
+[ "$(OPERA_CDP_URL=ws://127.0.0.1:7 rc doctor)" = 1 ] && ok "doctor: a non-http OPERA_CDP_URL FAILS" || no "bad url"
+OPERA_CDP_URL=nonsense OPERA_CDP_PORT=8 "$bin" mode | grep -qF 'port 8' && ok "an unparseable URL falls back to the port" || no "bad url fallback"
 nodedir="$(dirname "$(command -v node)")"
 PATH="$nodedir:/usr/bin:/bin" "$bin" doctor --json | live | grep -qF -- '--remote-debugging-port=1 --remote-debugging-address=127.0.0.1' \
   && ok "doctor: names the launch flags without opera-cdp" || no "remedy without helper"

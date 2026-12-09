@@ -31,10 +31,17 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
   (measured in nix-config), so it is not used.
 - **A non-Opera endpoint is refused**: the live backend requires `OPR/` in the User-Agent.
 - **Without live Opera, every write exits 3**; reads come from the Bookmarks file.
-- **Exit 3 self-heals** (operator decision, since 1.1.0). When `opera-cdp` is on PATH, the
-  skill runs `opera-cdp restart` without asking, waits for `opera-cdp status` to exit 0, and
-  retries the command once. Without the helper it reports the exact launch flags. Doctor's
-  `cdp.live` warning names the same remedy.
+- **The CDP port is on demand on the fleet** (nix-config `opera-cdp`, since 1.2.0). Reads
+  need no CDP (file mode). A write runs under a lease:
+  `opera-cdp exec -- opera-bookmarks <verb> …` opens the port if it is closed and exports
+  `OPERA_CDP_URL` / `OPERA_CDP_PORT`, which the CLI reads before `cdp.port`. Opening the port
+  relaunches Opera (tabs restored, in-page state lost), so **batch several writes in ONE
+  exec**. The port stays open after the last lease until idle auto-close (no lease, port
+  and user both idle 15 min; operator decision).
+- **Exit 3 names the exact command to re-run** under `opera-cdp exec` when that helper is on
+  PATH, else the launch flags; doctor's `cdp.live` warning names the same remedy. 1.1.0's
+  `opera-cdp restart` self-heal is gone: a restart outside a lease could close the port under
+  another session's writes.
 
 ## What the guard blocks
 
@@ -61,6 +68,7 @@ File: `$XDG_CONFIG_HOME/opera-bookmarks/config.json` (JSON, nested by the dots i
 |---|---|---|---|---|
 | `profile` | string | `""` | `OPERA_PROFILE` | Opera profile directory holding the Bookmarks file. Empty = the macOS default, ~/Library/Application Support/com.operasoftware.Opera/Default. |
 | `cdp.port` | integer 1–65535 | `9222` | `OPERA_CDP_PORT` | Port Opera listens on (--remote-debugging-port). |
+| `cdp.url` | string | `""` | `OPERA_CDP_URL` | Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, its host and port override bind and port. |
 | `cdp.bind` | string | `"127.0.0.1"` | `OPERA_BOOKMARKS_CDP_BIND` | Address the CLI connects to and doctor expects Opera to listen on. Must be loopback unless allowRemote is true. |
 | `cdp.allowRemote` | boolean | `false` | `OPERA_BOOKMARKS_CDP_ALLOW_REMOTE` | Accept a non-loopback bind, and a port reachable from another interface. Leave false: CDP gives full control of the browser. |
 | `guard.enable` | boolean | `true` | `OPERA_BOOKMARKS_GUARD_ENABLE` | Run the guard. Off = every tool call passes it. |

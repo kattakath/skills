@@ -57,8 +57,29 @@ const ROOTS = {
 };
 
 const PROFILE = CFG.values.profile;
-const PORT = String(CFG.values["cdp.port"]);
-const BIND = CFG.values["cdp.bind"];
+// The endpoint: cdp.url (OPERA_CDP_URL, which `opera-cdp exec` exports) wins when set and
+// parses as http(s)://host:port; else cdp.bind + cdp.port (OPERA_CDP_PORT, also exported).
+/** @type {URL | null} */
+let CDP_URL = null;
+let CDP_URL_ERR = "";
+if (CFG.values["cdp.url"]) {
+  try {
+    const u = new URL(CFG.values["cdp.url"]);
+    if (!/^https?:$/.test(u.protocol)) throw new Error(`protocol ${u.protocol} is not http(s)`);
+    if (!u.port) throw new Error("no port");
+    CDP_URL = u;
+  } catch (e) {
+    CDP_URL_ERR = `cdp.url ${JSON.stringify(CFG.values["cdp.url"])} ignored: ${e.message}`;
+  }
+}
+const PORT = CDP_URL ? CDP_URL.port : String(CFG.values["cdp.port"]);
+const BIND = CDP_URL ? CDP_URL.hostname.replace(/^\[|\]$/g, "") : CFG.values["cdp.bind"];
+/** The exit-3 remedy: run the write under an `opera-cdp` lease (fleet), else the launch flags. */
+const hasOperaCdp = () => (process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, "opera-cdp")));
+const liveRemedy = (/** @type {string} */ cmd) =>
+  hasOperaCdp()
+    ? `re-run it under a lease: \`opera-cdp exec -- ${cmd}\` (opens the port if closed; that relaunches Opera with its tabs restored, so batch several writes in ONE exec)`
+    : `start Opera with --remote-debugging-port=${PORT} --remote-debugging-address=127.0.0.1`;
 const HOST = BIND.includes(":") ? `[${BIND}]` : BIND;
 const WRITES = ["mkdir", "add", "mv", "rm", "dedupe"];
 
@@ -244,9 +265,9 @@ async function backend() {
       return readFileModel().tree;
     },
     async write() {
-      throw new NeedsLive(
-        `this command changes bookmarks and needs the running Opera (${why}). Start Opera with --remote-debugging-port=${PORT}.`,
-      );
+      const q = (/** @type {string} */ a) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+      const cmd = ["opera-bookmarks", ...process.argv.slice(2)].map(q).join(" ");
+      throw new NeedsLive(`this command changes bookmarks and needs the running Opera (${why}). ${liveRemedy(cmd)}.`);
     },
     async end() {},
   };
@@ -515,6 +536,7 @@ async function doctor(json) {
   );
   add("config", CFG.errors.length ? "fail" : "ok", CFG.errors.length ? CFG.errors.join("; ") : `${existsSync(CONFIG_FILE) ? CONFIG_FILE : "defaults (no config.json)"}`);
   const allowRemote = CFG.values["cdp.allowRemote"];
+  if (CFG.values["cdp.url"]) add("cdp.url", CDP_URL ? "ok" : "fail", CDP_URL ? `${CDP_URL.origin} (overrides cdp.bind and cdp.port)` : CDP_URL_ERR);
   add("cdp.bind", isLoopback(BIND) || allowRemote ? "ok" : "fail", `${BIND}${isLoopback(BIND) ? " (loopback)" : allowRemote ? " (allowRemote)" : " is not loopback; set cdp.allowRemote only on purpose"}`);
   // Listening, and on which interfaces: a TCP connect to every non-internal address of this
   // host. Reaching the port on any of them means it is bound beyond loopback (e.g. 0.0.0.0).
@@ -538,12 +560,9 @@ async function doctor(json) {
   if (exposed.length) add("cdp.exposure", allowRemote ? "warn" : "fail", `port ${PORT} reachable on ${exposed.join(", ")}: Opera is bound beyond loopback (0.0.0.0?)`);
   else add("cdp.exposure", "ok", `port ${PORT} not reachable from any non-loopback interface`);
   const ep = listening ? await cdpEndpoint() : null;
-  // The usual cause: Opera reopened from the Dock, without CDP. The remedy names the fleet's
-  // `opera-cdp` helper when it is on PATH, else the exact launch flags.
-  const hasHelper = (process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, "opera-cdp")));
-  const remedy = hasHelper
-    ? "run `opera-cdp restart` (Opera restores its tabs), wait for `opera-cdp status` to exit 0"
-    : `start Opera with --remote-debugging-port=${PORT} --remote-debugging-address=127.0.0.1`;
+  // The port is on demand on the fleet: closed is normal. The remedy names a lease through
+  // `opera-cdp exec` when that helper is on PATH, else the exact launch flags.
+  const remedy = liveRemedy("opera-bookmarks <verb> …");
   add(
     "cdp.live",
     ep && !ep.notOpera ? "ok" : "warn",

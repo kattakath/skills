@@ -165,6 +165,12 @@ function unwrap(words) {
   const w = words.slice();
   for (;;) {
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w.shift();
+    // `opera-cdp exec -- CMD`: the lease wrapper every write runs under on the fleet.
+    if (base(w[0] || "") === "opera-cdp" && w[1] === "exec") {
+      const dd = w.indexOf("--");
+      w.splice(0, dd >= 0 ? dd + 1 : 2);
+      continue;
+    }
     if (!w.length || !WRAPPERS.has(base(w[0]))) return w;
     const name = base(w.shift() || "");
     while (w.length && w[0].startsWith("-")) w.shift();

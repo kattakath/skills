@@ -47,16 +47,28 @@ count), but a dedupe preview must be the bare `--json` output.
 |---|---|---|
 | 0 | ok | — |
 | 1 | failure (no such node, refused root, `find` with no hit) | read stderr; for `find`, treat as "none" |
-| 3 | a write needs live Opera (file mode is read-only); usually Opera was reopened from the Dock without CDP | **self-heal**, see below |
+| 3 | a write needs live Opera (file mode is read-only); on the fleet the CDP port is closed until a lease opens it | re-run under `opera-cdp exec`, see below |
 | 64 | usage, or a Node without global WebSocket | fix the arguments; for the runtime line, run `/opera-bookmarks:doctor` |
 
-### Exit 3: self-heal, then retry once
+### Reads, writes and the CDP port
 
-1. If `command -v opera-cdp` succeeds, run `opera-cdp restart` **without asking**: it quits
-   and reopens Opera with CDP, and Opera restores its tabs (operator decision).
-2. Poll `opera-cdp status` (exit 0 = live; exit 2 = not on yet) for up to ~20 s.
-3. Retry the original command **once**. If it exits 3 again, stop and report both outputs.
-4. Without `opera-cdp` (not the fleet): do not restart anything. Report the exact flags:
+- **Reads need no CDP.** `ls`, `tree`, `find`, `export`, `mode` read the Bookmarks file when
+  the port is closed. Never open the port for a read.
+- **Writes run under a lease:** `opera-cdp exec -- opera-bookmarks <verb> …`. It opens the
+  port if closed and exports `OPERA_CDP_URL` / `OPERA_CDP_PORT`, which the CLI uses.
+- **Batch several writes in ONE exec.** Opening a closed port relaunches Opera (tabs
+  restored, in-page state lost), so one lease around the whole batch costs at most one
+  relaunch:
+  `opera-cdp exec -- sh -c 'F=$(opera-bookmarks mkdir bar "<folder>" | cut -f1) && opera-bookmarks add "$F" "<t1>" "<u1>" && opera-bookmarks add "$F" "<t2>" "<u2>"'`
+- **Never run `opera-cdp restart`, `on` or `off` yourself.** The port stays open after the
+  last lease and closes on its own when idle; `off` would cut another session's writes.
+
+### Exit 3: re-run under a lease
+
+1. The error names the exact command: `opera-cdp exec -- opera-bookmarks <verb> …`. Run that
+   (folding in the rest of the batch if more writes follow). Do not ask first.
+2. If it exits 3 again, stop and report both outputs.
+3. Without `opera-cdp` (not the fleet): do not restart anything. Report the exact flags:
    `--remote-debugging-port=<cdp.port, default 9222> --remote-debugging-address=127.0.0.1`.
 
 ## The four recipes

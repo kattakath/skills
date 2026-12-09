@@ -78,20 +78,24 @@ Exports go to stdout only; write them under a scratch dir, never into a repo.
 
 ## When a write exits 3
 
-File mode is read-only. Opera must be running with CDP on `cdp.port` (default 9222, bound to
-127.0.0.1):
-
-The usual cause is Opera reopened from the Dock, which starts it without CDP.
+File mode is read-only. On the fleet the CDP port is on demand: closed until a lease opens it.
+Wrap the write, or better the whole batch, in ONE `opera-cdp exec`:
 
 ```sh
 if command -v opera-cdp >/dev/null; then
-  opera-cdp restart                       # no need to ask: Opera restores its tabs
-  for _ in $(seq 1 20); do opera-cdp status >/dev/null && break; sleep 1; done
-  opera-bookmarks add "$F" "<title>" "<url>"   # the original command, retried ONCE
+  # one lease, one possible relaunch, every write of the batch
+  opera-cdp exec -- sh -c '
+    F=$(opera-bookmarks mkdir bar "<folder>" | cut -f1) &&
+    opera-bookmarks add "$F" "<title>" "<url>"'
 else
   echo "start Opera with --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
 fi
 ```
+
+- `opera-cdp exec` exports `OPERA_CDP_URL` and `OPERA_CDP_PORT`; the CLI reads them before
+  `cdp.port`. It passes the command's exit code through.
+- Never `opera-cdp restart`/`off`: the port closes itself when idle, and `off` would cut
+  another session's lease.
 
 - `opera-bookmarks mode` says why a write would exit 3: no listener, or a non-Opera browser
   on the port.
