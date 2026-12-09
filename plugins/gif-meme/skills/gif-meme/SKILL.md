@@ -1,5 +1,6 @@
 ---
 name: gif-meme
+compatibility: "Requires the `media-gif` CLI (kattakath/nix-config media-cli feature; a bare ffmpeg is not enough) and Claude in Chrome for uploads."
 description: >-
   Make a looping GIF from a short video and publish it where GIF search looks.
   Use when the user asks to "make a GIF from this video", "make it loop", "get

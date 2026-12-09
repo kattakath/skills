@@ -1,5 +1,6 @@
 ---
 name: canon-review
+compatibility: "Requires gh, curl, gitleaks and network access to kattakath/nix-config on GitHub; reviews the operator's own fleet."
 description: >-
   Use when the user says "canon review" (alone or in a sentence), or asks to "review the fleet's
   commits against the canon", "did anything drift from the motto", or to review fleet commits

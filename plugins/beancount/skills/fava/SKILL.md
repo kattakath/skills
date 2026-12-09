@@ -1,5 +1,6 @@
 ---
 name: fava
+compatibility: "Requires Python with beancount and fava."
 description: >
   This skill should be used when the user wants to see their Beancount journal in a browser —
   "open Fava", "show me the ledger", "net worth chart", "balance sheet", "income statement",

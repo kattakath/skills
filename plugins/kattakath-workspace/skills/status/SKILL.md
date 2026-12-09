@@ -1,6 +1,7 @@
 ---
 description: "Show which Kattakath Workspace apps are missing tools, and where to authorize them. Run only when the user types /kattakath-workspace:status."
 disable-model-invocation: true
+compatibility: "Requires the Kattakath Workspace connector (the operator's own MCP portal)."
 ---
 
 Report which apps of the **Kattakath Workspace** connector are missing, and how to fix it.

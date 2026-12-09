@@ -1,5 +1,6 @@
 ---
 name: jsonresume-tailor
+compatibility: "Requires a JSON Resume CLI: the `jsonresume` wrapper (kattakath/nix-config) or resumed / resume-cli from npm."
 description: >
   Tailor a JSON Resume (resume.json) to a specific job posting, natively over the
   @jsonresume/schema — read the base resume.json, pull the posting (Indeed MCP or

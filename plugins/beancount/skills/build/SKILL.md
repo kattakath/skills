@@ -1,5 +1,6 @@
 ---
 name: build
+compatibility: "Requires Python with beancount (the plugin's beancount_kit)."
 description: >
   This skill should be used when the user wants their Beancount journal rebuilt or checked —
   "rebuild the ledger", "update the journal", "build the beancount file", "why does the

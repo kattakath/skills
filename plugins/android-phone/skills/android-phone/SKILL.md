@@ -1,5 +1,6 @@
 ---
 name: android-phone
+compatibility: "macOS. Requires the `android-phone` CLI (kattakath/nix-config packages/android-phone.nix), which wraps adb and scrcpy."
 description: >-
   Operate a PHYSICAL Android device over ADB from this Mac — wired or wireless —
   using the fleet `android-phone` CLI (packages/android-phone.nix): pair, connect,

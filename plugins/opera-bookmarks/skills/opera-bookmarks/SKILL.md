@@ -1,5 +1,6 @@
 ---
 name: opera-bookmarks
+compatibility: "Requires Node.js 22+ (or OPERA_BOOKMARKS_NODE) and Opera; writes need Opera with CDP on 127.0.0.1 (the fleet's opera-cdp starts it)."
 description: >-
   This skill should be used to read or change Opera's bookmarks, Speed Dial or Pinboards with
   the `opera-bookmarks` CLI: list, search, organise, file, move, remove, deduplicate or export

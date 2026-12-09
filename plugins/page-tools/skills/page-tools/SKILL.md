@@ -1,5 +1,6 @@
 ---
 name: page-tools
+compatibility: "Requires launchers named playwright-chrome-mcp and chrome-devtools-cft-mcp on PATH (kattakath/nix-config pinned-chrome.nix, or your own scripts with those names)."
 description: >-
   Pick and drive a browser rail. Use when a task needs a web page driven or
   inspected: in the operator's real, logged-in Chrome through Playwright MCP

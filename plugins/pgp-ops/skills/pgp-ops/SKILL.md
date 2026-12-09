@@ -1,5 +1,6 @@
 ---
 name: pgp-ops
+compatibility: "Requires GnuPG (gpg) on PATH; macOS clipboard helpers optional."
 description: This skill should be used when the user pastes a "-----BEGIN PGP MESSAGE-----" or "-----BEGIN PGP PUBLIC KEY BLOCK-----", or asks to "decrypt this with my key and pipe it to clipboard", "decrypt the PGP message on my clipboard", "pipe the first word / the part before the first space to my clipboard", "encrypt this address with this public key", "encrypt with the recipient's key and sign it with mine so I can read it later", "is it the same public key", "can this be decrypted by whoever has this key", "what does this message decrypt to", "generate a PGP key from my SSH key", or "back up my PGP key". Runs GnuPG from an agent that has no TTY — passphrase prompts go to a real terminal window, plaintext goes to the clipboard and never into the transcript, and every "who can read it / is it the same / does it round-trip" answer is proved from the packets, not assumed.
 ---
 
