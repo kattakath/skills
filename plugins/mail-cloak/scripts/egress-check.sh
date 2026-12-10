@@ -253,9 +253,41 @@ se_trace_ip() {
   curl -fsS --max-time 10 "$@" "$SE_TRACE_URL" 2>/dev/null | sed -n 's/^ip=//p' | head -1
 }
 
-# Start wireproxy detached when the port is closed and a config is named.
+# The DIRECT leg: never through a proxy. curl honours ALL_PROXY / HTTPS_PROXY / http_proxy
+# from the environment, so without --noproxy an ambient proxy would make "direct" measure the
+# proxy's exit and the comparison would pass a leaking setup. --noproxy '*' disables every
+# proxy, env and flag alike, for this request only.
+se_trace_direct() {
+  se_trace_ip --noproxy '*' "$@"
+}
+
+# The nix-config launchd agent(s) that may run wireproxy for this plugin (their own lifecycle,
+# logs and restarts): a space-separated list, any one of which owns the port. Default: the
+# wg-egress roster's `wireproxy-mail` (nix-config d93fcb98) and the earlier
+# `wireproxy-mail-cloak`. Overridable for a differently named agent.
+SE_PROXY_AGENT="${MAIL_CLOAK_PROXY_AGENT:-org.nix-community.home.wireproxy-mail org.nix-community.home.wireproxy-mail-cloak}"
+
+# The first agent in SE_PROXY_AGENT that launchd knows, or nothing.
+se_owning_agent() {
+  command -v launchctl >/dev/null 2>&1 || return 1
+  local a
+  for a in $SE_PROXY_AGENT; do
+    launchctl print "gui/$(id -u)/$a" >/dev/null 2>&1 && { printf '%s\n' "$a"; return 0; }
+  done
+  return 1
+}
+
+# Start wireproxy detached when the port is closed and a config is named — but never when a
+# launchd agent owns the port: a second wireproxy would race the agent for the same port and
+# leave a stray process the agent can't manage. The nohup launcher stays as the fallback for
+# machines without that agent (no nix-config, or not macOS).
 se_ensure_proxy() {
   se_port_open "$SE_SOCKS_HOST" "$SE_SOCKS_PORT" && return 0
+  local agent
+  if agent=$(se_owning_agent); then
+    echo "egress-check: REFUSED (AGENT-OWNS-PORT) — launchd agent $agent owns $SE_SOCKS_HOST:$SE_SOCKS_PORT but it is not listening; not starting a second wireproxy. Restart the agent: launchctl kickstart -k gui/\$(id -u)/$agent" >&2
+    return 1
+  fi
   if [ -z "$SE_WIREPROXY_CONFIG" ]; then
     echo "egress-check: REFUSED — SOCKS port $SE_SOCKS_HOST:$SE_SOCKS_PORT is not listening and WIREPROXY_CONFIG is unset" >&2
     return 1
@@ -289,8 +321,8 @@ se_egress_main() {
     return 1
   fi
   local d4 d6 px
-  d4=$(se_trace_ip -4)
-  d6=$(se_trace_ip -6)
+  d4=$(se_trace_direct -4)
+  d6=$(se_trace_direct -6)
   px=$(se_trace_ip --socks5-hostname "$SE_SOCKS_HOST:$SE_SOCKS_PORT")
   se_judge "$d4" "$d6" "$px"
 }

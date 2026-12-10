@@ -119,6 +119,66 @@ e2e "proxy leaks the same v4 → refuse"         1 198.51.100.7 ""            19
 e2e "no v6 on this machine is fine"            0 198.51.100.7 ""            203.0.113.9
 e2e "proxy unreachable (empty ip=) → refuse"   1 198.51.100.7 ""            ""
 
+echo "direct leg ignores an ambient proxy (REAL curl, local trace server, dead proxy port)"
+python3 -I -c '
+import http.server, socketserver, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = b"ip=198.51.100.7\n"
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+s = socketserver.TCPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(s.server_address[1]))
+s.serve_forever()' "$TMP/hport" &
+HPID=$!
+for _ in $(seq 1 50); do [ -s "$TMP/hport" ] && break; sleep 0.1; done
+DEAD=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+# $1 is a NAME=value pair; export accepts that form (SC2163 assumes a bare name).
+# shellcheck disable=SC2163
+direct() { # env-assignment → the direct v4 ip, measured by the real curl on PATH
+  ( export "$1"; SE_TRACE_URL="http://127.0.0.1:$(cat "$TMP/hport")/cdn-cgi/trace"; se_trace_direct -4 )
+}
+# shellcheck disable=SC2163
+plain() { # the same request WITHOUT --noproxy: the control that shows the env proxy bites
+  ( export "$1"; SE_TRACE_URL="http://127.0.0.1:$(cat "$TMP/hport")/cdn-cgi/trace"; se_trace_ip -4 )
+}
+for v in "ALL_PROXY=socks5h://127.0.0.1:$DEAD" "http_proxy=http://127.0.0.1:$DEAD"; do
+  [ -z "$(plain "$v")" ] && ok "control: ${v%%=*} to a dead port breaks a plain request" \
+    || bad "control ${v%%=*}" "curl ignored the env proxy, so this case can't discriminate"
+  got=$(direct "$v")
+  [ "$got" = 198.51.100.7 ] && ok "se_trace_direct goes direct despite ${v%%=*}" || bad "direct ${v%%=*}" "got '$got'"
+done
+kill "$HPID" 2>/dev/null
+
+echo "never spawn wireproxy while a launchd agent owns the port"
+mkdir -p "$TMP/agentbin"
+# The stub knows ONLY the wg-egress roster label (nix-config d93fcb98), so the default list
+# must include it.
+printf '#!/bin/sh\n[ "$1" = print ] && case "$2" in */org.nix-community.home.wireproxy-mail) exit 0 ;; esac\nexit 1\n' >"$TMP/agentbin/launchctl"
+cat >"$TMP/agentbin/wireproxy" <<EOF
+#!/bin/sh
+[ "\$1" = -n ] && exit 0
+touch "$TMP/spawned"
+exit 0
+EOF
+chmod +x "$TMP/agentbin/launchctl" "$TMP/agentbin/wireproxy"
+printf 'SOCKS_PORT=%s\nWIREPROXY_CONFIG=%s\n' "$CLOSED" "$TMP/wp.conf" >"$TMP/c-agent"
+: >"$TMP/wp.conf"
+rm -f "$TMP/spawned"
+out=$(PATH="$TMP/agentbin:$PATH" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
+  bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
+[ "$rc" = 1 ] && grep -q 'AGENT-OWNS-PORT' "$TMP/err" && [ ! -e "$TMP/spawned" ] \
+  && grep -q 'wireproxy-mail owns' "$TMP/err" \
+  && ok "wg-egress agent present, port closed → AGENT-OWNS-PORT, rc 1, no spawn" \
+  || bad "agent owns port" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+printf '#!/bin/sh\nexit 113\n' >"$TMP/agentbin/launchctl"
+rm -f "$TMP/spawned"
+out=$(PATH="$TMP/agentbin:$PATH" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
+  bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
+[ -e "$TMP/spawned" ] && ! grep -q 'AGENT-OWNS-PORT' "$TMP/err" \
+  && ok "no agent → the nohup fallback still spawns wireproxy" \
+  || bad "fallback" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+
 echo
 echo "passed ${pass}, failed ${fail}"
 [ "$fail" -eq 0 ]
