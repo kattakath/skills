@@ -247,6 +247,7 @@ PY
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  se_lease_wrap "${BASH_SOURCE[0]}" "$@"
   se_header_main "$@"
   exit $?
 fi

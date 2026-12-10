@@ -11,6 +11,9 @@
 # himalaya runs; output is plain text with control sequences stripped; the password
 # command is never printed.
 set -uo pipefail
+# Unit runs never take a real wg-lease lease (a fleet Mac with mail on-demand would);
+# the K2 cases in egress-cases.sh clear this on purpose.
+export MAIL_CLOAK_IN_LEASE=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0; fail=0

@@ -311,6 +311,31 @@ se_ensure_proxy() {
   return 1
 }
 
+# On-demand egress (nix-config wg-lease): when `wg-lease mode <consumer>` says on-demand,
+# re-run the calling script inside `wg-lease run <consumer> -- …`, which leases a slot, brings
+# the lane up, waits for it, runs the script and releases. MAIL_CLOAK_IN_LEASE=1 marks the
+# inner run so it never wraps twice. No wg-lease, no `mode` subcommand, an error, or
+# always-on: return 0 and run as before on the always-on port. That is fail-safe either way:
+# with the lane down, egress-check refuses (port not listening / AGENT-OWNS-PORT), never
+# sending unproxied. Exits with the lease's status; 69 / 75 / 78 get a one-line reason.
+se_lease_wrap() { # self args...
+  local self=$1 consumer="${MAIL_CLOAK_LEASE_CONSUMER:-mail}" wait="${MAIL_CLOAK_LEASE_WAIT:-30}" mode rc
+  shift
+  [ "${MAIL_CLOAK_IN_LEASE:-}" = 1 ] && return 0
+  case "${1:-}" in -h | --help) return 0 ;; esac
+  command -v wg-lease >/dev/null 2>&1 || return 0
+  mode=$(wg-lease mode "$consumer" 2>/dev/null) || return 0
+  [ "$mode" = on-demand ] || return 0
+  wg-lease run "$consumer" -w "$wait" -- env MAIL_CLOAK_IN_LEASE=1 bash "$self" "$@"
+  rc=$?
+  case "$rc" in
+    69) echo "mail-cloak: wg-lease: the $consumer lane did not become ready (69); the command did not run" >&2 ;;
+    75) echo "mail-cloak: wg-lease: no free slot within ${wait}s (75); the command did not run" >&2 ;;
+    78) echo "mail-cloak: wg-lease: the $consumer lane config failed to render (78); the command did not run" >&2 ;;
+  esac
+  exit "$rc"
+}
+
 se_egress_main() {
   se_load_config
   case "$SE_SOCKS_PORT" in '' | *[!0-9]*)
@@ -328,6 +353,7 @@ se_egress_main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  se_lease_wrap "${BASH_SOURCE[0]}" "$@"
   se_egress_main "$@"
   exit $?
 fi

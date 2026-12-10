@@ -13,6 +13,9 @@
 # Skips (exit 0, loudly) when himalaya is not on PATH; CI runs it under
 # `nix shell nixpkgs#himalaya`.
 set -uo pipefail
+# Unit runs never take a real wg-lease lease (a fleet Mac with mail on-demand would);
+# the K2 cases in egress-cases.sh clear this on purpose.
+export MAIL_CLOAK_IN_LEASE=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if ! command -v himalaya >/dev/null 2>&1; then

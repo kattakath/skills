@@ -19,6 +19,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=egress-check.sh
 . "$HERE/egress-check.sh"
+# On-demand egress: diagnose inside a wg-lease run, so the proxy rows see the lane up.
+se_lease_wrap "${BASH_SOURCE[0]}" "$@"
 
 mode="send"
 case "${1:-}" in --read) mode="read" ;; "") ;; *) echo "usage: doctor.sh [--read]" >&2; exit 2 ;; esac
