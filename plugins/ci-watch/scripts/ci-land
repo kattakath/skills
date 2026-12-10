@@ -144,7 +144,10 @@ if [ "$nolist" = 0 ]; then
     [ "$rc" -le 1 ] || die 3 "the literal patterns did not run (grep exit $rc); nothing was pushed"
     printf '%s\n' "${c:-0}"
   }
-  d=$(git diff "$range" | grep '^+' | hits) || exit $?
+  # A binary-only diff has no '+' lines, so grep exits 1. Under pipefail that alone failed the
+  # pipeline and `|| exit` left with rc 1 and no message. No match means 0 added lines; any
+  # other grep failure (rc >= 2) still fails the gate.
+  d=$(git diff "$range" | { grep '^+' || [ $? -eq 1 ]; } | hits) || exit $?
   m=$(git log --format=%B "$range" | hits) || exit $?
   [ "$d" -eq 0 ] && [ "$m" -eq 0 ] ||
     die 3 "client literals matched: $d added line(s), $m commit-message line(s); nothing was pushed"

@@ -73,6 +73,18 @@ check "literal in diff: counts only, the pattern never printed" "$(printf '%s%s'
 fresh; commit a.txt hello "fix for acme-secret-client"; before=$(remote_main)
 land; check "literal in a commit message: exit 3, remote unchanged" "$RC:$(remote_main)" "3:$before"
 
+# a binary-only commit (e.g. an agenix .age re-seal): `git diff` prints no '+' lines, so the
+# added-line filter matches nothing. That must read as "0 literals", not a silent exit 1.
+fresh; printf 'seal\000\001\002\377' >"$T/w/secret.age"; git -C "$T/w" add -A
+git -C "$T/w" commit -q -m "re-seal"
+land; check "binary-only commit: exit 0, remote is the local HEAD" "$RC:$(remote_main)" "0:$(git -C "$T/w" rev-parse HEAD)"
+fresh; printf 'hello\n' >"$T/w/a.txt"; git -C "$T/w" add -A
+git -C "$T/w" commit -q --allow-empty-message -m ""
+land; check "empty commit message: exit 0, remote is the local HEAD" "$RC:$(remote_main)" "0:$(git -C "$T/w" rev-parse HEAD)"
+fresh; printf 'seal\000\001' >"$T/w/secret.age"; printf 'for ACME-Secret-Client\n' >"$T/w/a.txt"
+git -C "$T/w" add -A; git -C "$T/w" commit -q -m "re-seal plus text"; before=$(remote_main)
+land; check "binary plus a text literal: still exit 3, remote unchanged" "$RC:$(remote_main)" "3:$before"
+
 # the literal list fails closed
 fresh; commit a.txt hello "add a"; before=$(remote_main)
 CI_LAND_LITERALS="$T/none" land; check "no literals file: exit 3, remote unchanged" "$RC:$(remote_main)" "3:$before"
