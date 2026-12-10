@@ -145,7 +145,7 @@ PY
 }
 
 se_measure_direct() {
-  D4=$(se_trace_ip -4); D6=$(se_trace_ip -6)
+  D4=$(se_trace_direct -4); D6=$(se_trace_direct -6)
 }
 
 se_header_main() {

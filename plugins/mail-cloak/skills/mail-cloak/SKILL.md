@@ -156,7 +156,7 @@ It is parsed, never sourced, so a `$(…)` in a value is inert text.
 | `MSMTP_CONFIG` | Path to the msmtprc |
 | `MSMTP_ACCOUNT` | msmtp account name; its `from` must equal the `.eml` From |
 | `SOCKS_HOST` / `SOCKS_PORT` | Default `127.0.0.1` / `25344` |
-| `WIREPROXY_CONFIG` | Optional. egress-check starts wireproxy when the port is closed |
+| `WIREPROXY_CONFIG` | Optional. egress-check starts wireproxy when the port is closed, unless a launchd agent owns it (`MAIL_CLOAK_PROXY_AGENT`, a space-separated list; default `org.nix-community.home.wireproxy-mail` and the earlier `…wireproxy-mail-cloak`): then it refuses with `AGENT-OWNS-PORT` and says to `launchctl kickstart -k` the agent |
 | `PROBE_RECIPIENT` | An EXTERNAL mailbox, outside the sending account, for header-check |
 | `ALLOWLIST_FILE` | Optional. One address or `@domain` per line; any other recipient refuses. The prompt is required either way |
 | `IMAP_SERVER` `IMAP_USER` `IMAP_PASSWORDCOMMAND` | Reading the sending account (inbox.sh). Defaults: `imap.gmail.com` (implicit TLS); the msmtp account's `user`; the msmtp account's `passwordeval` string |
