@@ -135,6 +135,7 @@ se_inbox_main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  se_lease_wrap "${BASH_SOURCE[0]}" "$@"
   se_inbox_main "$@"
   exit $?
 fi

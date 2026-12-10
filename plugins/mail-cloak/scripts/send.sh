@@ -162,6 +162,7 @@ print(json.dumps({
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  se_lease_wrap "${BASH_SOURCE[0]}" "$@"
   se_send_main "$@"
   exit $?
 fi

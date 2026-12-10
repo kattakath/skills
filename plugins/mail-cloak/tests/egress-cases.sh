@@ -9,6 +9,9 @@
 # and 2001:db8::/32 (RFC 3849). Two IPv4 ranges are needed because "a different /24 is
 # ok" cannot be shown inside a single /24.
 set -uo pipefail
+# Unit runs never take a real wg-lease lease (a fleet Mac with mail on-demand would);
+# the K2 cases in egress-cases.sh clear this on purpose.
+export MAIL_CLOAK_IN_LEASE=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../scripts/egress-check.sh
@@ -178,6 +181,45 @@ out=$(PATH="$TMP/agentbin:$PATH" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME
 [ -e "$TMP/spawned" ] && ! grep -q 'AGENT-OWNS-PORT' "$TMP/err" \
   && ok "no agent → the nohup fallback still spawns wireproxy" \
   || bad "fallback" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+
+echo "on-demand egress through wg-lease (stub wg-lease; the real one is kept off PATH)"
+mkdir -p "$TMP/leasebin"
+cat >"$TMP/leasebin/wg-lease" <<'EOF'
+#!/bin/sh
+case "$1" in
+  mode) [ -n "${STUB_MODE:-}" ] || exit 64; echo "$STUB_MODE"; exit 0 ;;
+  run) echo "$*" >>"$LEASE_LOG"; [ -n "${STUB_RUN_RC:-}" ] && exit "$STUB_RUN_RC"
+       while [ "$1" != "--" ]; do shift; done; shift; exec "$@" ;;
+esac
+exit 64
+EOF
+chmod +x "$TMP/leasebin/wg-lease"
+LPATH="$TMP/leasebin:$(dirname "$(command -v python3)"):/usr/bin:/bin"
+lease() { # name want-rc want-runs [env...] — egress-check on a closed port; counts `run` calls
+  local name=$1 want=$2 runs=$3 rc got; shift 3
+  : >"$TMP/lease.log"
+  env -u MAIL_CLOAK_IN_LEASE PATH="$LPATH" LEASE_LOG="$TMP/lease.log" MAIL_CLOAK_CONFIG="$TMP/c-closed" "$@" \
+    bash "$ROOT/scripts/egress-check.sh" >/dev/null 2>"$TMP/err"; rc=$?
+  got=$(grep -c '' "$TMP/lease.log")
+  [ "$rc" = "$want" ] && [ "$got" = "$runs" ] && ok "$(printf '%-52s rc=%s runs=%s' "$name" "$rc" "$got")" \
+    || bad "$name" "rc=$rc runs=$got err=$(cat "$TMP/err")"
+}
+lease "always-on → no lease, runs as before"        1 0 STUB_MODE=always-on
+lease "no mode subcommand (64) → no lease"          1 0
+lease "on-demand → one lease, the check runs inside" 1 1 STUB_MODE=on-demand
+grep -q -- 'run mail -w 30 -- env MAIL_CLOAK_IN_LEASE=1 bash ' "$TMP/lease.log" \
+  && ok "lease call: run mail -w 30 -- env MAIL_CLOAK_IN_LEASE=1 bash <self>" || bad "lease args" "$(cat "$TMP/lease.log")"
+grep -q 'not listening' "$TMP/err" && ok "inside the lease, a closed port still refuses (fail-safe)" \
+  || bad "inner refusal" "$(cat "$TMP/err")"
+lease "already inside a lease → never wraps twice"    1 0 STUB_MODE=on-demand MAIL_CLOAK_IN_LEASE=1
+lease "no slot (75) → exit 75"                       75 1 STUB_MODE=on-demand STUB_RUN_RC=75
+grep -q 'no free slot' "$TMP/err" && ok "75 has a one-line reason" || bad "75 reason" "$(cat "$TMP/err")"
+lease "not ready (69) → exit 69"                     69 1 STUB_MODE=on-demand STUB_RUN_RC=69
+lease "consumer override → leases that consumer"      1 1 STUB_MODE=on-demand MAIL_CLOAK_LEASE_CONSUMER=mail2
+grep -q -- 'run mail2 ' "$TMP/lease.log" && ok "MAIL_CLOAK_LEASE_CONSUMER is passed to run" || bad "consumer" "$(cat "$TMP/lease.log")"
+: >"$TMP/lease.log"
+env -u MAIL_CLOAK_IN_LEASE PATH="$LPATH" LEASE_LOG="$TMP/lease.log" STUB_MODE=on-demand bash "$ROOT/scripts/send.sh" --help >/dev/null 2>&1
+[ ! -s "$TMP/lease.log" ] && ok "--help never leases" || bad "help" "$(cat "$TMP/lease.log")"
 
 echo
 echo "passed ${pass}, failed ${fail}"

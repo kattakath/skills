@@ -17,7 +17,7 @@ a delivered message.
 | Component | What it does |
 |---|---|
 | `skills/mail-cloak` | The procedure, the config, and the measured edge cases |
-| `scripts/egress-check.sh` | Direct v4/v6 vs proxied exit; **refuses** on the same IP, the same IPv4 /24 or the same IPv6 /48; one JSON line. The direct legs use `--noproxy '*'`, so an ambient `ALL_PROXY`/`HTTPS_PROXY` can't make them measure a proxy. It never starts wireproxy while a launchd agent owns the port (`AGENT-OWNS-PORT`) |
+| `scripts/egress-check.sh` | Direct v4/v6 vs proxied exit; **refuses** on the same IP, the same IPv4 /24 or the same IPv6 /48; one JSON line. The direct legs use `--noproxy '*'`, so an ambient `ALL_PROXY`/`HTTPS_PROXY` can't make them measure a proxy. It never starts wireproxy while a launchd agent owns the port (`AGENT-OWNS-PORT`). When nix-config's `wg-lease` reports the mail lane on-demand (`wg-lease mode mail`), every script re-runs itself under `wg-lease run mail -- …`; otherwise it uses the always-on port as before |
 | `scripts/new-eml.sh` | Writes a send-ready `.eml` (CRLF, UTC Date, Message-ID, MIME, RFC 2047 Subject) to the outbox; `--in-reply-to` / `--references` thread a reply |
 | `scripts/send.sh` | egress-check → header and From checks → optional allowlist → `msmtp` with the proxy flags explicit → requires `smtpstatus=250` → `sent.jsonl` with every To/Cc/Bcc recipient and no body. `--dry-run` skips msmtp. A non-250 is reported, never retried |
 | `scripts/inbox.sh` | **Read-only IMAP** through the same proxy via himalaya: `list`, `search`, `read` (never marks `\Seen`), `folders`. egress-check first; a per-run mode-600 config whose proxy is always `socks5h://`, removed on exit |
