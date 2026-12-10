@@ -121,6 +121,50 @@ const rotateIfNeeded = () => {
 const hash = (/** @type {unknown} */ s) => crypto.createHash("sha1").update(String(s)).digest("hex").slice(0, 12);
 
 /**
+ * The inner hook's script: the first argument after the command that names a JavaScript file
+ * (`node <dir>/pretooluse-bash-guard.js` gives that path). The single-string form is split on
+ * whitespace and unquoted first, as the shell would see it.
+ * @param {string[]} innerArgv
+ * @returns {string | null}
+ */
+function innerScript(innerArgv) {
+  const words =
+    innerArgv.length === 1
+      ? (innerArgv[0].match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, "$2"))
+      : innerArgv;
+  return words.slice(1).find((w) => /\.[cm]?js$/.test(w)) || null;
+}
+
+/**
+ * Grok stands this wrapper down for a guard that is ENFORCED from /etc/grok, so the guard
+ * does not run twice (once enforced, once here). All of these must hold, and ANY doubt means
+ * "run the inner hook": a guard that runs twice is noise, a guard that never runs is a hole.
+ *   - the harness is Grok: GROK_SESSION_ID is set and non-empty (Claude never sets it, so a
+ *     Claude run is byte-identical to before);
+ *   - the marker file (SUPERHOOK_ENFORCED_FILE, default /etc/grok/enforced-hooks.json) reads
+ *     and parses as a JSON object;
+ *   - it maps basename(<inner script>) to exactly the string "enforce" ("observe" is the
+ *     staged mode where the enforced copy only logs, so both copies must run).
+ * @param {string[]} innerArgv
+ * @returns {boolean}
+ */
+function enforcedElsewhere(innerArgv) {
+  if (!process.env.GROK_SESSION_ID) return false;
+  try {
+    const script = innerScript(innerArgv);
+    if (!script) return false;
+    const marker = JSON.parse(
+      fs.readFileSync(process.env.SUPERHOOK_ENFORCED_FILE || "/etc/grok/enforced-hooks.json", "utf8"),
+    );
+    if (!marker || typeof marker !== "object" || Array.isArray(marker)) return false;
+    const name = path.basename(script);
+    return Object.prototype.hasOwnProperty.call(marker, name) && marker[name] === "enforce";
+  } catch {
+    return false; // missing, unreadable or unparseable: fail open to running the guard
+  }
+}
+
+/**
  * @param {string} event  the harness event name (argv[2]); not validated, hence string
  * @param {string[]} innerArgv
  * @param {string} stdin  the event payload, forwarded verbatim
@@ -162,6 +206,12 @@ function main(event, innerArgv, stdin) {
   // Nothing to run: no-op pass so a mis-wired entry can't wedge us.
   if (innerArgv.length === 0) {
     log({ action: "noop", note: "no inner command after --" });
+    return { stdout: "", stderr: "", code: 0 };
+  }
+
+  // Under Grok, a guard enforced from /etc/grok is that harness's copy: stand down, no output.
+  if (event === "PreToolUse" && enforcedElsewhere(innerArgv)) {
+    log({ action: "skipped-enforced", script: path.basename(innerScript(innerArgv) || "") });
     return { stdout: "", stderr: "", code: 0 };
   }
 

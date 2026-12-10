@@ -50,6 +50,27 @@ writes no log line, so the wrapper has to give up first to record the incident.
 Before 1.1.0 `Stop` had a 60 s harness timeout around a 600 s inner budget, so a
 cold `nix flake check` was cancelled and the gate silently never ran.
 
+### Under Grok: stand down when the guard is enforced elsewhere (1.3.0)
+
+Grok can enforce the same guard from `/etc/grok` (managed config). Run from this plugin too, it
+would fire twice. So for a `PreToolUse` dispatch, `superhook.js` skips the inner hook, logs a
+`skipped-enforced` line to `superhook.log`, prints nothing and exits 0 when **all** of these hold:
+
+| Condition | Why |
+|---|---|
+| `GROK_SESSION_ID` is set and non-empty | Claude never sets it, so a Claude run is byte-identical to before |
+| the marker file reads and parses as a JSON object | `SUPERHOOK_ENFORCED_FILE`, default `/etc/grok/enforced-hooks.json` |
+| it maps `basename(<inner script>)` to exactly the string `"enforce"` | e.g. `{"pretooluse-bash-guard.js": "enforce"}` |
+
+- **`"observe"` does not skip.** That is the staged mode where the enforced copy only logs, so both
+  copies must run until it is flipped.
+- **Any doubt runs the guard:** a missing, unreadable or unparseable marker, another script's
+  name, `"Enforce"`, or a marker that is not an object. A guard that runs twice is noise; one
+  that never runs is a hole.
+- **`Stop` and every other event are untouched.** Only `PreToolUse` stands down.
+- The inner script is the first argument after the command that names a `.js`/`.mjs`/`.cjs` file,
+  for both the argv and the single-string form.
+
 ## Requirements
 
 **Node.js on `PATH`.** Every script here runs with `node`, and the Claude Code CLI is a native binary that does not ship one. Without node, the `PreToolUse` entry dies at `exec node` (exit 127), and `onFailure: "block"` turns that failure into a block: in a repo with `.claude/hooks/pretooluse-bash-guard.js`, **every Bash call is blocked** until node is installed. That is fail-closed working as designed, so a SessionStart hook written in POSIX `sh` (`scripts/node-check.sh`, no node needed) says so at session start: it is silent when `command -v node` succeeds, and otherwise prints a `systemMessage` naming the floor plugins that cannot run (superhook, nix-flake-kit, brain-signals).
@@ -148,7 +169,10 @@ num_non_blocking_error 0`. Hence `superhook-digest.js` reads `superhook.log`.
 ## Tests
 
 `bash plugins/superhook/tests/supervisor-cases.sh` — stub inner hooks only, no
-consumer repo needed. CI runs it in `validate`.
+consumer repo needed. CI runs it in `validate`. The Grok cases (`grok-enforced-skip`,
+`grok-observe-runs`, `grok-no-marker-runs`, `claude-unchanged`) clear `GROK_SESSION_ID` and
+`SUPERHOOK_ENFORCED_FILE` for every other run, so a developer shell that sets them cannot change a
+case.
 
 ## Scope note
 

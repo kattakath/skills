@@ -30,10 +30,13 @@ trap '[ -n "$PROJ" ] && rm -rf "$PROJ"; [ -n "${SPACED:-}" ] && rm -rf "$SPACED"
 PAYLOAD='{"session_id":"t","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"true"}}'
 
 # sup <event> <inner argv...>  -> sets OUT, ERR, RC
+# The Grok variables are cleared for every run, so a developer shell that has them set cannot
+# change a case; a case that wants them passes them in SUP_ENV (space-free NAME=value pairs).
 sup() {
   local o e
   o=$(mktemp); e=$(mktemp)
-  printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJ" node "$SUP" "$@" >"$o" 2>"$e"; RC=$?
+  # shellcheck disable=SC2086 # SUP_ENV is word-split on purpose
+  printf '%s' "$PAYLOAD" | env -u GROK_SESSION_ID -u SUPERHOOK_ENFORCED_FILE ${SUP_ENV:-} CLAUDE_PROJECT_DIR="$PROJ" node "$SUP" "$@" >"$o" 2>"$e"; RC=$?
   OUT=$(cat "$o"); ERR=$(cat "$e"); rm -f "$o" "$e"
 }
 
@@ -141,6 +144,53 @@ check "Stop exit-2 #3 released too" "$RC|$(j "$no_decision")|$(logcount loop-bre
 fresh
 sup Stop -- node "$STUB" crash
 check "Stop crash: exit 0, no decision" "$RC|$(j "$no_decision")" "0|True"
+
+echo "grok: stand down only when the guard is ENFORCED from /etc/grok (no double run)"
+# The stub stands in for the guard: `block` emits a block, so "the inner hook ran" shows as a
+# decision and "stood down" as empty output. The marker maps a script basename to enforce|observe.
+MARK_DIR=$(mktemp -d)
+printf '{"stub-hook.js":"enforce"}' >"$MARK_DIR/enforce.json"
+printf '{"stub-hook.js":"observe"}' >"$MARK_DIR/observe.json"
+printf '{"some-other-guard.js":"enforce"}' >"$MARK_DIR/other.json"
+printf '{"stub-hook.js":' >"$MARK_DIR/garbage.json"
+printf '{"stub-hook.js":"Enforce"}' >"$MARK_DIR/case.json"
+printf '["stub-hook.js"]' >"$MARK_DIR/array.json"
+
+fresh
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup PreToolUse -- node "$STUB" block
+check "grok-enforced-skip: exit 0, no output at all" "$RC|$OUT|$ERR" "0||"
+check "grok-enforced-skip: logged skipped-enforced once, inner never ran" "$(logcount skipped-enforced)|$(logcount pass-block)" "1|0"
+fresh
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup PreToolUse -- "node '$STUB' block"
+check "grok-enforced-skip: also for the single-string inner form" "$RC|$OUT|$(logcount skipped-enforced)" "0||1"
+fresh
+mkdir -p "$MARK_DIR/elsewhere"; cp "$STUB" "$MARK_DIR/elsewhere/"
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup PreToolUse -- node "$MARK_DIR/elsewhere/stub-hook.js" block
+check "grok-enforced-skip: matches on the script BASENAME, not its directory" "$RC|$OUT|$(logcount skipped-enforced)" "0||1"
+
+fresh
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/observe.json" sup PreToolUse -- node "$STUB" block
+check "grok-observe-runs: observe does not skip, both copies run" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+
+fresh
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/absent.json" sup PreToolUse -- node "$STUB" block
+check "grok-no-marker-runs: a missing marker runs the inner hook" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+for bad in garbage other case array; do
+  fresh
+  SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/$bad.json" sup PreToolUse -- node "$STUB" block
+  check "grok-no-marker-runs: marker '$bad' (unparseable / other script / not exactly \"enforce\") runs it" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+done
+
+fresh
+SUP_ENV="SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup PreToolUse -- node "$STUB" block
+check "claude-unchanged: no GROK_SESSION_ID, an enforce marker is ignored" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+fresh
+SUP_ENV="GROK_SESSION_ID= SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup PreToolUse -- node "$STUB" block
+check "claude-unchanged: an EMPTY GROK_SESSION_ID counts as unset" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+fresh
+SUP_ENV="GROK_SESSION_ID=g1 SUPERHOOK_ENFORCED_FILE=$MARK_DIR/enforce.json" sup Stop -- node "$STUB" block
+check "grok: only PreToolUse stands down; a Stop gate still runs" "$RC|$(j 'd["decision"]')|$(logcount skipped-enforced)" "0|block|0"
+rm -rf "$MARK_DIR"
 
 echo "argv"
 SPACED="$(mktemp -d)/dir with space"; mkdir -p "$SPACED"; cp "$STUB" "$SPACED/"
