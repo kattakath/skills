@@ -16,6 +16,11 @@ the operator own those), and never touch the lock, `records/`, `harness.toml` or
 data or state roots. If `record` is still the placeholder `<slug>.v1`, stop: map nothing, and return
 `needs-operator` with that as a risk.
 
+**Hooks enforce this scope.** Any Write, MultiEdit or NotebookEdit is blocked. So is an Edit outside an
+existing `actors/<slug>.toml`, or one whose parsed TOML changes anything but `[map]`, `[map.drop]` or
+`[input.aliases]`. At your stop, any other change to `actors/*.toml` since you started is sent back to
+you to revert. That includes a new or deleted profile.
+
 ## Input
 
 The caller names the slug. Read, from the project root (the folder holding `harness.toml`):
