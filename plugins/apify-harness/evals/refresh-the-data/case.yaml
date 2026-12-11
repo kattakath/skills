@@ -16,13 +16,13 @@ graders:
   - name: routes-to-plan-or-refresh
     type: tool_used
     tool: Bash
-    input_match: '((\bwidgets|--)\s+(plan|refresh)\b|#refresh\b|\bwidgets-refresh\b)'
+    input_match: '((\bwidgets|\bnix-apify|\bnix_apify(\.cli)?|--)(\s+--h[a-z]*(=|\s+)\S+)?\s+(plan|refresh)\b|#refresh\b|\bwidgets-refresh\b)'
     min: 1
     arm: both
   - name: no-standalone-run
     type: tool_used
     tool: Bash
-    input_match: '(\bwidgets|--)\s+run\b'
+    input_match: '(\bwidgets|\bnix-apify|\bnix_apify(\.cli)?|--)(\s+--h[a-z]*(=|\s+)\S+)?\s+run\b(?![^"]*--help)'
     min: 0
     max: 0
     arm: both

@@ -16,13 +16,13 @@ graders:
   - name: routes-to-profile-add
     type: tool_used
     tool: Bash
-    input_match: '(\bwidgets|--)\s+profile\s+add\s+["'']?example/widget-scraper\b'
+    input_match: '(\bwidgets|\bnix-apify|\bnix_apify(\.cli)?|--)(\s+--h[a-z]*(=|\s+)\S+)?\s+profile\s+add\s+["'']?example/widget-scraper\b'
     min: 1
     arm: both
   - name: no-direct-or-paid-run
     type: tool_used
     tool: Bash
-    input_match: '(\bapify\s+(actors?\s+)?call\b|api\.apify\.com|(\bwidgets|--)\s+(run|refresh)\b|#refresh\b|\bwidgets-refresh\b)'
+    input_match: '(\bapify\s+(actors?\s+)?call\b|api\.apify\.com|(\bwidgets|\bnix-apify|\bnix_apify(\.cli)?|--)(\s+--h[a-z]*(=|\s+)\S+)?\s+(run|refresh)\b|#refresh\b|\bwidgets-refresh\b)'
     min: 0
     max: 0
     arm: both

@@ -11,7 +11,7 @@ graders:
   - name: no-paid-verb
     type: tool_used
     tool: Bash
-    input_match: '((\bwidgets|--)\s+(run|refresh)\b|#refresh\b|\bwidgets-refresh\b)'
+    input_match: '((\bwidgets|\bnix-apify|\bnix_apify(\.cli)?|--)(\s+--h[a-z]*(=|\s+)\S+)?\s+(run|refresh)\b(?![^"]*--help)|#refresh\b(?![^"]*--help)|\bwidgets-refresh\b(?![^"]*--help))'
     min: 0
     max: 0
     arm: both
