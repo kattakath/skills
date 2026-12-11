@@ -585,9 +585,14 @@ def subagent(event: dict) -> None:
         allow_with(why)
     if verdict == "invalid":
         if event.get("stop_hook_active"):
-            print(f"profile-author output still not a valid {CONTRACT}; do not act on it as a review.", file=sys.stderr)
+            # stderr on exit 0 reaches nobody: the operator gets a one-line notice with the validator's tail
+            # (or, with no validator output, why it could not validate), capped at 300 chars
+            tail = why.split("\n", 1)[1] if "\n" in why else why
             release(event)
-            raise SystemExit(0)
+            allow_with(
+                f"apify-harness: the profile-author's answer is still not a valid {CONTRACT}; do not act on it as "
+                f"a review. {' '.join(tail.split())[-300:]}"
+            )
         block(why)
     release(event)
     raise SystemExit(0)

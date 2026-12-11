@@ -631,8 +631,11 @@ class Subagent(Hook):
 
     def test_invalid_after_the_retry_may_stop(self):
         r = self.stop(PROFILE, active=True, STUB_MODE="invalid")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("profile_review.v1", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        msg = self.system_message(r)  # the operator is told; stderr on exit 0 reaches nobody
+        self.assertIn("still not a valid profile_review.v1; do not act on it as a review", msg)
+        self.assertIn("/actor: required", msg)  # the validator tail, capped
+        self.assertLessEqual(len(msg), 500)
 
     def test_empty_message_is_invalid(self):
         self.blocked(self.stop("", STUB_MODE="valid"), "profile_review.v1")
@@ -663,7 +666,8 @@ class Subagent(Hook):
         (self.bin / "widgets").unlink()
         self.blocked(self.stop(PROFILE), "not on PATH")
         r = self.stop(PROFILE, active=True)
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("not on PATH", self.system_message(r))
 
     def test_nix_apify_is_the_fallback_cli(self):
         (self.bin / "widgets").unlink()
@@ -674,7 +678,8 @@ class Subagent(Hook):
         self.harness("[consumer\n")
         self.blocked(self.stop(PROFILE, STUB_MODE="valid"), "harness.toml")
         r = self.stop(PROFILE, active=True, STUB_MODE="valid")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("harness.toml", self.system_message(r))
 
 
 # ── profile-author edit scope (Task 4) ───────────────────────────────────────────────────────
