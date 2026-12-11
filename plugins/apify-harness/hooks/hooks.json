@@ -32,7 +32,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^apify-harness:profile-author$",
+        "matcher": "^(apify-harness:)?profile-author$",
         "hooks": [
           {
             "type": "command",
@@ -43,7 +43,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^apify-harness:profile-author$",
+        "matcher": "^(apify-harness:)?profile-author$",
         "hooks": [
           {
             "type": "command",

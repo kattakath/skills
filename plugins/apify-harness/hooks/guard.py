@@ -119,7 +119,6 @@ def harness_or_block() -> dict | None:
         return consumer(p)
     except HarnessError as e:
         block(f"blocked: apify-harness cannot trust this project's harness.toml: {e}; failing closed")
-    return None  # unreachable
 
 
 # ── Bash ─────────────────────────────────────────────────────────────────────────────────────
@@ -292,22 +291,40 @@ def out_of_scope(doc: dict) -> dict:
     return d
 
 
+def _tagged(v: object) -> dict:
+    """A TOML date/time as a TAGGED value, so `1979-05-27` never equals the string "1979-05-27"."""
+    iso = getattr(v, "isoformat", None)
+    if iso is None:
+        raise TypeError(f"unexpected TOML value type {type(v).__name__}")
+    return {"__toml_dt__": iso(), "t": type(v).__name__}
+
+
 def canonical(doc: dict) -> str:
-    return json.dumps(out_of_scope(doc), sort_keys=True, default=str, separators=(",", ":"))
+    """The out-of-scope content as one string. Type-exact: JSON keeps true / 1 / 1.0 apart (Python's
+    `True == 1 == 1.0` does not), and dates are tagged."""
+    return json.dumps(out_of_scope(doc), sort_keys=True, default=_tagged, separators=(",", ":"))
+
+
+def _same(a: object, b: object) -> bool:
+    """Type-strict equality on JSON-loaded values: compare their canonical JSON, never `==`."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def changed_keys(before: dict, after: dict) -> list[str]:
-    """Dotted names of the out-of-scope keys that differ: top level, or one table deep (`input.defaults`)."""
+    """Dotted names of the out-of-scope keys that differ (type-strict): top level, or one table deep
+    (`input.defaults`, `cost.cap_usd_per_run`). Never empty for two documents that differ."""
     out = []
     for k in sorted(set(before) | set(after)):
         a, b = before.get(k), after.get(k)
-        if a == b:
+        if _same(a, b) and (k in before) == (k in after):
             continue
         if isinstance(a, dict) and isinstance(b, dict):
-            out += [f"{k}.{s}" for s in sorted(set(a) | set(b)) if a.get(s) != b.get(s)] or [k]
+            sub = [f"{k}.{s}" for s in sorted(set(a) | set(b))
+                   if not _same(a.get(s), b.get(s)) or (s in a) != (s in b)]  # fmt: skip
+            out += sub or [k]
         else:
             out.append(k)
-    return out
+    return out or ["the file"]
 
 
 def author_scope(event: dict, path: Path, repo: Path) -> None:
@@ -342,8 +359,9 @@ def author_scope(event: dict, path: Path, repo: Path) -> None:
         b, a = tomllib.loads(current), tomllib.loads(after)
     except tomllib.TOMLDecodeError as e:
         block(f"blocked: actors/{path.name} would not parse as TOML after this Edit ({e}); failing closed")
-    keys = changed_keys(json.loads(canonical(b)), json.loads(canonical(a)))
-    if keys:
+    before_c, after_c = canonical(b), canonical(a)
+    if before_c != after_c:  # the decision is the string compare; changed_keys only names what moved
+        keys = changed_keys(json.loads(before_c), json.loads(after_c))
         block(
             f"blocked: this Edit changes actors/{path.name} outside the profile-author's scope: "
             f"{', '.join(keys)}. Only {SCOPE} are yours; the caller and the operator own the rest."
@@ -351,11 +369,38 @@ def author_scope(event: dict, path: Path, repo: Path) -> None:
 
 
 def snapshot_file(agent_id: object) -> Path:
-    """The SubagentStart snapshot for one agent, OUTSIDE the repo: ${TMPDIR:-/tmp}/apify-harness/<id>.json."""
+    """The SubagentStart snapshot for one agent, OUTSIDE the repo: ${TMPDIR:-/tmp}/apify-harness-<uid>/<id>.json."""
     sid = re.sub(r"[^A-Za-z0-9_-]", "_", str(agent_id or ""))[:128]
     if not sid.strip("_"):
         raise ValueError("the event has no usable agent_id")
-    return Path(os.environ.get("TMPDIR") or "/tmp") / "apify-harness" / f"{sid}.json"
+    return snapshot_root() / f"{sid}.json"
+
+
+def snapshot_root() -> Path:
+    return Path(os.environ.get("TMPDIR") or "/tmp") / f"apify-harness-{os.getuid()}"
+
+
+def trusted_root(create: bool) -> Path:
+    """The snapshot directory, only when it is a REAL directory (lstat: not a symlink) owned by this user, mode
+    0700. Anything else raises: a planted symlink or another user's dir must never hold (or redirect) the
+    snapshot."""
+    import stat
+
+    root = snapshot_root()
+    if create:
+        try:
+            root.mkdir(mode=0o700, parents=False)
+        except FileExistsError:
+            pass
+        except FileNotFoundError:
+            root.parent.mkdir(parents=True, exist_ok=True)
+            root.mkdir(mode=0o700)
+    st = os.lstat(root)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(f"{root} is not a directory owned by this user (a symlink?); refusing it")
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(root, 0o700)
+    return root
 
 
 def profiles_now(repo: Path) -> dict:
@@ -382,8 +427,7 @@ def substart(event: dict) -> None:
         raise SystemExit(0)
     try:
         f = snapshot_file(event.get("agent_id"))
-        f.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        f.parent.chmod(0o700)
+        trusted_root(create=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(profiles_now(project_dir()), sort_keys=True), encoding="utf-8")
         tmp.replace(f)
@@ -392,16 +436,17 @@ def substart(event: dict) -> None:
     raise SystemExit(0)
 
 
+NO_SNAPSHOT = "there is no SubagentStart snapshot for this profile-author run, so its edits cannot be checked"
+
+
 def scope_violations(event: dict) -> str | None:
-    """None when every actors/*.toml matches the SubagentStart snapshot outside the scope; else the reason."""
+    """None when every actors/*.toml matches the SubagentStart snapshot outside the scope; else WHAT is wrong
+    (the files and keys, or NO_SNAPSHOT). The caller words it for the agent (block) or the operator (retry)."""
     try:
+        trusted_root(create=False)
         before = json.loads(snapshot_file(event.get("agent_id")).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return (
-            "blocked: no SubagentStart snapshot for this profile-author run, so its edits cannot be checked against "
-            f"its scope ({SCOPE}). Make sure you changed nothing else, then reply again; the operator should "
-            "review `git diff actors/`."
-        )
+        return NO_SNAPSHOT
     now = profiles_now(project_dir())
     problems = [f"{n} is new (the profile-author never creates a profile)" for n in sorted(set(now) - set(before))]
     problems += [f"{n} was deleted" for n in sorted(set(before) - set(now))]
@@ -410,17 +455,13 @@ def scope_violations(event: dict) -> str | None:
             b, a = before[n].get("doc"), now[n].get("doc")
             keys = changed_keys(b, a) if isinstance(b, dict) and isinstance(a, dict) else ["the file"]
             problems.append(f"{n}: {', '.join(keys)}")
-    if not problems:
-        return None
-    return (
-        "blocked: the profile-author changed content outside its scope: " + "; ".join(problems) + ". Revert exactly "
-        f"those (only {SCOPE} are yours), then reply again with the profile_review.v1 object."
-    )
+    return "the profile-author changed content outside its scope: " + "; ".join(problems) if problems else None
 
 
 def release(event: dict) -> None:
     """The stop is allowed: drop this agent's snapshot."""
     try:
+        trusted_root(create=False)  # never unlink through a planted symlink
         snapshot_file(event.get("agent_id")).unlink()
     except (OSError, ValueError):
         pass
@@ -511,18 +552,29 @@ def subagent(event: dict) -> None:
     """SubagentStop(apify-harness:profile-author): block (exit 2, stderr = the next instruction) until the
     answer validates, once; after the retry (stop_hook_active) let it stop with a note. Skew: allow, say so."""
     if harness_file() is None:
+        release(event)  # a snapshot taken while the harness existed must not be left behind
         raise SystemExit(0)
     # First the edit scope (against the SubagentStart snapshot), then the answer's contract.
     try:
-        out_of_scope_why = scope_violations(event)
+        what = scope_violations(event)
     except Exception as e:  # noqa: BLE001 - cannot compare: blocks once like a violation, never traps
-        out_of_scope_why = f"blocked: could not check the profile-author's edit scope ({type(e).__name__}: {e})."
-    if out_of_scope_why:
+        what = f"the scope could not be checked ({type(e).__name__}: {e})"
+    if what:
         if event.get("stop_hook_active"):
-            print(f"apify-harness: stopping anyway (second try). {out_of_scope_why}", file=sys.stderr)
+            # exit 0's stderr reaches nobody: the OPERATOR gets the facts, and the contract check is skipped
             release(event)
-            raise SystemExit(0)
-        block(out_of_scope_why)
+            allow_with(
+                f"apify-harness: the profile-author stopped on its second try; {what}. Its answer was "
+                f"not validated; review `git diff actors/` before acting on it (only {SCOPE} were its to change)."
+            )
+        block(
+            f"blocked: {what}. "
+            + (
+                "Make sure you changed nothing else, then reply again."
+                if what == NO_SNAPSHOT
+                else f"Revert exactly those (only {SCOPE} are yours), then reply again with the profile_review.v1 object."
+            )
+        )
     try:
         verdict, why = contract_check(event)
     except Exception as e:  # noqa: BLE001 - a broken harness, a timeout, an unrunnable CLI: invalid,
