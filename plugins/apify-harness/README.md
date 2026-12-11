@@ -45,9 +45,11 @@ Apify API around it.
     Skew means a core with `validate` but without the contract (exit 1, `error: unknown contract:
     profile_review.v1`), or a core older than the `validate` verb (argparse `invalid choice:
     'validate'`).
-  - Anything else blocks once. The retry (`stop_hook_active`) lets the agent stop, with a note.
-  - The same one-retry rule covers the edit-scope check, which runs first. Its retry notice goes to the
-    operator as a systemMessage, since stderr on exit 0 reaches no one. When the gate lets the
+  - Anything else blocks once. The retry (`stop_hook_active`) lets the agent stop. The operator then
+    gets a one-line systemMessage, since stderr on exit 0 reaches no one. It says the answer is still
+    not valid and not to act on it, plus up to 300 characters of the validator's errors.
+  - The same one-retry rule, with the same kind of operator notice, covers the edit-scope check, which
+    runs first. When the gate lets the
     agent stop, it deletes that agent's snapshot.
 - The gate strips one surrounding code fence before validating, because the core rejects one. The
   agent is told to reply with the bare object anyway.
