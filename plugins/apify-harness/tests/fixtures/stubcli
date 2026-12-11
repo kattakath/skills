@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""A stand-in for a consumer's `<cli> validate profile_review.v1 -`, installed on PATH as `widgets` (or
+`nix-apify`) by the hook cases. It reproduces the core's outcomes, chosen by env STUB_MODE:
+
+  noverb   (default) the core as measured 2026-12-11: it has NO `validate` verb, so argparse rejects it.
+           Measured: `widgets validate profile_review.v1 -` exits 2 with the stderr line
+             widgets: error: argument command: invalid choice: 'validate' (choose from ...)
+           after the usage line. The hook must read that as version skew, not as an invalid answer.
+  valid    exit 0, nothing on stderr (a core that has the verb and accepts the object)
+  invalid  exit 2, one `record 1: <path>: <message>` line (a core that has the verb and rejects it)
+
+Note that noverb and invalid share exit code 2: only the stderr text tells them apart.
+If STUB_STDIN_OUT is set, the stdin it received is written there, so a case can assert the agent's
+final message reached the validator.
+"""
+
+import os
+import sys
+
+VERBS = "normalize, plan, run, fetch, refresh, ledger, spend, profile, cli, spec, claude-md"
+
+
+def main() -> int:
+    prog = os.path.basename(sys.argv[0])
+    text = sys.stdin.read()
+    if out := os.environ.get("STUB_STDIN_OUT"):
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    mode = os.environ.get("STUB_MODE", "noverb")
+    if mode == "noverb":
+        print(f"usage: {prog} [-h] [--harness HARNESS] {{{VERBS.replace(', ', ',')}}} ...", file=sys.stderr)
+        print(f"{prog}: error: argument command: invalid choice: 'validate' (choose from {VERBS})", file=sys.stderr)
+        return 2
+    if sys.argv[1:] != ["validate", "profile_review.v1", "-"]:
+        print(f"stubcli: only `validate profile_review.v1 -` is stubbed, got {sys.argv[1:]}", file=sys.stderr)
+        return 64
+    if mode == "valid":
+        return 0
+    if mode == "invalid":
+        print("record 1: <root>: 'actor' is a required property", file=sys.stderr)
+        return 2
+    print(f"stubcli: unknown STUB_MODE {mode!r}", file=sys.stderr)
+    return 64
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
