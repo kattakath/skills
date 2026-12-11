@@ -157,10 +157,13 @@ def money_verb(cmd: str, cli: str) -> re.Match | None:
     """`<cli>` / `nix-apify` / `python3 -m nix_apify.cli` / `nix run <flake>#<cli> --`, an optional
     `--harness FILE`, then `run`, `refresh` or `ledger resolve`."""
     q = re.escape(cli)
-    direct = rf"{AT}(?:{q}|nix-apify|python3?\s+-m\s+nix_apify\.cli)"
-    # `--` is optional: `nix run` forwards the positional arguments after the installable to the program.
-    app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])(?:[^;&|\n]*?\s--)?"
-    harness = r"(?:\s+--harness(?:=|\s+)\S+)?"
+    # Any interpreter name: python, python3, python3.12.
+    direct = rf"{AT}(?:{q}|nix-apify|python[\d.]*\s+-m\s+nix_apify\.cli)"
+    # `--` is optional: `nix run` forwards the positional arguments after the installable to the program. The
+    # installable may be quoted (`".#widgets"`), so a closing quote may follow the name.
+    app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])[\"']?(?:[^;&|\n]*?\s--)?"
+    # The --harness value may be quoted, spaces and all.
+    harness = r"""(?:\s+--harness(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+))?"""
     return re.search(rf"(?:{direct}|{app}){harness}\s+(run|refresh|ledger\s+resolve)(?![\w-])", cmd)
 
 
@@ -381,7 +384,11 @@ def main() -> None:
         if gate_name == "subagent":
             print(f"apify-harness hook error ({type(e).__name__}: {e}); not validated", file=sys.stderr)
             raise SystemExit(0) from None
-        if harness_file() is None:  # nothing to guard: an internal error must not break other projects
+        try:
+            unguarded = harness_file() is None  # nothing to guard: an error must not break other projects
+        except Exception:  # noqa: BLE001 - cannot even tell whether a harness exists (e.g. cwd deleted):
+            unguarded = False  # fail closed; this handler must never exit with anything but 0 or 2
+        if unguarded:
             raise SystemExit(0) from None
         block(f"apify-harness hook error ({type(e).__name__}: {e}); failing closed")
 
