@@ -22,6 +22,27 @@ FIXTURES = HERE / "fixtures"
 HARNESS = (FIXTURES / "harness.toml").read_text(encoding="utf-8")
 TOKEN = "WIDGETS_APIFY_TOKEN"
 AGENT = "apify-harness:profile-author"
+# A draft profile as `widgets profile add` leaves it (synthetic): the author may change only [map],
+# [map.drop] and [input.aliases].
+ACTOR_TOML = """\
+actor  = "example/widgets"
+build  = "1.0.4"
+record = "widget.v1"
+
+[cost]
+cap_usd_per_run = 0.50
+events = { result = "widget-result" }
+
+[input.defaults]
+maxItems = 20
+
+[input.aliases]
+query = "searchQuery"
+
+[map]
+id = "id"
+# TODO: title, url
+"""
 PROFILE = json.dumps({"schema": "profile_review.v1", "actor": "example~widgets", "verdict": "ok"})
 
 
@@ -39,12 +60,19 @@ class Hook(unittest.TestCase):
         (self.bin / "widgets").symlink_to(FIXTURES / "stubcli")
         self.data = self.tmp / "data"
         self.state = self.tmp / "state"
+        self.actors = self.proj / "actors"
+        self.actors.mkdir()
+        self.profile = self.actors / "widgets.toml"
+        self.profile.write_text(ACTOR_TOML, encoding="utf-8")
+        (self.actors / "widgets.lock.json").write_text('{"build_number": "1.0.4"}\n', encoding="utf-8")
+        self.snapdir = self.tmp / "t"
         self.env = {
             "PATH": str(self.bin),  # hermetic: a real core on this machine's PATH must not answer
             "HOME": str(self.tmp),
             "CLAUDE_PROJECT_DIR": str(self.proj),
             "EXAMPLE_DATA": str(self.data),
             "EXAMPLE_STATE": str(self.state),
+            "TMPDIR": str(self.snapdir),  # the SubagentStart snapshot lands under $TMPDIR/apify-harness/
         }
 
     def run_gate(self, gate, payload, drop=(), **env):
@@ -88,10 +116,23 @@ class Hook(unittest.TestCase):
     def mcp(self, name, **kw):
         return self.run_gate("mcp", {"tool_name": name, "tool_input": {}}, **kw)
 
-    def stop(self, message, active=False, **kw):
-        ev = {"hook_event_name": "SubagentStop", "agent_type": AGENT,
+    def start(self, agent_id="agent-1", **kw):
+        ev = {"hook_event_name": "SubagentStart", "agent_id": agent_id, "agent_type": AGENT}
+        return self.run_gate("substart", ev, **kw)
+
+    def stop(self, message, active=False, snapshot=True, agent_id="agent-1", **kw):
+        """SubagentStop; by default a SubagentStart snapshot is taken first, as Claude Code would have."""
+        if snapshot:
+            s = self.start(agent_id, **kw)
+            self.assertEqual(s.returncode, 0, s.stderr)
+        ev = {"hook_event_name": "SubagentStop", "agent_id": agent_id, "agent_type": AGENT,
               "stop_hook_active": active, "last_assistant_message": message}  # fmt: skip
         return self.run_gate("subagent", ev, **kw)
+
+    def author_edit(self, path, old, new, tool="Edit", agent_type=AGENT, **extra):
+        ti = {"file_path": str(path), "old_string": old, "new_string": new, **extra}
+        ev = {"tool_name": tool, "agent_id": "agent-1", "agent_type": agent_type, "tool_input": ti}
+        return self.run_gate("write", ev)
 
     def harness(self, text):
         (self.proj / "harness.toml").write_text(text, encoding="utf-8")
@@ -624,6 +665,124 @@ class Subagent(Hook):
         self.harness("[consumer\n")
         self.blocked(self.stop(PROFILE, STUB_MODE="valid"), "harness.toml")
         r = self.stop(PROFILE, active=True, STUB_MODE="valid")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+# ── profile-author edit scope (Task 4) ───────────────────────────────────────────────────────
+
+
+class AuthorEdit(Hook):
+    """PreToolUse(Write|Edit|…) from the profile-author: only [map], [map.drop], [input.aliases] of an
+    existing actors/<slug>.toml may change, judged on the parsed TOML before and after the Edit."""
+
+    def test_author_edit_of_cost_is_blocked(self):
+        r = self.author_edit(self.profile, "cap_usd_per_run = 0.50", "cap_usd_per_run = 50.0")
+        self.blocked(r, "cost")
+        self.assertEqual(self.profile.read_text(encoding="utf-8"), ACTOR_TOML)
+
+    def test_author_build_bump_is_blocked(self):
+        self.blocked(self.author_edit(self.profile, 'build  = "1.0.4"', 'build  = "1.0.5"'), "build")
+
+    def test_author_map_edit_is_allowed(self):
+        self.passed(self.author_edit(self.profile, "# TODO: title, url", 'title = "title"\nurl = "url"\n\n[map.drop]\nfields = ["debug"]'))
+
+    def test_author_alias_edit_is_allowed(self):
+        self.passed(self.author_edit(self.profile, 'query = "searchQuery"', 'query = "searchQuery"\nlimit = "maxItems"'))
+
+    def test_author_edit_of_input_defaults_is_blocked(self):
+        self.blocked(self.author_edit(self.profile, "maxItems = 20", "maxItems = 2000"), "input.defaults")
+
+    def test_author_edit_outside_actors_is_blocked(self):
+        for path in (self.proj / "harness.toml", self.proj / "records" / "widget.v1.json", self.proj / "x.toml"):
+            self.blocked(self.author_edit(path, "a", "b"), "actors/<slug>.toml", str(path))
+
+    def test_author_lock_edit_is_blocked(self):
+        self.blocked(self.author_edit(self.actors / "widgets.lock.json", "1.0.4", "1.0.5"), "actors/<slug>.toml")
+
+    def test_author_new_profile_is_blocked(self):
+        self.blocked(self.author_edit(self.actors / "gadgets.toml", "", 'actor = "x/y"'), "exist")
+
+    def test_author_write_is_blocked(self):
+        ev = {"tool_name": "Write", "agent_id": "agent-1", "agent_type": AGENT,
+              "tool_input": {"file_path": str(self.profile), "content": ACTOR_TOML}}  # fmt: skip
+        self.blocked(self.run_gate("write", ev), "Write")
+
+    def test_author_multiedit_and_notebookedit_are_blocked(self):
+        for tool in ("MultiEdit", "NotebookEdit"):
+            self.blocked(self.author_edit(self.profile, "a", "b", tool=tool), tool, tool)
+
+    def test_bare_agent_type_is_also_gated(self):
+        r = self.author_edit(self.profile, 'build  = "1.0.4"', 'build  = "9.9.9"', agent_type="profile-author")
+        self.blocked(r, "build")
+
+    def test_an_edit_that_cannot_be_evaluated_is_blocked(self):
+        self.blocked(self.author_edit(self.profile, "no such text", "x"), "cannot evaluate")
+        self.blocked(self.author_edit(self.profile, '"', "'"), "cannot evaluate")  # not unique, no replace_all
+
+    def test_an_edit_that_breaks_the_toml_is_blocked(self):
+        self.blocked(self.author_edit(self.profile, 'id = "id"', 'id = "id'), "TOML")
+
+    def test_main_session_cost_edit_unaffected(self):
+        ev = {"tool_name": "Edit", "tool_input": {"file_path": str(self.profile),
+              "old_string": "cap_usd_per_run = 0.50", "new_string": "cap_usd_per_run = 50.0"}}  # fmt: skip
+        self.passed(self.run_gate("write", ev))
+
+    def test_outside_a_consumer_the_author_is_not_gated(self):
+        (self.proj / "harness.toml").unlink()
+        self.passed(self.author_edit(self.profile, 'build  = "1.0.4"', 'build  = "1.0.5"'))
+
+
+class AuthorStop(Hook):
+    """SubagentStart snapshots every actors/*.toml minus the scope; SubagentStop refuses any other change."""
+
+    def test_snapshot_lives_outside_the_repo_and_is_private(self):
+        self.assertEqual(self.start("agent/../1").returncode, 0)
+        snaps = list((self.snapdir / "apify-harness").glob("*.json"))
+        self.assertEqual(len(snaps), 1)
+        self.assertNotIn("/", snaps[0].name.removesuffix(".json").replace("_", ""))
+        self.assertEqual((self.snapdir / "apify-harness").stat().st_mode & 0o777, 0o700)
+
+    def test_stop_refuses_out_of_scope_change(self):
+        self.assertEqual(self.start().returncode, 0)
+        text = ACTOR_TOML.replace("cap_usd_per_run = 0.50", "cap_usd_per_run = 9.0")
+        self.profile.write_text(text.replace('"1.0.4"', '"1.0.5"'), encoding="utf-8")
+        r = self.stop(PROFILE, snapshot=False, STUB_MODE="valid")
+        self.blocked(r, "actors/widgets.toml")
+        self.assertIn("cost", r.stderr)
+        self.assertIn("build", r.stderr)
+        self.assertIn("revert", r.stderr.lower())
+
+    def test_stop_refuses_a_new_or_deleted_profile(self):
+        self.assertEqual(self.start().returncode, 0)
+        (self.actors / "gadgets.toml").write_text('actor = "example/gadgets"\n', encoding="utf-8")
+        self.blocked(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"), "actors/gadgets.toml")
+        (self.actors / "gadgets.toml").unlink()
+        self.profile.unlink()
+        self.blocked(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"), "actors/widgets.toml")
+
+    def test_stop_allows_scope_only_change(self):
+        self.assertEqual(self.start().returncode, 0)
+        text = ACTOR_TOML.replace("# TODO: title, url", 'title = "title"\n\n[map.drop]\nfields = ["debug"]')
+        self.profile.write_text(text.replace('query = "searchQuery"', 'query = "q"\nlimit = "maxItems"'))
+        self.passed(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"))
+        self.assertEqual(list((self.snapdir / "apify-harness").glob("*.json")), [], "snapshot deleted on allow")
+
+    def test_stop_retry_never_traps(self):
+        self.assertEqual(self.start().returncode, 0)
+        self.profile.write_text(ACTOR_TOML.replace('"1.0.4"', '"2.0.0"'), encoding="utf-8")
+        r = self.stop(PROFILE, active=True, snapshot=False, STUB_MODE="valid")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("build", r.stderr)
+
+    def test_stop_without_snapshot_blocks_once(self):
+        r = self.stop(PROFILE, snapshot=False, STUB_MODE="valid")
+        self.blocked(r, "snapshot")
+        r = self.stop(PROFILE, active=True, snapshot=False, STUB_MODE="valid")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("snapshot", r.stderr)
+
+    def test_substart_errors_never_block(self):
+        r = self.start(agent_id="")  # no usable id: note, exit 0 (the stop then blocks once for the missing snapshot)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 

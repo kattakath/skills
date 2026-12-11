@@ -18,9 +18,10 @@ Apify API around it.
 | Part | What it does |
 |---|---|
 | `PreToolUse(Bash)` hook | **Blocks** an HTTP client (`curl`, `wget`, `http`, `https`, `xh`) aimed at `api.apify.com`, `apify call` / `apify actor(s) call`, and any expansion of `$<token_env>` (`$X`, `${X…}`, `printenv … X`). **Asks** before the paid and money verbs `run`, `refresh` and `ledger resolve`, however they are invoked: `<cli>`, `nix-apify`, `python3 -m nix_apify.cli`, `nix run …#<cli>`, the refresh app (`nix run …#refresh`, `<cli>-refresh`), with or without `--harness`. Also asks before `apify push`. |
-| `PreToolUse(Write\|Edit\|MultiEdit\|NotebookEdit)` hook | Blocks a write under `$<data_env>` or `$<state_env>` (only the CLI writes there), any `*.jsonl` inside the project, and a tool input with no path. |
+| `PreToolUse(Write\|Edit\|MultiEdit\|NotebookEdit)` hook | Blocks a write under `$<data_env>` or `$<state_env>` (only the CLI writes there), any `*.jsonl` inside the project, and a tool input with no path. **From the profile-author** (`agent_type`), it allows only an `Edit` of an existing `actors/<slug>.toml`, and only when its parsed TOML changes nothing but `[map]`, `[map.drop]` and `[input.aliases]`. It blocks a Write, MultiEdit or NotebookEdit, a lock or any other path, an edit it cannot apply, and one that breaks the TOML. Main-session edits keep the rules above only. |
+| `SubagentStart(profile-author)` hook | Snapshots every `actors/*.toml` with that scope removed, as canonical JSON plus SHA-256, to `${TMPDIR:-/tmp}/apify-harness/<agent_id>.json` (dir 0700, outside the repo). It never blocks. |
 | `PreToolUse(mcp__.*\|.*__.*)` hook | On an MCP server whose name contains `apify`, blocks `call-actor`, `call-actor-mcp-tool`, `send-server-actor-request`, `apify--web-fetch` and `apify--web-search` (each starts paid Actor work outside the caps and the ledger) and `get-dataset-items` (it pulls rows into context). Recon stays open: `search-actors`, `fetch-actor-details`, `search-apify-docs`, `fetch-apify-docs`, `get-actor-run`. |
-| `SubagentStop(profile-author)` hook | Pipes the agent's final message through `<cli> validate profile_review.v1 -` (falling back to `nix-apify`). An invalid answer goes back to the agent **once**, with the validator's errors. |
+| `SubagentStop(profile-author)` hook | **First** compares `actors/*.toml` with the start snapshot. An out-of-scope key changed, a profile created or deleted, or a missing snapshot goes back to the agent **once**, naming what to revert. **Then** it pipes the agent's final message through `<cli> validate profile_review.v1 -` (falling back to `nix-apify`). An invalid answer goes back to the agent **once**, with the validator's errors. |
 | Agent | `profile-author` (Read, Grep, Glob, Edit; no Bash or Write) completes one draft profile from its lock's output fields and the record contract, using only the core's transforms. It edits only `actors/<slug>.toml` (`[map]`, `[map.drop]` and any missing `[input.aliases]`), never the lock, `records/` or `harness.toml`. It returns one `profile_review.v1` describing the map it wrote, with the verdict `ready` or `needs-operator`. |
 | Skills | `add-actor` (`profile add` → set `record` and `[cost]` → profile-author writes `[map]` → `profile validate` → offline `plan`), `refresh` (plan offline, then `nix run .#refresh` or `<cli> refresh`; the exit codes 0–7; counts and paths, never rows), `drift` (`profile check`, reading the changed fields, re-locking to a build number). |
 
@@ -45,6 +46,8 @@ Apify API around it.
     profile_review.v1`), or a core older than the `validate` verb (argparse `invalid choice:
     'validate'`).
   - Anything else blocks once. The retry (`stop_hook_active`) lets the agent stop, with a note.
+  - The same one-retry rule covers the edit-scope check, which runs first. When the gate lets the
+    agent stop, it deletes that agent's snapshot.
 - The gate strips one surrounding code fence before validating, because the core rejects one. The
   agent is told to reply with the bare object anyway.
 

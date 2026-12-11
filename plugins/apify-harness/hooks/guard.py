@@ -6,7 +6,12 @@ from that harness.toml. The plugin only gates; the core CLI enforces the caps. O
                                                               expansion; ask before the paid / money verbs
   guard.py write     PreToolUse(Write|Edit|MultiEdit|NotebookEdit)  no hand-written data/state, no .jsonl in the repo
   guard.py mcp       PreToolUse(mcp__.*|.*__.*)               block Apify MCP tools that start paid runs or pull rows
-  guard.py subagent  SubagentStop(apify-harness:profile-author)  the answer must validate as profile_review.v1
+                                                              and, from the profile-author, only an in-scope Edit
+                                                              ([map], [map.drop], [input.aliases]) of an existing
+                                                              actors/<slug>.toml
+  guard.py substart  SubagentStart(apify-harness:profile-author)  snapshot actors/*.toml minus that scope (never blocks)
+  guard.py subagent  SubagentStop(apify-harness:profile-author)  nothing outside that scope changed since the
+                                                              snapshot, and the answer validates as profile_review.v1
 
 No harness.toml at the project root: every gate exits 0 silently (nothing to guard). With one, every
 policy gate FAILS CLOSED: an unreadable harness, unreadable input or an internal error blocks (exit 2) with
@@ -23,6 +28,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 try:
     import tomllib
@@ -46,12 +52,12 @@ class HarnessError(Exception):
     """harness.toml exists but cannot be trusted: policy gates block on it."""
 
 
-def block(reason: str) -> None:
+def block(reason: str) -> NoReturn:
     print(reason, file=sys.stderr)
     raise SystemExit(2)
 
 
-def ask(reason: str) -> None:
+def ask(reason: str) -> NoReturn:
     out = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -63,7 +69,7 @@ def ask(reason: str) -> None:
     raise SystemExit(0)
 
 
-def allow_with(message: str) -> None:
+def allow_with(message: str) -> NoReturn:
     """Exit 0 with one line for the operator (never traps the agent)."""
     print(json.dumps({"systemMessage": " ".join(message.split())}))
     raise SystemExit(0)
@@ -244,6 +250,8 @@ def write(event: dict) -> None:
     path = Path(raw).expanduser()
     repo = project_dir()
     path = (path if path.is_absolute() else repo / path).resolve()
+    if event.get("agent_type") in AUTHOR_TYPES:  # a main-session edit (no agent_type) keeps only the rules below
+        author_scope(event, path, repo)
     cli = c["cli"]
     for key, what in (("data_env", "data root"), ("state_env", "state root")):
         env = c[key]
@@ -259,6 +267,163 @@ def write(event: dict) -> None:
             f"`{cli}` writes data under ${c['data_env']}."
         )
     raise SystemExit(0)
+
+
+# ── profile-author edit scope ────────────────────────────────────────────────────────────────
+# The agent may change only `map` (with `[map.drop]`) and `input.aliases` of one existing actors/<slug>.toml.
+# Everything else must stay equal as PARSED TOML. Plugin subagents ignore frontmatter `hooks`, so this lives
+# here: per tool call (PreToolUse carries agent_type), and as a whole-tree check from SubagentStart to Stop.
+
+AUTHOR_TYPES = frozenset({"apify-harness:profile-author", "profile-author"})
+PROFILE_NAME = re.compile(r"[a-z0-9-]+\.toml")
+SCOPE = "[map], [map.drop] and [input.aliases]"
+
+
+def out_of_scope(doc: dict) -> dict:
+    """`doc` minus the author's scope. An `[input]` left empty by removing `aliases` is dropped too, so adding
+    a first `[input.aliases]` is not read as a change to `input`."""
+    d = {k: v for k, v in doc.items() if k != "map"}
+    if isinstance(d.get("input"), dict):
+        rest = {k: v for k, v in d["input"].items() if k != "aliases"}
+        if rest:
+            d["input"] = rest
+        else:
+            del d["input"]
+    return d
+
+
+def canonical(doc: dict) -> str:
+    return json.dumps(out_of_scope(doc), sort_keys=True, default=str, separators=(",", ":"))
+
+
+def changed_keys(before: dict, after: dict) -> list[str]:
+    """Dotted names of the out-of-scope keys that differ: top level, or one table deep (`input.defaults`)."""
+    out = []
+    for k in sorted(set(before) | set(after)):
+        a, b = before.get(k), after.get(k)
+        if a == b:
+            continue
+        if isinstance(a, dict) and isinstance(b, dict):
+            out += [f"{k}.{s}" for s in sorted(set(a) | set(b)) if a.get(s) != b.get(s)] or [k]
+        else:
+            out.append(k)
+    return out
+
+
+def author_scope(event: dict, path: Path, repo: Path) -> None:
+    """PreToolUse for the profile-author: block anything but an in-scope Edit of an existing profile."""
+    assert tomllib is not None  # harness_or_block already refused a python without it
+    tool = str(event.get("tool_name") or "")
+    actors = repo / "actors"
+    if path.parent != actors or not PROFILE_NAME.fullmatch(path.name):
+        block(
+            f"blocked: the profile-author may edit only an existing actors/<slug>.toml ({SCOPE}); {path} is not one."
+        )
+    if not path.is_file():
+        block(f"blocked: actors/{path.name} does not exist; the profile-author edits a draft, it never creates one.")
+    if tool != "Edit":
+        block(
+            f"blocked: the profile-author may not use {tool or 'this tool'} on a profile: only an Edit of {SCOPE} "
+            "is in scope (a whole-file replace cannot be scoped)."
+        )
+    ti = event["tool_input"]
+    old, new = ti.get("old_string"), ti.get("new_string")
+    current = path.read_text(encoding="utf-8")
+    if not isinstance(old, str) or not isinstance(new, str) or not old:
+        block("blocked: cannot evaluate this Edit (old_string/new_string missing or empty); failing closed")
+    n = current.count(old)
+    if n == 0 or (n > 1 and not ti.get("replace_all")):
+        block(
+            f"blocked: cannot evaluate this Edit: old_string occurs {n} time(s) in actors/{path.name} "
+            "(it must occur once, or set replace_all); failing closed"
+        )
+    after = current.replace(old, new) if ti.get("replace_all") else current.replace(old, new, 1)
+    try:
+        b, a = tomllib.loads(current), tomllib.loads(after)
+    except tomllib.TOMLDecodeError as e:
+        block(f"blocked: actors/{path.name} would not parse as TOML after this Edit ({e}); failing closed")
+    keys = changed_keys(json.loads(canonical(b)), json.loads(canonical(a)))
+    if keys:
+        block(
+            f"blocked: this Edit changes actors/{path.name} outside the profile-author's scope: "
+            f"{', '.join(keys)}. Only {SCOPE} are yours; the caller and the operator own the rest."
+        )
+
+
+def snapshot_file(agent_id: object) -> Path:
+    """The SubagentStart snapshot for one agent, OUTSIDE the repo: ${TMPDIR:-/tmp}/apify-harness/<id>.json."""
+    sid = re.sub(r"[^A-Za-z0-9_-]", "_", str(agent_id or ""))[:128]
+    if not sid.strip("_"):
+        raise ValueError("the event has no usable agent_id")
+    return Path(os.environ.get("TMPDIR") or "/tmp") / "apify-harness" / f"{sid}.json"
+
+
+def profiles_now(repo: Path) -> dict:
+    """{actors/<name>: {"sha256", "doc"}} for every actors/*.toml, scope removed. An unparseable file is
+    recorded by its raw bytes, so any change to it still shows."""
+    import hashlib
+
+    assert tomllib is not None  # the callers catch this: a python without tomllib
+    out = {}
+    for p in sorted((repo / "actors").glob("*.toml")):
+        raw = p.read_bytes()
+        try:
+            doc = json.loads(canonical(tomllib.loads(raw.decode("utf-8"))))
+            text = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+            doc, text = None, "raw:" + hashlib.sha256(raw).hexdigest()
+        out[f"actors/{p.name}"] = {"sha256": hashlib.sha256(text.encode()).hexdigest(), "doc": doc}
+    return out
+
+
+def substart(event: dict) -> None:
+    """SubagentStart(apify-harness:profile-author): snapshot the out-of-scope content. Never blocks."""
+    if harness_file() is None:
+        raise SystemExit(0)
+    try:
+        f = snapshot_file(event.get("agent_id"))
+        f.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        f.parent.chmod(0o700)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(profiles_now(project_dir()), sort_keys=True), encoding="utf-8")
+        tmp.replace(f)
+    except Exception as e:  # noqa: BLE001 - the stop gate then blocks once for the missing snapshot
+        print(f"apify-harness: could not snapshot the profiles ({type(e).__name__}: {e})", file=sys.stderr)
+    raise SystemExit(0)
+
+
+def scope_violations(event: dict) -> str | None:
+    """None when every actors/*.toml matches the SubagentStart snapshot outside the scope; else the reason."""
+    try:
+        before = json.loads(snapshot_file(event.get("agent_id")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return (
+            "blocked: no SubagentStart snapshot for this profile-author run, so its edits cannot be checked against "
+            f"its scope ({SCOPE}). Make sure you changed nothing else, then reply again; the operator should "
+            "review `git diff actors/`."
+        )
+    now = profiles_now(project_dir())
+    problems = [f"{n} is new (the profile-author never creates a profile)" for n in sorted(set(now) - set(before))]
+    problems += [f"{n} was deleted" for n in sorted(set(before) - set(now))]
+    for n in sorted(set(before) & set(now)):
+        if before[n]["sha256"] != now[n]["sha256"]:
+            b, a = before[n].get("doc"), now[n].get("doc")
+            keys = changed_keys(b, a) if isinstance(b, dict) and isinstance(a, dict) else ["the file"]
+            problems.append(f"{n}: {', '.join(keys)}")
+    if not problems:
+        return None
+    return (
+        "blocked: the profile-author changed content outside its scope: " + "; ".join(problems) + ". Revert exactly "
+        f"those (only {SCOPE} are yours), then reply again with the profile_review.v1 object."
+    )
+
+
+def release(event: dict) -> None:
+    """The stop is allowed: drop this agent's snapshot."""
+    try:
+        snapshot_file(event.get("agent_id")).unlink()
+    except (OSError, ValueError):
+        pass
 
 
 # ── MCP ──────────────────────────────────────────────────────────────────────────────────────
@@ -347,23 +512,38 @@ def subagent(event: dict) -> None:
     answer validates, once; after the retry (stop_hook_active) let it stop with a note. Skew: allow, say so."""
     if harness_file() is None:
         raise SystemExit(0)
+    # First the edit scope (against the SubagentStart snapshot), then the answer's contract.
+    try:
+        out_of_scope_why = scope_violations(event)
+    except Exception as e:  # noqa: BLE001 - cannot compare: blocks once like a violation, never traps
+        out_of_scope_why = f"blocked: could not check the profile-author's edit scope ({type(e).__name__}: {e})."
+    if out_of_scope_why:
+        if event.get("stop_hook_active"):
+            print(f"apify-harness: stopping anyway (second try). {out_of_scope_why}", file=sys.stderr)
+            release(event)
+            raise SystemExit(0)
+        block(out_of_scope_why)
     try:
         verdict, why = contract_check(event)
     except Exception as e:  # noqa: BLE001 - a broken harness, a timeout, an unrunnable CLI: invalid,
         # so it gets its one retry and is never trapped
         verdict, why = "invalid", f"could not validate the answer against {CONTRACT} ({type(e).__name__}: {e})."
     if verdict == "skew":
+        release(event)
         allow_with(why)
     if verdict == "invalid":
         if event.get("stop_hook_active"):
             print(f"profile-author output still not a valid {CONTRACT}; do not act on it as a review.", file=sys.stderr)
+            release(event)
             raise SystemExit(0)
         block(why)
+    release(event)
     raise SystemExit(0)
 
 
 def main() -> None:
-    gates = {"bash": bash, "write": write, "mcp": mcp, "subagent": subagent}
+    gates = {"bash": bash, "write": write, "mcp": mcp, "subagent": subagent, "substart": substart}
+    never_block = ("subagent", "substart")  # SubagentStop never traps; SubagentStart only snapshots
     gate_name = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         gate = gates[gate_name]
@@ -371,8 +551,8 @@ def main() -> None:
         try:
             event = json.loads(raw)
         except ValueError:
-            if gate_name == "subagent":  # never trap: we cannot see stop_hook_active, so let it stop
-                print("apify-harness: unreadable SubagentStop event; not validated", file=sys.stderr)
+            if gate_name in never_block:  # never trap: we cannot see stop_hook_active, so let it go
+                print(f"apify-harness: unreadable {gate_name} event; ignored", file=sys.stderr)
                 raise SystemExit(0) from None
             raise
         if not isinstance(event, dict):
@@ -381,8 +561,8 @@ def main() -> None:
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001
-        if gate_name == "subagent":
-            print(f"apify-harness hook error ({type(e).__name__}: {e}); not validated", file=sys.stderr)
+        if gate_name in never_block:
+            print(f"apify-harness hook error ({type(e).__name__}: {e}); ignored for {gate_name}", file=sys.stderr)
             raise SystemExit(0) from None
         try:
             unguarded = harness_file() is None  # nothing to guard: an error must not break other projects
