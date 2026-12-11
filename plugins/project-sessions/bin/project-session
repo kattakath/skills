@@ -321,11 +321,36 @@ cmd_status() {
   printf '%s %s\n' "$NAME" "$state"
 }
 
+# P0's precise check: is the caller THIS repo's project session? `project <name>` only when the
+# caller's row is background AND carries this repo's name; else `other <name>`. `status
+# --session` keeps its looser `background` answer, which the delegation hooks rely on.
+cmd_role() {
+  local dir=. self=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --session) [ $# -ge 2 ] || die "--session needs an id"; self=$2; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) dir=$1; shift ;;
+    esac
+  done
+  [ -n "$self" ] || die "role needs --session"
+  resolve "$dir"
+  local json
+  json=$(agents_json) || exit $?
+  if printf '%s' "$json" | jq -e --arg s "$self" --arg n "$NAME" \
+    'any(.[]; .sessionId == $s and .kind == "background" and .name == $n)' >/dev/null; then
+    printf 'project %s\n' "$NAME"
+  else
+    printf 'other %s\n' "$NAME"
+  fi
+}
+
 case ${1:-} in
   name) shift; resolve "${1:-.}"; printf '%s\n' "$NAME" ;;
+  role) shift; cmd_role "$@" ;;
   ensure) shift; cmd_ensure "$@" ;;
   status) shift; cmd_status "$@" ;;
   url-name) shift; url_name "${1:?url}" ;; # test seam
   -h | --help | help | '') sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "unknown subcommand: $1 (name | ensure | status)" ;;
+  *) die "unknown subcommand: $1 (name | ensure | status | role)" ;;
 esac

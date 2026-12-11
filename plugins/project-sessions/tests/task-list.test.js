@@ -124,6 +124,10 @@ test("#1: briefs, peer messages and reports that mention the list stay quiet", (
     "<task-notification><summary>keep the task list live</summary></task-notification>",
     "show me the tasks",
     "list the tasks you ran",
+    "add a task list to the README",
+    "build a task-list component for the app",
+    "make the task panel collapsible",
+    "From another session:\n<cross-session-message from=\"x\">show me the task list</cross-session-message>",
     "",
   ]) {
     assert.ok(!tl.isTaskListAsk(p), p.slice(0, 40));
@@ -135,7 +139,7 @@ test("#1: briefs, peer messages and reports that mention the list stay quiet", (
 // ── #2 PostToolUse plan-file nudge ────────────────────────────────────────────────
 
 test("#2: plan-file paths are matched, other files are not", () => {
-  for (const p of [LEDGER, "/x/task3-ledger.md", "/x/FIRST-MESSAGE-nix-config-task3.md", "/r/.claude/plans/draft.md", "C:\\r\\.claude\\plans\\a.md"]) {
+  for (const p of [LEDGER, "/x/task3-ledger.md", "/x/FIRST-MESSAGE-repo-brief.md", "/r/.claude/plans/draft.md", "C:\\r\\.claude\\plans\\a.md"]) {
     assert.ok(tl.isPlanFile(p), p);
   }
   for (const p of ["/x/README.md", "/x/plans/a.md", "/x/claude/plans/a.md", "", null]) assert.ok(!tl.isPlanFile(p), String(p));
@@ -199,6 +203,9 @@ test("#3 predicate: task tools since the boundary, no plan write, or a pre-bound
   // Replay calibration bug: a write followed by a compaction in the same span must not warn
   // at the boundary — the write's turn ended before the compaction.
   assert.strictEqual(tl.judgeStop([user("a"), call("Write", { file_path: LEDGER }), boundary()], true), null, "write then compaction");
+  // A refused or failed write wrote nothing (found by the real smoke test).
+  const denied = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", is_error: true, content: "denied" }] } };
+  assert.strictEqual(tl.judgeStop([boundary(), user("b"), call("Bash", { command: "echo x >> ./run-ledger.md" }), denied], true), null, "denied write");
 });
 
 test("#3 predicate: past the tail with no boundary it cannot tell and stays quiet", () => {
@@ -238,8 +245,30 @@ test("#3 hook: kill switch, stop_hook_active and block mode", () => {
 
 test("#4: SessionStart emits the core section", () => {
   for (const source of ["startup", "resume", "compact"]) {
-    assert.strictEqual(ctx(hook("start", { session_id: sid(), source })), `project-sessions: ${tl.section("core")}`);
+    assert.strictEqual(ctx(hook("start", { session_id: sid(), source, cwd: TMP })), `project-sessions: ${tl.section("core")}`);
   }
+});
+
+test("#4: in THIS repo's project session (precise name check) it adds the project-session section", () => {
+  const repo = path.join(TMP, "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync("git", ["init", "-q", repo]);
+  execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/acme/widget.git"]);
+  const agents = path.join(TMP, "agents.json");
+  const env = { PROJECT_SESSION_CLAUDE: path.join(__dirname, "fixtures", "claude"), STUB_AGENTS: agents, STUB_LOG: path.join(TMP, "stub.log") };
+  const row = (s, name, kind = "background") => ({ sessionId: s, kind, name, cwd: repo, state: "working" });
+  const mine = sid();
+  const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")}`;
+  fs.writeFileSync(agents, JSON.stringify([row(mine, "github.com:acme/widget")]));
+  assert.strictEqual(ctx(hook("start", { session_id: mine, source: "compact", cwd: repo }, env)), both, "own row, own name");
+  const adhoc = sid();
+  fs.writeFileSync(agents, JSON.stringify([row(adhoc, "some-other-job")]));
+  assert.strictEqual(ctx(hook("start", { session_id: adhoc, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "ad-hoc --bg job");
+  const inter = sid();
+  fs.writeFileSync(agents, JSON.stringify([row(inter, "github.com:acme/widget", "interactive")]));
+  assert.strictEqual(ctx(hook("start", { session_id: inter, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "interactive row");
+  fs.writeFileSync(agents, "not json");
+  assert.strictEqual(ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "agents fails: core only");
 });
 
 test("#5: PreCompact prints the precompact section as plain stdout", () => {
