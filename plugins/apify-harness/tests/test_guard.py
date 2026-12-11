@@ -114,11 +114,24 @@ class BashBlocks(Hook):
             self.blocked(self.bash(cmd), "api.apify.com", cmd)
 
     def test_quoted_breaks_do_not_split_client_from_host(self):
-        """A `$(…)` or a quoted `&` inside the curl call must not cut the segment between client and host."""
+        """A `$(…)`, or a `;` `|` `&` or newline INSIDE quotes, must not cut the segment between client and host."""
         for cmd in (
             'curl -H "X-Run: $(date)" https://api.apify.com/v2/acts',
             "curl -d 'a=1&b=2' https://api.apify.com/v2/acts",
             "curl `echo -s` https://api.apify.com/v2/acts",
+            "curl -X POST -d '{\n  \"a\": 1\n}' https://api.apify.com/v2/acts/x/runs",
+            "curl -H 'X-A: a;b' https://api.apify.com/v2/acts",
+            "curl -H 'Accept: a|b' https://api.apify.com/v2/acts",
+            'curl -d "a;b\nc" -H "X: \\"q;\\"" https://api.apify.com/v2/acts',
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_a_quoted_host_still_blocks(self):
+        """Masking quoted spans is for finding breaks only; the host is matched on the real text."""
+        for cmd in (
+            'curl "https://api.apify.com/v2/acts"',
+            "curl -s 'https://api.apify.com/v2/acts' | jq .",
+            "curl -d 'a;b' \"https://api.apify.com/v2/acts\"",
         ):
             self.blocked(self.bash(cmd), "api.apify.com", cmd)
 
