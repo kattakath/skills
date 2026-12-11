@@ -120,10 +120,12 @@ def harness_or_block() -> dict | None:
 SEGMENT_BREAK = re.compile(r"\|\|?|&&|&(?=\s|$)|;|\n")
 # A client in command position (start, whitespace, a path, `(` or a backtick) and followed by whitespace, so
 # the scheme in `echo https://api.apify.com` is not the httpie client `https`.
-HTTP_CLIENT = re.compile(r"(?:^|[\s/(`])(?:curl|wget|https?|xh)(?=\s|$)")
+# A quote counts too, so `bash -c "curl …"` is seen.
+HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"])(?:curl|wget|https?|xh)(?=\s|$)")
 APIFY_API = re.compile(r"api\.apify\.com", re.I)
-# The command position of a program name: start, a separator, a path, or an opening paren / backtick.
-AT = r"(?:^|(?<=[\s;&|(`/]))"
+# The command position of a program name: start, a separator, a path, an opening paren / backtick, or a
+# quote (`sh -c 'apify call …'`, `nix-shell --run "widgets run …"`).
+AT = r"(?:^|(?<=[\s;&|(`/'\"]))"
 
 
 def segment(cmd: str, at: int) -> str:
@@ -139,7 +141,8 @@ def money_verb(cmd: str, cli: str) -> re.Match | None:
     `--harness FILE`, then `run`, `refresh` or `ledger resolve`."""
     q = re.escape(cli)
     direct = rf"{AT}(?:{q}|nix-apify|python3?\s+-m\s+nix_apify\.cli)"
-    app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])[^;&|\n]*?\s--"
+    # `--` is optional: `nix run` forwards the positional arguments after the installable to the program.
+    app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])(?:[^;&|\n]*?\s--)?"
     harness = r"(?:\s+--harness(?:=|\s+)\S+)?"
     return re.search(rf"(?:{direct}|{app}){harness}\s+(run|refresh|ledger\s+resolve)(?![\w-])", cmd)
 
@@ -148,7 +151,7 @@ def refresh_app(cmd: str, cli: str) -> re.Match | None:
     """`nix run <flake>#refresh` (also `#apps.<sys>.refresh`, `#packages.<sys>.refresh`; not `#refresh-x`),
     or the consumer's binary `<cli>-refresh` (also as a flake attribute)."""
     app = r"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?refresh(?![\w-])"
-    binary = rf"(?:^|(?<=[\s;&|(`/#])){re.escape(cli)}-refresh(?![\w-])"
+    binary = rf"(?:^|(?<=[\s;&|(`/#'\"])){re.escape(cli)}-refresh(?![\w-])"
     return re.search(rf"{app}|{binary}", cmd)
 
 
@@ -156,7 +159,8 @@ def bash(event: dict) -> None:
     c = harness_or_block()
     if c is None:
         raise SystemExit(0)
-    cmd = event["tool_input"]["command"]
+    # A backslash-newline is one shell line: fold it first, so a continuation cannot split a rule's match.
+    cmd = re.sub(r"\\\r?\n", " ", event["tool_input"]["command"])
     cli, token = c["cli"], c["token_env"]
     # Blocks first (ruling 7): a line holding a blocked and an asked command blocks.
     for m in APIFY_API.finditer(cmd):
