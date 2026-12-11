@@ -35,6 +35,10 @@ export PROJECT_SESSION_GHOSTTY_SPLIT=ghostty-split-absent-in-tests
 # The prompt hook's per-session dedupe would silence the many cases that reuse one session
 # id; it is off here and tested on its own (section "prompt dedupe"), with its own TMPDIR.
 export PROJECT_SESSIONS_UPS_DEDUPE=0 TMPDIR="$T/tmp"
+# The launch prompt appends conduct.md's `## project-session` section; the expectation reads it
+# from the same file (the one source), through the hook's own reader.
+# shellcheck disable=SC2016 # the JS is single-quoted on purpose
+PS_CONDUCT=$(node -e 'process.stdout.write(require(process.argv[1]).section("project-session"))' "$HERE/../hooks/task-list.js")
 mkdir -p "$TMPDIR"
 unset CLAUDE_CODE_TASK_LIST_ID PROJECT_SESSION_CLAUDE STUB_UNTRUSTED STUB_SLEEP STUB_BG_SLEEP STUB_ENV_LOG \
   CLAUDE_CODE_SESSION_ATTENDED PROJECT_SESSIONS_AUTO PROJECT_SESSION_HOOK_TICKS PROJECT_SESSION_ENSURE_TICKS
@@ -368,7 +372,7 @@ for c in 'unset||manual' '0||manual' '1||auto' '1|0|manual' '0|1|auto' '|1|auto'
   if [ "$want" = auto ]; then
     check "auto gate ATTENDED=$att AUTO=$auto: starts the session" "$(ctx)" "$SS_AUTO \`$N\` (created). $HAND"
     check "auto gate ATTENDED=$att AUTO=$auto: create argv in the mirrored mode" "$(bgs)" \
-      "$R|TASK=<unset>|--bg --name $N --permission-mode bypassPermissions You are this repository's project session. Wait for tasks sent to you with SendMessage, do them here, and reply to the sender when each one is done."
+      "$R|TASK=<unset>|--bg --name $N --permission-mode bypassPermissions You are this repository's project session. Wait for tasks sent to you with SendMessage, do them here, and reply to the sender when each one is done. $PS_CONDUCT"
   else
     check "auto gate ATTENDED=$att AUTO=$auto: names only" "$(ctx)" \
       "project-sessions: this repo has no project session yet (name \`$N\`). Before multi-step work here, load the \`project-sessions\` skill."
@@ -623,7 +627,18 @@ check "mode list: lib.sh and pre-tool-use mirror the same modes" \
   "$(modes_in "$HERE/../hooks/lib.sh")" "$(modes_in "$PTU")"
 check "mode list: it is the documented five" "$(modes_in "$PTU")" "default|acceptEdits|auto|dontAsk|bypassPermissions"
 
-FLOOR=195
+# task-list.js and the conduct.md one-source drift check: their own node suite, counted here.
+tl_out=$(node --test "$HERE/task-list.test.js" 2>&1)
+tl_pass=$(printf '%s\n' "$tl_out" | sed -n 's/^# pass //p')
+tl_fail=$(printf '%s\n' "$tl_out" | sed -n 's/^# fail //p')
+if [ -n "$tl_pass" ] && [ "${tl_fail:-1}" = 0 ]; then
+  pass=$((pass + tl_pass))
+else
+  printf 'FAIL task-list.test.js\n%s\n' "$(printf '%s\n' "$tl_out" | grep -E '^not ok|Error' | head -20)"
+  fail=$((fail + ${tl_fail:-1}))
+fi
+
+FLOOR=280
 total=$((pass + fail))
 [ "$total" -ge "$FLOOR" ] || {
   printf 'FAIL case floor: %s cases ran, floor is %s\n' "$total" "$FLOOR"

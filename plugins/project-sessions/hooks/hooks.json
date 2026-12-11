@@ -1,5 +1,5 @@
 {
-  "description": "project-sessions: SessionStart creates or resumes this repo's project session, detached, and names it in one line (auto mode: attended sessions or PROJECT_SESSIONS_AUTO=1); UserPromptSubmit adds one line per prompt and creates it in the caller's mode if missing; PreToolUse (Bash) adds the caller's permission mode to a `project-session ensure` call that names none. All silent outside git and inside background sessions, and fail open.",
+  "description": "project-sessions: SessionStart creates or resumes this repo's project session, detached, and names it in one line (auto mode: attended sessions or PROJECT_SESSIONS_AUTO=1); UserPromptSubmit adds one line per prompt and creates it in the caller's mode if missing; PreToolUse (Bash) adds the caller's permission mode to a `project-session ensure` call that names none. Those three are silent outside git and inside background sessions. task-list.js keeps the native task list live in EVERY top-level session (never a subagent): a conduct line at start and compaction, an answer to a task-list ask, a once-per-session nudge on a ledger or plan write, a warn-only Stop check, and a PreCompact carry-forward, every line read from conduct.md. All fail open.",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,16 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-start",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/task-list.js\" start",
             "timeout": 5
           }
         ]
@@ -31,6 +41,49 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/user-prompt-submit",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/task-list.js\" ups",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/task-list.js\" post",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/task-list.js\" stop",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/task-list.js\" precompact",
             "timeout": 5
           }
         ]

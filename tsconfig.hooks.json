@@ -25,6 +25,8 @@
     "plugins/totp/scripts/totp-guard.js",
     "plugins/opera-bookmarks/scripts/guard.js",
     "plugins/opera-bookmarks/lib/config.js",
-    "plugins/ci-watch/tests/fixtures/gh-stub.js"
+    "plugins/ci-watch/tests/fixtures/gh-stub.js",
+    "plugins/project-sessions/hooks/task-list.js",
+    "plugins/project-sessions/scripts/replay-task-list-stop.js"
   ]
 }

@@ -34,6 +34,14 @@ SPLIT_QUIET_S=${PROJECT_SESSION_SPLIT_QUIET_S:-600} # one trust split per repo p
 LOCK_STALE_S=${PROJECT_SESSION_LOCK_STALE_S:-120}
 LOCK_WAIT_S=${PROJECT_SESSION_LOCK_WAIT_S:-30}
 DEFAULT_PROMPT="You are this repository's project session. Wait for tasks sent to you with SendMessage, do them here, and reply to the sender when each one is done."
+# The task-list conduct is not restated here: the launch prompt appends conduct.md's
+# `## project-session` section, its one home. A missing file or section leaves the base prompt.
+CONDUCT=${PROJECT_SESSION_CONDUCT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/conduct.md}
+conduct_section() { # key -> the section body as one line, or nothing
+  awk -v k="## $1" '$0 == k { on = 1; next } /^## / { on = 0 } on' "$CONDUCT" 2>/dev/null | tr -s ' \n' '  ' | sed 's/^ *//; s/ *$//'
+}
+_ps_conduct=$(conduct_section project-session)
+[ -n "$_ps_conduct" ] && DEFAULT_PROMPT="$DEFAULT_PROMPT $_ps_conduct"
 
 die() { printf 'project-session: %s\n' "$*" >&2; exit "${RC:-1}"; }
 
