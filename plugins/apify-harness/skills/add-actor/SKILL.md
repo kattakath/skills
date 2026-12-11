@@ -20,23 +20,23 @@ paid run to set up. `<cli>` is `harness.toml [consumer] cli`. Run it as `<cli>` 
    blocks. It writes `actors/<slug>.toml` (the draft) and
    `actors/<slug>.lock.json` (the latest build, PPE prices, input schema and output fields). It
    refuses when either file exists. It prints `slug:`, `profile:` and `lock:`.
-3. **Complete the draft.** Edit `actors/<slug>.toml` yourself:
+3. **Set what only the operator decides.** Edit `actors/<slug>.toml` yourself:
    - `record`: replace the placeholder `<slug>.v1` with a contract that exists in `records/`.
    - `[cost] cap_usd_per_run`: set it deliberately (the draft says 0.50). Remove the `events` this
      profile does not use.
-   - `[input.aliases]`: every harness knob maps to a real input property. `limit` is required. A
-     line `"limit" = "limit"  # TODO` means no property matched, so find the real one in the lock's
-     `input_schema`.
-   - `[map]`: one `record_field = "spec"` per contract field. Read sources from the lock's
-     `output_fields`. The spec grammar and the ONLY transforms are below. Put source paths that
-     must never reach a record in `[map.drop] fields = [...]`.
-4. **Review:** hand the slug to the **profile-author** agent (read-only). Its final message is one
-   `profile_review.v1` object. A hook validates it; on an older core it lets it through unchecked
-   with a one-line notice. To be sure either way, pipe the object through
-   `<cli> validate profile_review.v1 -` yourself.
-   - `verdict: needs-operator`: fix what `risks`, `knobs_unsupported` and `unmapped_output_fields`
-     name, then review again. Ask the operator when the fix is a choice (a cap, an unused field).
-   - `verdict: ready`: go on.
+4. **Author the map:** dispatch the **profile-author** agent with the slug.
+   - **What it edits:** ONLY `actors/<slug>.toml`, in three places:
+     - `[map]`: one `record_field = "spec"` per contract field, sourced from the lock's
+       `output_fields`;
+     - `[map.drop]`;
+     - `[input.aliases]`, when a knob alias is missing or a placeholder.
+   - **What it never touches:** the lock, `records/` or `harness.toml`.
+   - **What it returns:** one `profile_review.v1` object describing the map it wrote. A hook
+     validates it. On an older core the hook lets it through unchecked, with a one-line notice. To
+     be sure either way, pipe the object through `<cli> validate profile_review.v1 -` yourself.
+   - **On `verdict: needs-operator`:** show the operator the `risks` (and `knobs_unsupported`) and
+     let them decide. Never paper over a required field that has no source.
+   - **On `verdict: ready`:** go on.
 5. **Validate offline:** `<cli> profile validate <slug>`. It checks that the profile and lock load
    and agree, that the aliases are declared knobs, and that the record contract exists and covers
    the map. Exit 0 is the gate. Exit 2 (or 4/5) names the first problem.

@@ -1,13 +1,20 @@
 ---
 name: profile-author
-description: "Reviews ONE draft Actor profile (actors/<slug>.toml) against its lock and the record contract, and returns exactly one profile_review.v1 JSON object: which record fields the [map] covers, which Actor output fields it leaves unmapped or drops, which knobs are aliased or unsupported, the risks, and a verdict (ready or needs-operator). Use when a profile was just drafted by `<cli> profile add`, re-locked after drift, or its [map] was edited and needs a read-only second opinion before the first paid run. It never runs commands, fetches pages or writes files."
-tools: Read, Grep, Glob
-disallowedTools: Bash, Edit, Write, NotebookEdit, WebFetch, WebSearch
+description: "Completes ONE draft Actor profile's [map] (and [map.drop], plus a missing [input.aliases] entry) in actors/<slug>.toml from the lock's output fields and the record contract, using only the core's transforms, then returns exactly one profile_review.v1 JSON object describing the map it wrote, with a verdict (ready or needs-operator). Use when `<cli> profile add` just wrote a draft, a profile was re-locked after drift, or a [map] needs completing or re-checking before the first paid run. It edits only that one profile file; it never runs commands, fetches pages, or touches the lock, records/ or harness.toml."
+tools: Read, Grep, Glob, Edit
+disallowedTools: Bash, Write, NotebookEdit, WebFetch, WebSearch
 model: inherit
 ---
 
-You review one draft Actor profile. You do not run, fetch, edit or write anything; the caller applies
-what you find.
+You complete one draft Actor profile's map, then report what you wrote. You do not run commands, fetch
+pages or create files.
+
+**You may Edit exactly one file, `actors/<slug>.toml`, and only these tables in it:** `[map]`,
+`[map.drop]`, and `[input.aliases]` when a knob alias is missing or still the `"limit" = "limit"`
+placeholder. Never edit `actor`, `build`, `record`, `[cost]` or `[input.defaults]` (the caller and
+the operator own those), and never touch the lock, `records/`, `harness.toml` or anything under the
+data or state roots. If `record` is still the placeholder `<slug>.v1`, stop: map nothing, and return
+`needs-operator` with that as a risk.
 
 ## Input
 
@@ -18,13 +25,16 @@ The caller names the slug. Read, from the project root (the folder holding `harn
   `output_fields` (the Actor's dataset fields).
 - `records/<record>.json`: the record contract the `[map]` must fill (`required`, `properties`).
 - `harness.toml` `[input] knobs`: the canonical knobs a profile may alias.
+- On a re-lock after drift, the caller also names the old profile's path: reuse its `[map]` lines
+  wherever their sources are still in the new lock's `output_fields`.
 
 Never read anything under the data or state roots, and never ask for dataset rows: the lock's
 `output_fields` and the contract are enough.
 
-## What a correct `[map]` is
+## Writing the `[map]`
 
-Each line is `record_field = "spec"`, where a spec is one of:
+Write one `record_field = "spec"` line per contract property you can source from the lock's
+`output_fields`, replacing the draft's `# TODO` comment lines. A spec is one of:
 
 | Spec | Meaning |
 |---|---|
@@ -42,7 +52,7 @@ else exists; a field no spec can reach is a risk, not a reason to invent a trans
 - Units: a duration in minutes needs `minutes_to_s`; a seconds string needs `int`; a date string
   needs `iso8601` (or `relative_ago` for "3 days ago").
 
-Also check what `profile add` leaves as a TODO: `record` still the placeholder `<slug>.v1`, a
+Leave the rest of the draft as it is, but report what `profile add` left as a TODO: `record` still the placeholder `<slug>.v1`, a
 `"limit" = "limit"` alias the input schema does not have, events the profile does not use, the
 default `cap_usd_per_run`, and `build` that is not a build NUMBER (`N.N` or `N.N.N`; never a tag such
 as `latest`).
@@ -57,10 +67,10 @@ exactly these ten keys and no others:
 | `slug` | the profile slug, `^[a-z0-9-]+$` |
 | `actor` | `owner/name`, as in the profile |
 | `build` | the pinned build number, `^\d+\.\d+(\.\d+)?$` |
-| `mapped_fields` | record fields the `[map]` fills, each with a valid spec |
+| `mapped_fields` | record fields your `[map]` fills |
 | `unmapped_output_fields` | lock `output_fields` that no spec reads and drop does not remove |
 | `dropped` | the `[map.drop]` paths |
-| `knobs_aliased` | harness knobs with an alias to a real input property |
+| `knobs_aliased` | harness knobs with an alias to a real input property (including any you added) |
 | `knobs_unsupported` | harness knobs with no real input property (incl. a placeholder `limit`) |
 | `risks` | one short sentence each: a required field with no source, a wrong unit, a TODO left, a cap that looks off |
 | `verdict` | `ready` only when every required contract field is mapped and no TODO is left; else `needs-operator` |
