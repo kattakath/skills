@@ -140,57 +140,72 @@ SEGMENT_BREAK = re.compile(r"\|\|?|&&|&(?=\s|$)|;|\n")
 # A client in command position (start, whitespace, a path, `(` or a backtick) and followed by whitespace, so
 # the scheme in `echo https://api.apify.com` is not the httpie client `https`.
 # A quote counts too, so `bash -c "curl …"` is seen.
-HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"])(?:curl|wget|https?|xh)(?=\s|$)")
+# Also after `!` (a git alias `'!curl …'`) and `=`.
+HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"!=])(?:curl|wget|https?|xh)(?=\s|$)")
 APIFY_API = re.compile(r"api\.apify\.com", re.I)
-# An interpreter word (optionally with a path): code it runs (`-c`, `-e`, `eval`, `-r`) can call the API. It counts
-# only in COMMAND POSITION (interpreter_runs), so `grep python …` or a commit message naming one does not.
+# An interpreter word (optionally with a path, or as a flake attribute `#python3`) ANYWHERE in a segment: code
+# it runs (`-c`, `-e`, `eval`, `-r`) can call the API, behind any wrapper (`xargs`, `find -exec`, `sudo -u x`,
+# `then`, `bash -lc`, `uv run --with …`). Enumerating command positions re-opens bypasses, so the rule is
+# inverted: what is exempt is a segment whose OWN command never executes its arguments (exempt_segment).
 INTERP_NAMES = r"(?:python[\d.]*|node(?:js)?|deno|bun|ruby|perl|php)"
-INTERPRETER = re.compile(rf"(?<![^\s;&|(`'\"])(?:[^\s;&|(`'\"]*/)?{INTERP_NAMES}(?=\s|$)")
-# `nix run <flake>#python3 -- …` / `nix shell …#node -c node …`: the installable is the interpreter.
-NIX_INTERPRETER = re.compile(rf"\bnix\s+(?:run|shell)\b[^;&|\n]*?#(?:[\w-]+\.)*{INTERP_NAMES}(?![\w.-])")
-# Words that may precede the command itself: env assignments, and wrappers that run the rest of the line.
-PREFIX_WORD = (
-    r"(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)"
-    r"|(?:\S*/)?(?:env|sudo|doas|command|exec|nice|nohup|time|timeout|stdbuf|ionice)"
-    r"|-\S+|\d+(?:\.\d+)?[smhd]?)"
-)
-COMMAND_HEAD = re.compile(rf"\s*(?:{PREFIX_WORD}\s+)*")
-# Where a new command starts inside a segment: `$(`, `(`, a backtick, the quoted body of `sh -c`, and the
-# program after `secret exec … --` or `nix run|shell|develop … --` / `-c`.
-COMMAND_OPENER = re.compile(
-    r"\$\(|[(`]|(?:^|[\s;&|(])(?:\S*/)?(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-c\s+['\"]"
-    r"|\bsecret\s+exec\b[^;&|\n]*?\s--\s|\bnix\s+(?:run|shell|develop)\b[^;&|\n]*?\s(?:--|-c|--command)\s"
-    # project runners that run the next word as a program
-    r"|(?:^|(?<=[\s;&|(`'\"]))(?:uv|poetry|pipenv|pdm|hatch|rye|conda)\s+run\s|(?:^|(?<=[\s;&|(`'\"]))(?:npx|pnpx|bunx)\s"
-)
+# Also after `!` (a git alias `'!python3 …'`) and `=` (`X=python3`).
+INTERPRETER = re.compile(rf"(?<![^\s;&|(`'\"#!=])(?:[^\s;&|(`'\"#!=]*/)?{INTERP_NAMES}(?=[\s'\")`]|$)")
+# Commands that only print, search or record their arguments, never run them.
+NON_EXECUTING = frozenset({"git", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "head",
+                           "tail", "jq", "gh"})  # fmt: skip
+# git runs code from its arguments in these forms, so they are never exempt.
+GIT_RUNS_CODE = {"config": None, "submodule": "foreach", "bisect": "run", "rebase": ("--exec", "-x"),
+                 "filter-branch": None}  # fmt: skip
+ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)")
 
 
-def interpreter_runs(cmd: str) -> list[tuple[int, int]]:
-    """(start, segment end) of every interpreter in COMMAND POSITION: the words before it, back to the segment
-    start or the last command opener, are only env assignments and wrappers (`FOO=1`, `env`, `sudo -E`)."""
-    out = []
-    for m in INTERPRETER.finditer(cmd):
-        start, end = segment_span(cmd, m.start())
-        before = cmd[start : m.start()]
-        cut = max((o.end() for o in COMMAND_OPENER.finditer(before)), default=0)
-        if COMMAND_HEAD.fullmatch(before[cut:]):
-            out.append((m.start(), end))
-    out += [(m.start(), segment_span(cmd, m.start())[1]) for m in NIX_INTERPRETER.finditer(cmd)]
-    return out
+def exempt_segment(seg: str) -> bool:
+    """True when the segment's own command (its first word after env assignments) is in NON_EXECUTING, and
+    nothing in the segment can run code anyway: no command substitution (`$(`, backticks, `<(`), and for
+    git no `-c`, `config`, `submodule foreach`, `bisect run`, `rebase --exec/-x` or `filter-branch`."""
+    if re.search(r"\$\(|`|<\(|>\(", seg):
+        return False
+    words = seg.split()
+    while words and ASSIGNMENT.fullmatch(words[0]):
+        words.pop(0)
+    if not words or words[0].rsplit("/", 1)[-1] not in NON_EXECUTING:
+        return False
+    if words[0].rsplit("/", 1)[-1] != "git":
+        return True
+    rest, sub = words[1:], None
+    while rest:
+        w = rest.pop(0)
+        if w == "-c" or w.startswith(("-c", "--config-env", "--exec-path")):
+            return False
+        if w in ("-C", "--git-dir", "--work-tree", "--namespace"):
+            rest = rest[1:]
+            continue
+        if w.startswith("-"):
+            continue
+        sub = w
+        break
+    if sub in GIT_RUNS_CODE:
+        need = GIT_RUNS_CODE[sub]
+        if need is None:
+            return False
+        needs = (need,) if isinstance(need, str) else need
+        if any(r == n or (n == "-x" and r.startswith("-x")) or r.startswith(n + "=") for r in rest for n in needs):
+            return False
+    return True
 
 
 def token_reads(token: str) -> re.Pattern:
     """Code that READS the env var by name: Python, Node, Ruby, Perl, PHP, Deno, Bun. Naming it (an argument,
     a log line) is not a read."""
     t = re.escape(token)
-    q = r"""\s*['"]?""" + t + r"""['"]?\s*"""
+    q = r"""\s*\\?['"]?""" + t + r"""\\?['"]?\s*"""  # quoted, or escaped-quoted inside a "-c" string
     return re.compile(
         "|".join(
             (
-                rf"\benviron\s*\[{q}\]",                # os.environ['X']
+                rf"\benviron\\?['\"]?\s*\)?\s*\[{q}\]",  # os.environ['X'], getattr(os,'environ')['X']
                 rf"\benviron\.get\s*\({q}[,)]",          # os.environ.get('X')
                 rf"\bgetenv\s*\({q}[,)]",                 # os.getenv('X'), getenv('X')
-                rf"\bprocess\.env\.{t}(?!\w)",           # process.env.X
+                rf"\bprocess\.env\??\.{t}(?!\w)",       # process.env.X, process.env?.X
                 rf"\bprocess\.env\s*\[{q}\]",            # process.env['X']
                 rf"\bENV\s*\[{q}\]",                      # ENV['X'] (Ruby)
                 rf"\$ENV\s*\{{{q}\}}",                    # $ENV{X} (Perl)
@@ -282,8 +297,7 @@ def bash(event: dict) -> None:
 def bash_blocks(cmd: str, cli: str, token: str) -> None:
     for m in APIFY_API.finditer(cmd):
         seg = segment(cmd, m.start())
-        s, e = segment_span(cmd, m.start())
-        if HTTP_CLIENT.search(seg) or any(s <= i < e for i, _ in interpreter_runs(cmd)):
+        if (HTTP_CLIENT.search(seg) or INTERPRETER.search(seg)) and not exempt_segment(seg):
             block(
                 "blocked: direct HTTP to the Apify API (api.apify.com), by an HTTP client or an interpreter. Every "
                 f"paid call goes through `{cli}`, which plans it, caps its spend and records it in the ledger."
@@ -294,8 +308,9 @@ def bash_blocks(cmd: str, cli: str, token: str) -> None:
             f"budget caps and the ledger. Plan it with `{cli} plan`, then `{cli} run` (which asks the operator)."
         )
     # Expanded by the shell, printed by printenv, or READ by code. Merely naming it passes.
+    reads = any(not exempt_segment(segment(cmd, r.start())) for r in token_reads(token).finditer(cmd))
     if (
-        token_reads(token).search(cmd)
+        reads
         or re.search(rf"\$\{{?{token}(?![A-Za-z0-9_])", cmd)
         or re.search(rf"\bprintenv\b[^;&|\n]*?(?<![\w$]){token}(?![A-Za-z0-9_])", cmd)
     ):

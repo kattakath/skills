@@ -17,7 +17,7 @@ Apify API around it.
 
 | Part | What it does |
 |---|---|
-| `PreToolUse(Bash)` hook | **Blocks**, in the same shell segment as `api.apify.com`, an HTTP client (`curl`, `wget`, `http`, `https`, `xh`), or an interpreter (`python*`, `node`, `deno`, `bun`, `ruby`, `perl`, `php`) **in command position**. Command position means at the start of the command, or after env assignments and wrappers (`FOO=1`, `env`, `sudo`), `$(`, `sh -c '…'`, `secret exec … --`, `nix run|shell|develop … --`/`-c`, `uv`/`poetry`/`pipenv`/`pdm`/`hatch`/`rye`/`conda run`, or `npx`/`pnpx`/`bunx`. So `grep python …` or a commit message that names one does not count. It also blocks the Apify CLI's remote runs (`apify call`, `apify actor(s) call` / `start`, `apify task(s) run`). It blocks `$<token_env>` when it is **expanded or read**: `$X`, `${X…}`, `printenv … X`, or code that reads it (`os.environ['X']`, `os.environ.get('X')`, `os.getenv('X')`, `getenv('X')`, `process.env.X`, `process.env['X']`, `ENV['X']`, `$ENV{X}`, `Deno.env.get('X')`, `Bun.env.X`). Merely naming it passes (`pytest -k X`, `secret exec X=<item> -- <cli> …`). Rules also run on a normalised copy: quoted or backslash-escaped command words are unquoted (`"curl"`, `\curl`), and `${IFS}` / `$IFS` count as spaces. **Asks** before the paid and money verbs `run`, `refresh` and `ledger resolve`, however they are invoked: `<cli>`, `nix-apify`, `python3 -m nix_apify[.cli]`, `python3 …/nix_apify/cli.py`, `nix run …#<cli>`, the refresh app (`nix run …#refresh`, `<cli>-refresh`), with or without `--harness` (or any argparse prefix of it, `--h` … `--harnes`). Also asks before `apify push` and `apify actor(s) push` / `build`. |
+| `PreToolUse(Bash)` hook | **Blocks**, in the same shell segment as `api.apify.com`, an HTTP client (`curl`, `wget`, `http`, `https`, `xh`) or an interpreter (`python*`, `node`, `deno`, `bun`, `ruby`, `perl`, `php`, also as `#python3` or after `!`), **anywhere in the segment**, so behind any wrapper (`xargs`, `find -exec`, `sudo -u x`, `then`, `bash -lc`, `uv run --with …`). **Exempt** is a segment whose own command, the first word after env assignments, never executes its arguments: `git`, `echo`, `printf`, `grep`/`egrep`/`fgrep`, `rg`, `ag`, `cat`, `less`, `head`, `tail`, `jq` and `gh`. So `git commit -m "curl api.apify.com"` passes. The exemption is lost when the segment holds a command substitution (`$(…)`, a backtick, `<(…)`). For git, it is lost with `-c`, `config`, `submodule foreach`, `bisect run`, `rebase --exec`/`-x` or `filter-branch`. It also blocks the Apify CLI's remote runs (`apify call`, `apify actor(s) call` / `start`, `apify task(s) run`). It blocks `$<token_env>` when it is **expanded or read**: `$X`, `${X…}`, `printenv … X`, or code that reads it, unless the segment is exempt as above (`os.environ['X']`, `getattr(os,'environ')['X']`, `os.environ.get('X')`, `os.getenv('X')`, `getenv('X')`, `process.env.X`, `process.env?.X`, `process.env['X']`, `ENV['X']`, `$ENV{X}`, `Deno.env.get('X')`, `Bun.env.X`, quotes escaped or not). Merely naming it passes (`pytest -k X`, `secret exec X=<item> -- <cli> …`). Rules also run on a normalised copy: quoted or backslash-escaped command words are unquoted (`"curl"`, `\curl`), and `${IFS}` / `$IFS` count as spaces. **Asks** before the paid and money verbs `run`, `refresh` and `ledger resolve`, however they are invoked: `<cli>`, `nix-apify`, `python3 -m nix_apify[.cli]`, `python3 …/nix_apify/cli.py`, `nix run …#<cli>`, the refresh app (`nix run …#refresh`, `<cli>-refresh`), with or without `--harness` (or any argparse prefix of it, `--h` … `--harnes`). Also asks before `apify push` and `apify actor(s) push` / `build`. |
 | `PreToolUse(Write\|Edit\|MultiEdit\|NotebookEdit)` hook | Blocks a write under `$<data_env>` or `$<state_env>` (only the CLI writes there), any `*.jsonl` inside the project, and a tool input with no path. **From the profile-author** (`agent_type`), it allows only an `Edit` of an existing `actors/<slug>.toml`, and only when its parsed TOML changes nothing but `[map]`, `[map.drop]` and `[input.aliases]`. It blocks a Write, MultiEdit or NotebookEdit, a lock or any other path, an edit it cannot apply, and one that breaks the TOML. Main-session edits keep the rules above only. |
 | `SubagentStart(profile-author)` hook | Snapshots every `actors/*.toml` with that scope removed, as type-exact canonical JSON plus SHA-256, to `${TMPDIR:-/tmp}/apify-harness-<uid>/<agent_id>.json`. That is outside the repo, and only in a real directory owned by this user with mode 0700; a symlink or a foreign directory gets no snapshot. It never blocks. |
 | `PreToolUse(mcp__.*\|.*__.*)` hook | On an MCP server whose name contains `apify`, it blocks `call-actor`, `call-actor-mcp-tool` and `send-server-actor-request`, which start paid Actor work outside the caps and the ledger. It also blocks `get-dataset-items` and `get-key-value-store-record`, which pull stored rows or records into context. On a **known Apify server**, it also blocks **every dedicated Actor tool**: any tool name with `--`, the server's `{username}--{actor}` form, `apify--web-fetch` and `apify--web-search` included. The known servers are `apify`, `claude_ai_apify` and `plugin_apify_apify`, plus any colon-separated names in env `APIFY_HARNESS_MCP_SERVERS`. They match in both name forms (`mcp__<server>__<tool>` and `<server>__<tool>`), and so `mcp__apify-docs__search--docs` passes. Names compare case-insensitively. Recon stays open: `search-actors`, `fetch-actor-details`, `get-dataset-schema`, `search-apify-docs`, `fetch-apify-docs`, `get-actor-run`. |
@@ -83,20 +83,22 @@ the name the SubagentStop matcher expects.
   GET as a resource (`resources/read`), dataset items included. That is not a tool call, so no
   `PreToolUse` hook sees it.
 - **The Bash gate reads text.** Measured by probe (1.0.1), these still **pass** (they slip):
-  - a script file (`python3 fetch_runs.py` that calls the API), `eval`, aliases and functions;
+  - a script file (`python3 fetch_runs.py` that calls the API), and aliases or functions;
+  - a **heredoc** body (`python3 <<'EOF'` with the call on the next line): each line is its own
+    segment;
   - a host in a variable (`B=https://api.apify.com; curl "$B/…"`), or one built from pieces
     (`'https://api.' + 'apify.com'` inside `python3 -c`);
   - a client and host split across a pipe (`echo api.apify.com | xargs curl`);
-  - an interpreter it does not list (`lua -e …`), or one behind a runner option it does not model
-    (`uv run --with requests python -c …`);
-  - code that reads the token by a variable name (`os.environ.get(k)`) or dumps the whole environment
-    (`print(dict(os.environ))`), `${!X}` and `env | grep X`;
+  - an interpreter it does not list (`lua -e …`);
+  - code that reads the token indirectly: by a variable name (`os.environ.get(k)`), through
+    `os.environ.__getitem__(…)`, by destructuring (`const { X } = process.env`), or by dumping the
+    whole environment (`print(dict(os.environ))`). `${!X}` and `env | grep X` also pass;
   - a `nix run …#<cli>` line with a quoted `;` before the verb.
 - **It still errs toward caution** (measured). These **block or ask** although they are harmless:
-  - `git commit -m "curl api.apify.com"` blocks. An HTTP client counts as any word on the line,
-    unlike an interpreter.
-  - `echo "curl" api.apify.com` and `xh --help api.apify.com` block.
-  - `grep -r "process.env.<token_env>" src/` blocks: the text reads like code that reads the token.
+  - any command not on the exempt list that names a client or interpreter next to the host:
+    `ls python api.apify.com`, `man curl # api.apify.com`, `xh --help api.apify.com`;
+  - an exempt command with a command substitution (`git commit -m "$(cat msg) curl api.apify.com"`);
+  - the Apify CLI rules match any word, so `git commit -m "apify call is blocked"` blocks;
   - `echo widgets run` asks.
 - **Write checks paths, not content.** Rows pasted into a `.json` or `.md` in the repo pass. A
   shell write (`cat >`, `tee`, `mv`, `cp`) into the data root or a `.jsonl` is a Bash command, and

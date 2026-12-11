@@ -192,9 +192,10 @@ class BashBlocks(Hook):
         for cmd, phrase in (
             ('bash -c "curl https://api.apify.com/v2/acts"', "api.apify.com"),
             ("sh -c 'apify call example~widgets'", "apify call"),
-            ('git commit -m "curl api.apify.com"', "api.apify.com"),
         ):
             self.blocked(self.bash(cmd), phrase, cmd)
+        # A segment whose own command never runs its arguments is exempt (follow-up fix round).
+        self.passed(self.bash('git commit -m "curl api.apify.com"'))
 
     def test_apify_cli_direct_call_blocks(self):
         for cmd in (
@@ -858,6 +859,84 @@ class FollowupTokenReads(Hook):
         ):
             cmd = f"python3 -c \"x = {code}\"" if "$" not in code else f"perl -e 'print {code}'"
             self.blocked(self.bash(cmd), TOKEN, cmd)
+
+
+U = "u('https://api.apify.com/v2/acts')"
+F = "fetch('https://api.apify.com/v2/acts')"
+
+
+class FollowupInverted(Hook):
+    """An interpreter, HTTP client or token read ANYWHERE in a segment counts, unless the segment's own
+    command never executes its arguments (git, echo, printf, grep, rg, cat, jq, gh, …)."""
+
+    REOPENED = (  # the 18 forms the command-position anchor let through (follow-up review, Important 1)
+        f'if true; then node -e "{F}"; fi',
+        f'while true; do python3 -c "{U}"; done',
+        f'while read x; do node -e "{F}"; done < list.txt',
+        f'if x; then :; else python3 -c "{U}"; fi',
+        f'if x; then :; elif y; then python3 -c "{U}"; fi',
+        f'{{ python3 -c "{U}"; }}',
+        f'! python3 -c "{U}"',
+        f"bash -lc 'python3 -c \"{U}\"'",
+        f'sudo -u bob python3 -c "{U}"',
+        f'timeout -s KILL 5 python3 -c "{U}"',
+        f'xargs python3 -c "{U}" < list.txt',
+        f'xargs -I{{}} python3 -c "{U}"',
+        f'find . -name x -exec python3 -c "{U}" \\;',
+        f'parallel python3 -c "{U}" ::: a b',
+        f'watch python3 -c "{U}"',
+        f'strace -f python3 -c "{U}"',
+        f'caffeinate -i python3 -c "{U}"',
+        f"eval \"python3 -c \\\"{U}\\\"\"",
+        f'uv run --with requests python -c "{U}"',
+    )
+
+    def test_reopened_forms_block_again(self):
+        for cmd in self.REOPENED:
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_non_executing_commands_are_exempt(self):
+        for cmd in (
+            'git commit -m "curl api.apify.com"',
+            'git commit -m "port python client to api.apify.com v2"',
+            'FOO=1 git log --grep "node api.apify.com"',
+            'echo "curl" api.apify.com',
+            "printf '%s\\n' 'python3 -c api.apify.com'",
+            "grep -rn 'curl https://api.apify.com' docs/",
+            f'grep -r "process.env.{TOKEN}" src/',
+            "rg 'urlopen.*api.apify.com' src/",
+            "cat notes/python-api.apify.com.md",
+            "jq '.url' runs.json",
+            'gh issue create --title "curl api.apify.com fails"',
+            "/usr/bin/git show HEAD:curl-api.apify.com.txt",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_git_forms_that_run_code_are_not_exempt(self):
+        for cmd in (
+            f"git -c alias.x='!python3 -c \"{U}\"' x",
+            "git config alias.y '!curl https://api.apify.com/v2/acts'",
+            f'git rebase -x "python3 -c \\"{U}\\"" main',
+            f'git rebase --exec "node -e \\"{F}\\"" main',
+            "git submodule foreach 'curl https://api.apify.com/v2/acts'",
+            "git bisect run python3 check.py https://api.apify.com",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_command_substitution_cancels_the_exemption(self):
+        for cmd in (f'echo "$(python3 -c "{U}")"', f"echo `curl https://api.apify.com/v2/acts`"):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_token_read_exemption_and_escaped_quotes(self):
+        for code in (
+            f'os.environ[\\"{TOKEN}\\"]',
+            f'os.environ.get(\\"{TOKEN}\\")',
+            f"getattr(os,'environ')['{TOKEN}']",
+        ):
+            cmd = f'python3 -c "import os; x = {code}"'
+            self.blocked(self.bash(cmd), TOKEN, cmd)
+        self.blocked(self.bash(f"node -e 'console.log(process.env?.{TOKEN})'"), TOKEN)
+        self.passed(self.bash(f"git grep -n 'os.environ[\"{TOKEN}\"]'"))
 
 
 class FollowupMcpServers(Hook):
