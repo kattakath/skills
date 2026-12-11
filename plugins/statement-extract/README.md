@@ -272,7 +272,7 @@ amount = "72.43"
   over the balance exactly. "Back to back" means a gap of 1–3 days, because cycles end on
   weekends and holidays (measured on real hand-overs). The same month delivered twice is
   counted once (`dup_in_run`), and both copies must agree. TD chequing periods overlap by one day
-  (gap 0), so its hand-overs are not judged yet: no consecutive months were available to measure. A broken hand-over refuses the
+  (gap 0), so its hand-overs are not judged yet: not yet measured on consecutive months. A broken hand-over refuses the
   **whole run**, even with `--keep-going`, as a key collision does: either file could be
   the wrong one.
 - **TD chequing, older prints** share one hook. **2021** (`td/chequing-pdf`): a `CLOSING
@@ -283,12 +283,12 @@ amount = "72.43"
 - **Scotiabank business chequing, 2020 print** (`scotiabank/chequing-2020-pdf`): MM/DD/YYYY
   dates, direction from the column, a balance on every row, and the Account Summary's **counts**
   as well as totals tied (`summary_counts`). Keyed `content-occurrence/1`: `statement-line/1`
-  stays reserved for the closed personal account.
+  stays reserved for the personal chequing layout (`scotiabank/chequing-pdf`).
 - **Checked against older real PDFs locally (counts only):** each is
   proven with one claimant, and the statements the touched adapters already read keep the same
   status, row count and key set.
 - **Not yet exercised:** the Desjardins grammar carries the French labels from the legacy
-  extractor, but every real statement measured was English, and no fixture covers French.
+  extractor, but it is not yet measured on a French statement, and no fixture covers French.
 
 ## Positions (loans and mortgages)
 
