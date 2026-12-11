@@ -36,8 +36,8 @@ bash <scripts>/scan.sh "$OUT"      # leak gates over the same window
 - **Tell the user the size before reading:** `$OUT/window.json` has `commits` and
   `changed_lines`.
   - **Large window** (roughly past 150 commits or 20,000 changed lines, more than one sitting):
-    say so, and offer to split it with `--since`. The measured cost is about 4 minutes and
-    ~320k tokens for 48 commits and ~7,000 diff lines.
+    say so, and offer to split it with `--since`. The measured cost is in the plugin's
+    README.
   - **Never** shrink the window silently. There's no cap, on purpose.
 
 - **`$OUT/motto.md` is the rubric.** It is § Motto of nix-config's `claude/CLAUDE.md`, read now
