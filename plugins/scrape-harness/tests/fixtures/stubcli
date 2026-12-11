@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A stand-in for a consumer's `<cli> validate <contract> -`, reproducing the real CLI's three outcomes
-(measured on scrape_harness at d9a7bd2+, `python -m scrape_harness.cli validate NAME -`):
+(measured on scrape_harness at 3acbf0c+, `python -m scrape_harness.cli validate NAME -`):
 
   valid object        exit 0, nothing on stderr
   invalid object      exit 2 (EXIT_CONTRACT), one `record N: <path>: <message>` line per violation
