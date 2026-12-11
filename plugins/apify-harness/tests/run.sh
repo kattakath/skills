@@ -10,7 +10,7 @@ chmod +x "$here/fixtures/stubcli"
 # A floor, so a renamed test file or a lost class cannot turn this into a green no-op.
 tests=$(grep -c '    def test_' "$here/test_guard.py")
 echo "tests=$tests"
-[ "$tests" -ge 133 ] || { echo "expected >= 133 cases, found $tests" >&2; exit 1; }
+[ "$tests" -ge 135 ] || { echo "expected >= 135 cases, found $tests" >&2; exit 1; }
 
 (cd "$here" && "$py" -m unittest -q test_guard)
 echo "apify-harness: all hook cases passed"
