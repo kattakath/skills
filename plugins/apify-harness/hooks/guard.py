@@ -368,6 +368,13 @@ def bash_blocks(cmd: str, cli: str, token: str) -> None:
 
 
 def bash_asks(cmd: str, cli: str) -> None:
+    # `actor push` (push-check, then a push to the operator's account) and the reserved `actor publish`.
+    # `(?![\w-])` keeps `push-check` (and `publisher`) out.
+    if m := re.search(rf"{cli_call(cli)}\s+actor\s+(push|publish)(?![\w-])", cmd):
+        ask(
+            f"`{cli} actor {m.group(1)}` pushes an Actor build to the operator's Apify account (`push-check` runs "
+            "first). Approve only if the operator asked for exactly this."
+        )
     if normalize_no_filter(cmd, cli):
         ask(
             f"`{cli} normalize --no-filter` skips this consumer's record filter and require_any, and writes "
