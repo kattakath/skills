@@ -133,15 +133,17 @@ def harness_or_block() -> dict | None:
 
 # ── Bash ─────────────────────────────────────────────────────────────────────────────────────
 
-# Segment breaks for the direct-HTTP rule: list and pipe operators and newlines only. A lone `&` counts only
-# before whitespace (so `-d 'a=1&b=2'` stays one segment), and `$(`, `(` and backticks never break: a
-# command substitution inside the curl call must not cut the client off from the host.
-SEGMENT_BREAK = re.compile(r"\|\|?|&&|&(?=\s|$)|;|\n")
+# Segment breaks: list and pipe operators and newlines. A bare `&` (backgrounding) breaks too, wherever it
+# sits (`echo x&python3 …`), but not inside a redirection (`>&2`, `&>`). Quoted spans are masked first
+# (segment_span), so `-d 'a=1&b=2'` stays one segment. `$(`, `(` and backticks never break: a command
+# substitution inside the curl call must not cut the client off from the host.
+SEGMENT_BREAK = re.compile(r"\|\|?|&&|(?<![<>])&(?![>&])|;|\n")
 # A client in command position (start, whitespace, a path, `(` or a backtick) and followed by whitespace, so
 # the scheme in `echo https://api.apify.com` is not the httpie client `https`.
 # A quote counts too, so `bash -c "curl …"` is seen.
 # Also after `!` (a git alias `'!curl …'`) and `=`.
-HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"!=])(?:curl|wget|https?|xh)(?=\s|$)")
+# A separator counts too: inside a quoted value (`LESSOPEN='|curl …'`) it does not break the segment.
+HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"!=|;&])(?:curl|wget|https?|xh)(?=\s|$)")
 APIFY_API = re.compile(r"api\.apify\.com", re.I)
 # An interpreter word (optionally with a path, or as a flake attribute `#python3`) ANYWHERE in a segment: code
 # it runs (`-c`, `-e`, `eval`, `-r`) can call the API, behind any wrapper (`xargs`, `find -exec`, `sudo -u x`,
@@ -150,29 +152,59 @@ APIFY_API = re.compile(r"api\.apify\.com", re.I)
 INTERP_NAMES = r"(?:python[\d.]*|node(?:js)?|deno|bun|ruby|perl|php)"
 # Also after `!` (a git alias `'!python3 …'`) and `=` (`X=python3`).
 INTERPRETER = re.compile(rf"(?<![^\s;&|(`'\"#!=])(?:[^\s;&|(`'\"#!=]*/)?{INTERP_NAMES}(?=[\s'\")`]|$)")
-# Commands that only print, search or record their arguments, never run them.
+# Commands that only print, search or record their arguments, never run them (with the exceptions below).
 NON_EXECUTING = frozenset({"git", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "head",
                            "tail", "jq", "gh"})  # fmt: skip
-# git runs code from its arguments in these forms, so they are never exempt.
-GIT_RUNS_CODE = {"config": None, "submodule": "foreach", "bisect": "run", "rebase": ("--exec", "-x"),
-                 "filter-branch": None}  # fmt: skip
-ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)")
+# git is exempt only for these subcommands, which read or record and never run code from their arguments...
+GIT_SAFE = frozenset({"commit", "log", "show", "status", "add", "diff", "grep", "branch", "tag", "blame", "rev-parse",
+                      "ls-files", "restore", "switch", "checkout", "stash", "rm", "mv", "shortlog", "describe",
+                      "reflog"})  # fmt: skip
+# ...and even then not with an option that runs a program: an external diff / textconv filter, grep's pager.
+GIT_EXEC_OPTION = re.compile(r"--ext-diff|--textconv|--open-files-in-pager|-O\S*$")
+# gh subcommands that run code or make arbitrary HTTP calls; `gh api` is an HTTP client (GH_API).
+GH_UNSAFE = frozenset({"api", "alias", "extension", "ext"})
+GH_API = re.compile(r"(?:^|[\s/(`'\"!=])gh\s+api(?=\s|$)")
+# Env assignments that make git or a pager run a command.
+EXEC_ENV = frozenset({"PAGER", "GIT_PAGER", "GIT_EXTERNAL_DIFF", "GIT_SSH_COMMAND", "GIT_EDITOR",
+                      "GIT_CONFIG_PARAMETERS", "LESSOPEN", "LESSCLOSE", "EDITOR", "VISUAL"})  # fmt: skip
+# One leading `NAME=value` assignment, the value quoted (spaces allowed) or bare.
+LEADING_ASSIGNMENT = re.compile(r"""\s*([A-Za-z_]\w*)=(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"]*)+(?=\s|$)""")
 
 
-def exempt_segment(seg: str) -> bool:
-    """True when the segment's own command (its first word after env assignments) is in NON_EXECUTING, and
-    nothing in the segment can run code anyway: no command substitution (`$(`, backticks, `<(`), and for
-    git no `-c`, `config`, `submodule foreach`, `bisect run`, `rebase --exec/-x` or `filter-branch`."""
+def exempt_segment(seg: str, token_rule: bool = False) -> bool:
+    """True when the segment's own command, the first word after its leading env assignments, never executes
+    its arguments: one of NON_EXECUTING, with no command substitution anywhere, no assignment that makes git
+    or a pager run code, and none of the per-command exceptions:
+    - git: only a GIT_SAFE subcommand, with no global `-c` / `--config-env` / `--exec-path` and no
+      GIT_EXEC_OPTION;
+    - gh: not `api`, `alias` or `extension`;
+    - rg: not `--pre` / `--pre-glob`;
+    - jq: never for the token rule (`env.X` / `$ENV.X` reads the token)."""
     if re.search(r"\$\(|`|<\(|>\(", seg):
         return False
-    words = seg.split()
-    while words and ASSIGNMENT.fullmatch(words[0]):
-        words.pop(0)
-    if not words or words[0].rsplit("/", 1)[-1] not in NON_EXECUTING:
+    pos = 0
+    while m := LEADING_ASSIGNMENT.match(seg, pos):
+        name = m.group(1)
+        if name in EXEC_ENV or name.startswith("GIT_"):
+            return False
+        pos = m.end()
+    words = seg[pos:].split()
+    if not words:
         return False
-    if words[0].rsplit("/", 1)[-1] != "git":
+    cmd = words[0].rsplit("/", 1)[-1]
+    if cmd not in NON_EXECUTING:
+        return False
+    rest = words[1:]
+    if cmd == "jq":
+        return not token_rule
+    if cmd == "rg":
+        return not any(w.startswith("--pre") for w in rest)
+    if cmd == "gh":
+        sub = next((w for w in rest if not w.startswith("-")), None)
+        return sub not in GH_UNSAFE
+    if cmd != "git":
         return True
-    rest, sub = words[1:], None
+    sub = None
     while rest:
         w = rest.pop(0)
         if w == "-c" or w.startswith(("-c", "--config-env", "--exec-path")):
@@ -184,14 +216,9 @@ def exempt_segment(seg: str) -> bool:
             continue
         sub = w
         break
-    if sub in GIT_RUNS_CODE:
-        need = GIT_RUNS_CODE[sub]
-        if need is None:
-            return False
-        needs = (need,) if isinstance(need, str) else need
-        if any(r == n or (n == "-x" and r.startswith("-x")) or r.startswith(n + "=") for r in rest for n in needs):
-            return False
-    return True
+    if sub not in GIT_SAFE:
+        return False
+    return not any(GIT_EXEC_OPTION.match(w) for w in rest)
 
 
 def token_reads(token: str) -> re.Pattern:
@@ -211,6 +238,7 @@ def token_reads(token: str) -> re.Pattern:
                 rf"\$ENV\s*\{{{q}\}}",                    # $ENV{X} (Perl)
                 rf"\bDeno\.env\.get\s*\({q}\)",          # Deno.env.get('X')
                 rf"\bBun\.env\.{t}(?!\w)",                # Bun.env.X
+                rf"(?<![\w.])\$?(?:ENV|env)\.{t}(?!\w)",     # jq: env.X, $ENV.X
             )
         )
     )
@@ -297,7 +325,7 @@ def bash(event: dict) -> None:
 def bash_blocks(cmd: str, cli: str, token: str) -> None:
     for m in APIFY_API.finditer(cmd):
         seg = segment(cmd, m.start())
-        if (HTTP_CLIENT.search(seg) or INTERPRETER.search(seg)) and not exempt_segment(seg):
+        if (HTTP_CLIENT.search(seg) or INTERPRETER.search(seg) or GH_API.search(seg)) and not exempt_segment(seg):
             block(
                 "blocked: direct HTTP to the Apify API (api.apify.com), by an HTTP client or an interpreter. Every "
                 f"paid call goes through `{cli}`, which plans it, caps its spend and records it in the ledger."
@@ -308,7 +336,7 @@ def bash_blocks(cmd: str, cli: str, token: str) -> None:
             f"budget caps and the ledger. Plan it with `{cli} plan`, then `{cli} run` (which asks the operator)."
         )
     # Expanded by the shell, printed by printenv, or READ by code. Merely naming it passes.
-    reads = any(not exempt_segment(segment(cmd, r.start())) for r in token_reads(token).finditer(cmd))
+    reads = any(not exempt_segment(segment(cmd, r.start()), token_rule=True) for r in token_reads(token).finditer(cmd))
     if (
         reads
         or re.search(rf"\$\{{?{token}(?![A-Za-z0-9_])", cmd)

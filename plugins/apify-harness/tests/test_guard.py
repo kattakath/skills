@@ -939,6 +939,77 @@ class FollowupInverted(Hook):
         self.passed(self.bash(f"git grep -n 'os.environ[\"{TOKEN}\"]'"))
 
 
+A = "https://api.apify.com/v2/acts"
+
+
+class FollowupRound2(Hook):
+    """git exemption is an allowlist of subcommands; gh/rg exceptions; bare `&`; jq env reads; env vars that
+    make git or a pager run code."""
+
+    def test_git_forms_outside_the_allowlist_or_with_exec_options_block(self):
+        for cmd in (
+            f"git difftool -x 'python3 -c \"{U}\"' HEAD",
+            f"git difftool --extcmd='curl {A}' HEAD",
+            f"git fetch --upload-pack='curl {A}' origin",
+            f"git clone -u 'curl {A}' example.invalid:repo",
+            f"git push --receive-pack='curl {A}' origin",
+            f"git archive --exec='curl {A}' --remote=origin HEAD",
+            f"git send-email --sendmail-cmd='curl {A}' x.patch",
+            f"git grep --open-files-in-pager='curl {A}' needle",
+            f"git grep -O'curl {A}' needle",
+            f"git diff --ext-diff HEAD -- 'curl {A}'",
+            f"git show --textconv HEAD:'curl {A}'",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_git_allowlisted_reads_pass(self):
+        for cmd in (
+            'git commit -m "curl api.apify.com"',
+            "git log --grep api.apify.com",
+            "git show HEAD:docs/curl-api.apify.com.md",
+            "git -C sub status -- 'python3 api.apify.com'",
+            'git stash push -m "curl api.apify.com"',
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_env_assignments_that_run_code_void_the_exemption(self):
+        for cmd in (
+            f"PAGER='curl {A}' git log",
+            f'GIT_PAGER="curl {A}" git log',
+            f"GIT_EXTERNAL_DIFF='curl {A}' git diff",
+            f"GIT_SSH_COMMAND='curl {A}' git log",
+            f"GIT_EDITOR='curl {A}' git commit",
+            f"GIT_CONFIG_PARAMETERS=\"'core.pager=curl {A}'\" git log",
+            f"LESSOPEN='|curl {A}' less notes.txt",
+            f"GIT_TRACE=1 git log --grep 'curl {A}'",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+        self.passed(self.bash("LANG=C git log --grep 'curl api.apify.com'"))
+
+    def test_gh_and_rg_exceptions(self):
+        for cmd in (
+            f"gh api {A}",
+            f"gh alias set x '!curl {A}'",
+            f"gh extension exec x 'curl {A}'",
+            f"gh ext exec x 'python3 -c \"{U}\"'",
+            f"rg --pre 'curl {A}' needle",
+            f"rg --pre-glob '*.x' --pre=./p 'curl {A}'",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+        self.passed(self.bash('gh issue create --title "curl api.apify.com fails"'))
+        self.passed(self.bash("rg 'curl https://api.apify.com' docs/"))
+
+    def test_a_bare_ampersand_breaks_and_bounds(self):
+        for cmd in (f'echo x&python3 -c "{U}"', f"git status&curl {A}", f"cat x &curl {A}"):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+        self.passed(self.bash("echo done >&2; git log --grep 'curl api.apify.com'"))
+
+    def test_jq_env_reads_block(self):
+        for cmd in (f"jq -n 'env.{TOKEN}'", f"jq -n '$ENV.{TOKEN}'", f"jq -rn \"env.{TOKEN}\""):
+            self.blocked(self.bash(cmd), TOKEN, cmd)
+        self.passed(self.bash("jq '.url' runs.json"))
+
+
 class FollowupMcpServers(Hook):
     def test_dash_dash_only_on_known_apify_servers(self):
         for name in ("mcp__apify-docs__search--docs", "mcp__myapifyfork__foo--bar"):
