@@ -34,8 +34,12 @@ CLI = r"[a-z][a-z0-9-]*"
 CONSUMER_KEYS = ("cli", "env_prefix", "data_env", "state_env")  # required by harness.v1
 DEFAULT_TOKEN_ENV = "APIFY_TOKEN"
 CONTRACT = "profile_review.v1"
-# Apify MCP tools that start paid work outside the caps, or pull dataset rows into context (ruling 5).
-MCP_BLOCKED = frozenset({"call-actor", "call-actor-mcp-tool", "send-server-actor-request", "get-dataset-items"})
+# Apify MCP tools that start paid work outside the caps, or pull dataset rows into context (ruling 5, plus the
+# lead's fix-round-1 ruling: `apify--web-fetch` / `apify--web-search` run paid Actors too).
+MCP_BLOCKED = frozenset(
+    {"call-actor", "call-actor-mcp-tool", "send-server-actor-request", "get-dataset-items",
+     "apify--web-fetch", "apify--web-search"}
+)  # fmt: skip
 
 
 class HarnessError(Exception):
