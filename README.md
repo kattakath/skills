@@ -45,6 +45,7 @@ outside sources first and to what's here only where nobody else has charted it.
 | Plugin | What it does | Ships | Depends on |
 |---|---|---|---|
 | [`android-phone`](plugins/android-phone) | Connect and operate a physical Android device over ADB, wired or wireless: pairing, connecting, TCP/IP bootstrap and scrcpy mirroring, plus unlocking an Android Emulator AVD by PIN or fingerprint. | 1 MCP server, hooks | — |
+| [`apify-harness`](plugins/apify-harness) | Gates, runbooks and a schema-checked reviewer agent for a project that runs Apify Store Actors through a nix-apify consumer CLI, every rule read from the project's harness.toml: no direct Apify API calls or `apify call`, no token on a command line, the operator asked before any paid run, no hand-written data or .jsonl in the repo, and no Apify MCP tool that starts paid runs or pulls dataset rows into context. | hooks | — |
 | [`ats-safe-pdf`](plugins/ats-safe-pdf) | Produce PDFs whose text layer reads correctly for ATS parsers, copy-paste and screen readers: Typst with PDF/UA-1 instead of HTML print-to-PDF, single-column layout, measured text-layer rules, and a multi-reader order/completeness check. | skills only | — |
 | [`bash-language-server`](plugins/bash-language-server) | Shell script intelligence for Claude Code through bash-language-server: ShellCheck diagnostics, hover, go-to-definition and references in .sh, .bash and .ksh files. Hook-free: it installs nothing and expects bash-language-server and shellcheck on PATH. | 1 LSP server | — |
 | [`beancount`](plugins/beancount) | Double-entry accounting as a derived artifact: build a Beancount journal from statement-extract JSONL, a category-rules CSV and a per-transaction decisions CSV — transfers paired through a clearing account (exact, fee band, FX, in-wallet conversion), statement and screen balances as assertions, loan snapshots with interest pads — written only when Beancount's own check passes. Plus bean-query recipes and Fava on demand, read-only, on 127.0.0.1. | 1 LSP server | `plaid-pfc` |
@@ -93,7 +94,7 @@ outside sources first and to what's here only where nobody else has charted it.
 | [`vercel-workflow`](plugins/vercel-workflow) | Vercel's Workflow SDK skills: write durable, resumable workflows, install and configure the SDK, and migrate from Temporal, Inngest, Trigger.dev or AWS Step Functions. Vendored unmodified from vercel/workflow@7153e09 (Apache-2.0). | skills only | — |
 | [`wordpress`](plugins/wordpress) | WordPress site administration over the REST API — posts, pages, media, taxonomies, comments, users and SEO — against a PRODUCTION site. Credentials come from the macOS login Keychain via a Nix-installed launcher, never from this repo. | 1 MCP server | — |
 
-48 plugins. An MCP server, LSP server or hook runs as a local process, so it needs a surface that runs local processes (Claude Code); a skills-only plugin needs only the skill loader.
+49 plugins. An MCP server, LSP server or hook runs as a local process, so it needs a surface that runs local processes (Claude Code); a skills-only plugin needs only the skill loader.
 <!-- plugins:end -->
 
 Where a plugin has its own `README.md`, it covers that plugin's commands, skills and design notes.

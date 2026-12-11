@@ -498,6 +498,11 @@ jobs:
       - name: scrape-harness hook cases
         run: bash plugins/scrape-harness/tests/run.sh
 
+      # apify-harness: the gates read the project's harness.toml; the consumer CLI is a fixture
+      # stub, so no network and no Apify account.
+      - name: apify-harness hook cases
+        run: bash plugins/apify-harness/tests/run.sh
+
       # The trap cases assert the CATALOGUE, not the code: that each documented
       # instrument really does exit 0 having measured nothing, and that the named
       # replacement really does answer correctly. A trap that stops reproducing is an
