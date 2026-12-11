@@ -48,6 +48,14 @@ CONTRACT = "profile_review.v1"
 MCP_PAID = frozenset({"call-actor", "call-actor-mcp-tool", "send-server-actor-request"})
 # These pull stored rows or records into the conversation (the CLI's `fetch` keeps them out of context).
 MCP_ROWS = frozenset({"get-dataset-items", "get-key-value-store-record"})
+# The `{username}--{actor}` rule applies only on these servers (lower-case): Apify's own MCP server under the
+# names Claude Code and its plugin give it. More: env APIFY_HARNESS_MCP_SERVERS, colon-separated.
+MCP_APIFY_SERVERS = frozenset({"apify", "claude_ai_apify", "plugin_apify_apify"})
+
+
+def apify_servers() -> frozenset[str]:
+    extra = os.environ.get("APIFY_HARNESS_MCP_SERVERS", "")
+    return MCP_APIFY_SERVERS | {s.strip().lower() for s in extra.split(":") if s.strip()}
 
 
 class HarnessError(Exception):
@@ -134,8 +142,63 @@ SEGMENT_BREAK = re.compile(r"\|\|?|&&|&(?=\s|$)|;|\n")
 # A quote counts too, so `bash -c "curl …"` is seen.
 HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"])(?:curl|wget|https?|xh)(?=\s|$)")
 APIFY_API = re.compile(r"api\.apify\.com", re.I)
-# An interpreter in command position: code it runs (`-c`, `-e`, `eval`, `-r`) can call the API or read the token.
-INTERPRETER = re.compile(r"(?:^|[\s/(`'\"])(?:python[\d.]*|node(?:js)?|deno|bun|ruby|perl|php)(?=\s|$)")
+# An interpreter word (optionally with a path): code it runs (`-c`, `-e`, `eval`, `-r`) can call the API. It counts
+# only in COMMAND POSITION (interpreter_runs), so `grep python …` or a commit message naming one does not.
+INTERP_NAMES = r"(?:python[\d.]*|node(?:js)?|deno|bun|ruby|perl|php)"
+INTERPRETER = re.compile(rf"(?<![^\s;&|(`'\"])(?:[^\s;&|(`'\"]*/)?{INTERP_NAMES}(?=\s|$)")
+# `nix run <flake>#python3 -- …` / `nix shell …#node -c node …`: the installable is the interpreter.
+NIX_INTERPRETER = re.compile(rf"\bnix\s+(?:run|shell)\b[^;&|\n]*?#(?:[\w-]+\.)*{INTERP_NAMES}(?![\w.-])")
+# Words that may precede the command itself: env assignments, and wrappers that run the rest of the line.
+PREFIX_WORD = (
+    r"(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)"
+    r"|(?:\S*/)?(?:env|sudo|doas|command|exec|nice|nohup|time|timeout|stdbuf|ionice)"
+    r"|-\S+|\d+(?:\.\d+)?[smhd]?)"
+)
+COMMAND_HEAD = re.compile(rf"\s*(?:{PREFIX_WORD}\s+)*")
+# Where a new command starts inside a segment: `$(`, `(`, a backtick, the quoted body of `sh -c`, and the
+# program after `secret exec … --` or `nix run|shell|develop … --` / `-c`.
+COMMAND_OPENER = re.compile(
+    r"\$\(|[(`]|(?:^|[\s;&|(])(?:\S*/)?(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-c\s+['\"]"
+    r"|\bsecret\s+exec\b[^;&|\n]*?\s--\s|\bnix\s+(?:run|shell|develop)\b[^;&|\n]*?\s(?:--|-c|--command)\s"
+    # project runners that run the next word as a program
+    r"|(?:^|(?<=[\s;&|(`'\"]))(?:uv|poetry|pipenv|pdm|hatch|rye|conda)\s+run\s|(?:^|(?<=[\s;&|(`'\"]))(?:npx|pnpx|bunx)\s"
+)
+
+
+def interpreter_runs(cmd: str) -> list[tuple[int, int]]:
+    """(start, segment end) of every interpreter in COMMAND POSITION: the words before it, back to the segment
+    start or the last command opener, are only env assignments and wrappers (`FOO=1`, `env`, `sudo -E`)."""
+    out = []
+    for m in INTERPRETER.finditer(cmd):
+        start, end = segment_span(cmd, m.start())
+        before = cmd[start : m.start()]
+        cut = max((o.end() for o in COMMAND_OPENER.finditer(before)), default=0)
+        if COMMAND_HEAD.fullmatch(before[cut:]):
+            out.append((m.start(), end))
+    out += [(m.start(), segment_span(cmd, m.start())[1]) for m in NIX_INTERPRETER.finditer(cmd)]
+    return out
+
+
+def token_reads(token: str) -> re.Pattern:
+    """Code that READS the env var by name: Python, Node, Ruby, Perl, PHP, Deno, Bun. Naming it (an argument,
+    a log line) is not a read."""
+    t = re.escape(token)
+    q = r"""\s*['"]?""" + t + r"""['"]?\s*"""
+    return re.compile(
+        "|".join(
+            (
+                rf"\benviron\s*\[{q}\]",                # os.environ['X']
+                rf"\benviron\.get\s*\({q}[,)]",          # os.environ.get('X')
+                rf"\bgetenv\s*\({q}[,)]",                 # os.getenv('X'), getenv('X')
+                rf"\bprocess\.env\.{t}(?!\w)",           # process.env.X
+                rf"\bprocess\.env\s*\[{q}\]",            # process.env['X']
+                rf"\bENV\s*\[{q}\]",                      # ENV['X'] (Ruby)
+                rf"\$ENV\s*\{{{q}\}}",                    # $ENV{X} (Perl)
+                rf"\bDeno\.env\.get\s*\({q}\)",          # Deno.env.get('X')
+                rf"\bBun\.env\.{t}(?!\w)",                # Bun.env.X
+            )
+        )
+    )
 
 
 def normalised(cmd: str) -> str:
@@ -219,7 +282,8 @@ def bash(event: dict) -> None:
 def bash_blocks(cmd: str, cli: str, token: str) -> None:
     for m in APIFY_API.finditer(cmd):
         seg = segment(cmd, m.start())
-        if HTTP_CLIENT.search(seg) or INTERPRETER.search(seg):
+        s, e = segment_span(cmd, m.start())
+        if HTTP_CLIENT.search(seg) or any(s <= i < e for i, _ in interpreter_runs(cmd)):
             block(
                 "blocked: direct HTTP to the Apify API (api.apify.com), by an HTTP client or an interpreter. Every "
                 f"paid call goes through `{cli}`, which plans it, caps its spend and records it in the ledger."
@@ -229,12 +293,9 @@ def bash_blocks(cmd: str, cli: str, token: str) -> None:
             "blocked: `apify call`, `apify actors start` and `apify task run` run an Actor remotely, outside the "
             f"budget caps and the ledger. Plan it with `{cli} plan`, then `{cli} run` (which asks the operator)."
         )
-    tok = rf"(?<![A-Za-z0-9_]){token}(?![A-Za-z0-9_])"
-    named_in_code = any(
-        re.search(tok, cmd[i.start() : segment_span(cmd, i.start())[1]]) for i in INTERPRETER.finditer(cmd)
-    )  # the token named AFTER an interpreter, in the code it runs (`os.environ[...]`, `process.env.X`)
+    # Expanded by the shell, printed by printenv, or READ by code. Merely naming it passes.
     if (
-        named_in_code
+        token_reads(token).search(cmd)
         or re.search(rf"\$\{{?{token}(?![A-Za-z0-9_])", cmd)
         or re.search(rf"\bprintenv\b[^;&|\n]*?(?<![\w$]){token}(?![A-Za-z0-9_])", cmd)
     ):
@@ -516,13 +577,14 @@ def mcp(event: dict) -> None:
     if "__" not in name:
         raise SystemExit(0)
     server, tool = name.rsplit("__", 1)
-    if "apify" not in server.lower():
+    known = server.lower() in apify_servers()
+    if "apify" not in server.lower() and not known:
         raise SystemExit(0)
     c = harness_or_block()
     if c is None:
         raise SystemExit(0)
     low = tool.lower()
-    if low in MCP_PAID or low in MCP_ROWS or "--" in low:
+    if low in MCP_PAID or low in MCP_ROWS or (known and "--" in low):
         why = (
             "pulls stored rows or records into the conversation. "
             if low in MCP_ROWS

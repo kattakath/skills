@@ -792,6 +792,96 @@ class FinalReviewBash(Hook):
             self.asked(self.bash(cmd), cmd)
 
 
+# ── follow-up: parked false blocks ───────────────────────────────────────────────────────────
+
+
+class FollowupInterpreterPosition(Hook):
+    """An interpreter counts only in COMMAND POSITION, not as any word on the line."""
+
+    def test_interpreter_words_that_are_not_commands_pass(self):
+        for cmd in (
+            'git commit -m "port python client to api.apify.com v2"',
+            "echo node api.apify.com",
+            "grep python api.apify.com.txt",
+            f"rg -t python {TOKEN}",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_interpreters_in_command_position_still_block(self):
+        for cmd in (
+            "python3 -c \"import urllib.request as u; u.urlopen('https://api.apify.com/v2/acts')\"",
+            "node -e \"fetch('https://api.apify.com')\"",
+            "FOO=1 python3 -c \"import urllib.request as u; u.urlopen('https://api.apify.com/v2')\"",
+            "env FOO=1 /usr/bin/python3 -c \"u('https://api.apify.com/v2')\"",
+            "sudo -E node -e \"fetch('https://api.apify.com')\"",
+            "cd x && python3 -c \"u('https://api.apify.com/v2')\"",
+            "out=$(python3 -c \"u('https://api.apify.com/v2')\")",
+            "bash -c \"python3 -c 'u(\\\"https://api.apify.com/v2\\\")'\"",
+            f"secret exec {TOKEN}=item -- python3 -c \"u('https://api.apify.com/v2')\"",
+            "nix run nixpkgs#python3 -- -c \"u('https://api.apify.com/v2')\"",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_project_runners_are_command_openers(self):
+        for cmd in (
+            "uv run python -c \"u('https://api.apify.com/v2')\"",
+            "poetry run python3 -c \"u('https://api.apify.com/v2')\"",
+            "npx node -e \"fetch('https://api.apify.com')\"",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+        self.passed(self.bash("uv run pytest -k api.apify.com"))
+
+
+class FollowupTokenReads(Hook):
+    """The token blocks when it is EXPANDED or READ, not when it is merely named."""
+
+    def test_naming_the_token_passes(self):
+        for cmd in (
+            f"python3 -m pytest tests/ -k {TOKEN}",
+            f"python3 script.py {TOKEN}",
+            f"python3 -c \"print('{TOKEN} is set')\"",
+        ):
+            self.passed(self.bash(cmd), cmd)
+        self.passed(self.bash(f"secret exec {TOKEN}=item -- widgets plan"))
+
+    def test_reading_the_token_in_code_blocks(self):
+        for code in (
+            f"os.environ['{TOKEN}']",
+            f'os.environ.get("{TOKEN}")',
+            f"os.getenv('{TOKEN}')",
+            f"process.env.{TOKEN}",
+            f"process.env['{TOKEN}']",
+            f'ENV["{TOKEN}"]',
+            f"$ENV{{{TOKEN}}}",
+            f"getenv('{TOKEN}')",
+            f"Deno.env.get('{TOKEN}')",
+        ):
+            cmd = f"python3 -c \"x = {code}\"" if "$" not in code else f"perl -e 'print {code}'"
+            self.blocked(self.bash(cmd), TOKEN, cmd)
+
+
+class FollowupMcpServers(Hook):
+    def test_dash_dash_only_on_known_apify_servers(self):
+        for name in ("mcp__apify-docs__search--docs", "mcp__myapifyfork__foo--bar"):
+            self.passed(self.mcp(name), name)
+        for name in (
+            "mcp__claude_ai_apify__compass--crawler-google-places",
+            "apify__apify--rag-web-browser",
+            "mcp__plugin_apify_apify__x--y",
+            "mcp__Claude_AI_Apify__x--y",
+        ):
+            self.blocked(self.mcp(name), "paid", name)
+
+    def test_env_adds_known_servers(self):
+        name = "mcp__myapifyfork__foo--bar"
+        self.blocked(self.mcp(name, APIFY_HARNESS_MCP_SERVERS="other:MyApifyFork"), "paid")
+        self.blocked(self.mcp("acme_scrapers__foo--bar", APIFY_HARNESS_MCP_SERVERS="acme_scrapers"), "paid")
+
+    def test_exact_name_rules_keep_their_scope(self):
+        for name in ("mcp__apify-docs__call-actor", "mcp__myapifyfork__get-dataset-items"):
+            self.blocked(self.mcp(name), "blocked", name)
+
+
 # ── profile-author edit scope (Task 4) ───────────────────────────────────────────────────────
 
 
