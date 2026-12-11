@@ -222,6 +222,25 @@ class BashAsks(Hook):
         for cmd in ("nix run .#widgets run reviews", "nix run .#apps.aarch64-darwin.widgets refresh reviews"):
             self.asked(self.bash(cmd), cmd)
 
+    def test_a_quoted_installable_without_double_dash_asks(self):
+        """Review item 2: the closing quote sits where the regex wanted whitespace."""
+        for cmd in ('nix run ".#widgets" run reviews', "nix run '.#widgets' refresh reviews"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_versioned_interpreters_ask(self):
+        """Review item 3."""
+        for cmd in ("python3.12 -m nix_apify.cli run reviews", "python3.11 -m nix_apify.cli ledger resolve RUN1"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_a_quoted_harness_value_asks(self):
+        """Review item 4: a quoted --harness path with a space."""
+        for cmd in (
+            'widgets --harness "my h.toml" run reviews',
+            "widgets --harness 'my h.toml' refresh reviews",
+            'widgets --harness="my h.toml" ledger resolve RUN1',
+        ):
+            self.asked(self.bash(cmd), cmd)
+
     def test_quoted_and_continued_money_verbs_ask(self):
         for cmd in (
             'nix-shell --run "widgets run reviews"',
@@ -439,6 +458,21 @@ class Harness(Hook):
             guard.consumer(self.proj / "harness.toml")
         self.assertIn("tomllib", str(e.exception))
 
+    def test_an_unlocatable_project_fails_closed(self):
+        """Review item 6: cwd deleted and CLAUDE_PROJECT_DIR unset, so even locating the harness raises. The
+        error handler must still exit 2, never a traceback's exit 1 (which lets the call through)."""
+        gone = self.tmp / "gone"
+        gone.mkdir()
+        r = subprocess.run(
+            ["/bin/sh", "-c", 'cd "$1" && /bin/rmdir "$1" && exec "$2" -I "$3" bash', "sh", str(gone), sys.executable,
+             str(GUARD)],
+            input=json.dumps({"tool_input": {"command": "ls"}}), capture_output=True, text=True, timeout=60,
+            env={k: v for k, v in self.env.items() if k != "CLAUDE_PROJECT_DIR"},
+        )  # fmt: skip
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("failing closed", r.stderr)
+        self.assertEqual(r.stdout, "")
+
     def test_unreadable_event_fails_closed(self):
         r = subprocess.run(
             [sys.executable, "-I", str(GUARD), "bash"],
@@ -485,6 +519,24 @@ class RunWrapper(Hook):
         plain.mkdir()
         r = self.entry(project=plain, path=str(empty), APIFY_HARNESS_FILE=str(FIXTURES / "harness.toml"))
         self.blocked(r, "python3")
+
+    def test_python_older_than_3_11_fails_closed(self):
+        """Review item 7: an old python3 would hit a SyntaxError in guard.py (exit 1, fail-open). The wrapper
+        checks the version in code every python parses. Simulated: a python3 shim that runs the wrapper's
+        `-c` code with sys.version_info set to 3.7 (any other invocation runs the real interpreter)."""
+        old = self.tmp / "old"
+        old.mkdir()
+        (old / "python3").write_text(
+            "#!/bin/sh\n"
+            f'real="{sys.executable}"\n'
+            'if [ "$1" = -I ] && [ "$2" = -c ]; then code=$3; shift 3\n'
+            '  exec "$real" -I -c "import sys; sys.version_info = (3, 7, 0, \'final\', 0); exec(sys.argv.pop(1))" '
+            '"$code" "$@"\nfi\n'
+            'exec "$real" "$@"\n'
+        )
+        (old / "python3").chmod(0o755)
+        r = self.entry(project=self.proj, path=f"{old}:/usr/bin:/bin")
+        self.blocked(r, "3.11")
 
     def test_with_python3_it_runs_the_guard(self):
         r = self.entry(project=self.proj, path=f"{self.bin}:/usr/bin:/bin")
