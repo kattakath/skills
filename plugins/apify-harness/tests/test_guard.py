@@ -473,7 +473,7 @@ class Harness(Hook):
             self.blocked(self.mcp("mcp__claude_ai_apify__search-actors"), "harness.toml", label)
 
     def test_broken_harness_does_not_touch_non_apify_mcp_tools(self):
-        """The MCP gate decides by name first (ruling 5): a broken harness only blocks apify tools."""
+        """The MCP gate decides by name first: a broken harness only blocks tools on an Apify server."""
         self.harness("[consumer\n")
         self.passed(self.mcp("mcp__claude_ai_Slack__slack_send_message"))
 
@@ -680,6 +680,116 @@ class Subagent(Hook):
         r = self.stop(PROFILE, active=True, STUB_MODE="valid")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("harness.toml", self.system_message(r))
+
+
+# ── final-review fix wave ────────────────────────────────────────────────────────────────────
+
+
+class FinalReviewMcp(Hook):
+    def test_i1_dedicated_actor_tools_block(self):
+        """Every Actor selected on the Apify MCP server is a tool named `{user}--{actor}`: a paid run."""
+        for name in (
+            "mcp__claude_ai_apify__compass--crawler-google-places",
+            "apify__apify--rag-web-browser",
+            "mcp__apify__Example--Widgets-Scraper",
+        ):
+            self.blocked(self.mcp(name), "paid", name)
+
+    def test_i1_key_value_store_record_blocks(self):
+        for name in ("mcp__claude_ai_apify__get-key-value-store-record", "apify__get-key-value-store-record"):
+            self.blocked(self.mcp(name), "into the conversation", name)
+
+    def test_m5_tool_names_are_case_insensitive(self):
+        for name in ("mcp__apify__Call-Actor", "apify__GET-DATASET-ITEMS"):
+            self.blocked(self.mcp(name), "blocked", name)
+
+    def test_i1_recon_still_passes(self):
+        for name in (
+            "mcp__claude_ai_apify__search-actors",
+            "mcp__claude_ai_apify__fetch-actor-details",
+            "mcp__claude_ai_apify__get-dataset-schema",
+            "apify__get-actor-run",
+        ):
+            self.passed(self.mcp(name), name)
+
+
+class FinalReviewBash(Hook):
+    def test_i2_interpreter_to_the_apify_api_blocks(self):
+        for cmd in (
+            "python3 -c \"import urllib.request as u; u.urlopen('https://api.apify.com/v2/acts')\"",
+            "python3.12 -c 'import requests; requests.get(\"https://api.apify.com/v2/acts\")'",
+            "node -e \"fetch('https://api.apify.com/v2/acts')\"",
+            "deno eval \"await fetch('https://api.apify.com/v2/acts')\"",
+            "bun -e 'fetch(\"https://api.apify.com/v2/acts\")'",
+            "ruby -e 'require \"net/http\"; Net::HTTP.get(URI(\"https://api.apify.com/v2/acts\"))'",
+            "perl -MLWP::Simple -e 'get(\"https://api.apify.com/v2/acts\")'",
+            "php -r 'file_get_contents(\"https://api.apify.com/v2/acts\");'",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_i2_interpreter_naming_the_token_blocks(self):
+        for cmd in (
+            f"python3 -c \"import os; print(os.environ['{TOKEN}'])\"",
+            f"node -e 'console.log(process.env.{TOKEN})'",
+            f"ruby -e 'puts ENV[\"{TOKEN}\"]'",
+        ):
+            self.blocked(self.bash(cmd), TOKEN, cmd)
+
+    def test_i2_secret_exec_with_the_token_still_only_asks(self):
+        for cmd in (
+            f"secret exec {TOKEN}=widgets-apify -- widgets refresh reviews",
+            f"secret exec {TOKEN}=widgets-apify -- python3 -m nix_apify.cli refresh reviews",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_i2_interpreters_elsewhere_pass(self):
+        for cmd in ("python3 -c 'print(1)'", "node -e 'console.log(2)'", "echo api.apify.com", "python3 -m json.tool x.json"):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_i3_apify_cli_remote_runs_block(self):
+        for cmd in (
+            "apify actors start example/widgets",
+            "apify actor start example/widgets",
+            "apify start example/widgets",
+            "apify task run t1",
+            "apify tasks run t1",
+        ):
+            self.blocked(self.bash(cmd), "blocked", cmd)
+
+    def test_i3_apify_cli_push_and_build_ask(self):
+        for cmd in ("apify push", "apify actors push", "apify actor push", "apify actors build", "apify actor build"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_m1_quoted_and_escaped_program_names(self):
+        for cmd, phrase in (
+            ('"curl" https://api.apify.com/v2/acts', "api.apify.com"),
+            ("\\curl https://api.apify.com/v2/acts", "api.apify.com"),
+            ("curl${IFS}https://api.apify.com/v2/acts", "api.apify.com"),
+            ("curl$IFS'https://api.apify.com/v2/acts'", "api.apify.com"),
+            ('"apify" call example~widgets', "apify call"),
+            ("\\apify call example~widgets", "apify call"),
+        ):
+            self.blocked(self.bash(cmd), phrase, cmd)
+        for cmd in ('"widgets" refresh reviews', "\\widgets refresh reviews", "widgets${IFS}run reviews"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_m2_abbreviated_harness_option_asks(self):
+        for cmd in (
+            "widgets --harn x.toml refresh reviews",
+            "widgets --ha=x.toml run reviews",
+            "widgets --h x.toml run reviews",
+            "nix-apify --harnes=x.toml ledger resolve RUN1",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_m3_core_script_and_package_forms_ask(self):
+        for cmd in (
+            "python3 src/nix_apify/cli.py refresh reviews",
+            "python3 ./nix_apify/__main__.py run reviews",
+            "python -m nix_apify run reviews",
+            "python3 -m nix_apify --harness h.toml ledger resolve RUN1",
+        ):
+            self.asked(self.bash(cmd), cmd)
 
 
 # ── profile-author edit scope (Task 4) ───────────────────────────────────────────────────────
