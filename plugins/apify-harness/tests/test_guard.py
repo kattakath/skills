@@ -1,0 +1,480 @@
+"""Hook cases for the apify-harness gates, driven as Claude Code drives them: JSON on stdin, exit code +
+stdout/stderr out. Stdlib only, no network. The consumer is synthetic (fixtures/harness.toml, a "widgets"
+catalogue) and its CLI is fixtures/stubcli, which reproduces the core's measured `validate` outcomes (see its
+docstring).
+
+Every outcome is asserted in full, never by exit code alone: a missing guard.py also exits 2 (CPython's
+"can't open file"), and so does the guard's own fail-closed `hook error` path, so a bare `returncode == 2`
+would pass for a broken hook."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE.parent
+GUARD = PLUGIN / "hooks" / "guard.py"
+RUN = PLUGIN / "hooks" / "run"
+FIXTURES = HERE / "fixtures"
+HARNESS = (FIXTURES / "harness.toml").read_text(encoding="utf-8")
+TOKEN = "WIDGETS_APIFY_TOKEN"
+AGENT = "apify-harness:profile-author"
+PROFILE = json.dumps({"schema": "profile_review.v1", "actor": "example~widgets", "verdict": "ok"})
+
+
+class Hook(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ah-guard-")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.proj = self.tmp / "proj"
+        self.proj.mkdir()
+        (self.proj / "harness.toml").write_text(HARNESS, encoding="utf-8")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "python3").symlink_to(sys.executable)  # the stub's `#!/usr/bin/env python3`
+        (self.bin / "widgets").symlink_to(FIXTURES / "stubcli")
+        self.data = self.tmp / "data"
+        self.state = self.tmp / "state"
+        self.env = {
+            "PATH": str(self.bin),  # hermetic: a real core on this machine's PATH must not answer
+            "HOME": str(self.tmp),
+            "CLAUDE_PROJECT_DIR": str(self.proj),
+            "EXAMPLE_DATA": str(self.data),
+            "EXAMPLE_STATE": str(self.state),
+        }
+
+    def run_gate(self, gate, payload, drop=(), **env):
+        e = {k: v for k, v in {**self.env, **env}.items() if k not in drop}
+        return subprocess.run(
+            [sys.executable, "-I", str(GUARD), gate],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=e,
+            timeout=60,
+        )
+
+    # ── the three outcomes, each asserted in full ──
+
+    def blocked(self, r, phrase, msg=None):
+        self.assertEqual(r.returncode, 2, (msg, r.stdout, r.stderr))
+        self.assertIn(phrase, r.stderr, msg)
+        self.assertNotIn("hook error", r.stderr, msg)
+        self.assertEqual(r.stdout, "", msg)
+
+    def asked(self, r, msg=None):
+        self.assertEqual(r.returncode, 0, (msg, r.stderr))
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], "PreToolUse", msg)
+        self.assertEqual(out["permissionDecision"], "ask", msg)
+        self.assertTrue(out["permissionDecisionReason"], msg)
+        return out["permissionDecisionReason"]
+
+    def passed(self, r, msg=None):
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), msg)
+
+    # ── events ──
+
+    def bash(self, cmd, **kw):
+        return self.run_gate("bash", {"tool_name": "Bash", "tool_input": {"command": cmd}}, **kw)
+
+    def write(self, path, key="file_path", **kw):
+        return self.run_gate("write", {"tool_name": "Write", "tool_input": {key: str(path), "content": "x"}}, **kw)
+
+    def mcp(self, name, **kw):
+        return self.run_gate("mcp", {"tool_name": name, "tool_input": {}}, **kw)
+
+    def stop(self, message, active=False, **kw):
+        ev = {"hook_event_name": "SubagentStop", "agent_type": AGENT,
+              "stop_hook_active": active, "last_assistant_message": message}  # fmt: skip
+        return self.run_gate("subagent", ev, **kw)
+
+    def harness(self, text):
+        (self.proj / "harness.toml").write_text(text, encoding="utf-8")
+
+
+# ── Bash: blocks ─────────────────────────────────────────────────────────────────────────────
+
+
+class BashBlocks(Hook):
+    def test_http_client_to_the_apify_api_blocks(self):
+        for cmd in (
+            "curl -s https://api.apify.com/v2/acts",
+            "wget -qO- 'https://api.apify.com/v2/users/me'",
+            "http GET api.apify.com/v2/acts",
+            "https api.apify.com/v2/acts",
+            "xh api.apify.com/v2/acts",
+            "/usr/bin/curl https://API.APIFY.COM/v2/acts",
+            "cd sub && curl https://api.apify.com/v2/acts",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_quoted_breaks_do_not_split_client_from_host(self):
+        """A `$(…)` or a quoted `&` inside the curl call must not cut the segment between client and host."""
+        for cmd in (
+            'curl -H "X-Run: $(date)" https://api.apify.com/v2/acts',
+            "curl -d 'a=1&b=2' https://api.apify.com/v2/acts",
+            "curl `echo -s` https://api.apify.com/v2/acts",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_apify_cli_direct_call_blocks(self):
+        for cmd in (
+            "apify call example~widgets",
+            "apify actor call example~widgets --input-file in.json",
+            "apify actors call example~widgets",
+            "npx apify call example~widgets",
+        ):
+            self.blocked(self.bash(cmd), "apify call", cmd)
+
+    def test_token_env_expansion_blocks(self):
+        for cmd in (
+            f"echo ${TOKEN}",
+            f'echo "${{{TOKEN}}}"',
+            f"x=${{{TOKEN}:-none}}; echo $x",
+            f"printenv {TOKEN}",
+            f"printenv -0 {TOKEN} | wc -c",
+        ):
+            self.blocked(self.bash(cmd), TOKEN, cmd)
+
+    def test_token_rule_reads_token_env_from_the_harness(self):
+        """token_env is non-default in the fixture: the default name passes, a longer name passes."""
+        for cmd in ("echo $APIFY_TOKEN", f"echo ${TOKEN}_HINT", "printenv HOME"):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_token_env_defaults_to_APIFY_TOKEN(self):
+        self.harness(HARNESS.replace(f'token_env = "{TOKEN}"\n', ""))
+        self.blocked(self.bash("echo $APIFY_TOKEN"), "APIFY_TOKEN")
+        self.passed(self.bash(f"echo ${TOKEN}"))
+
+    def test_block_beats_ask(self):
+        for cmd, phrase in (
+            ("widgets run reviews && curl https://api.apify.com/v2/acts", "api.apify.com"),
+            (f"widgets refresh reviews; echo ${TOKEN}", TOKEN),
+            ("apify push && apify call example~widgets", "apify call"),
+        ):
+            self.blocked(self.bash(cmd), phrase, cmd)
+
+
+# ── Bash: asks ───────────────────────────────────────────────────────────────────────────────
+
+
+class BashAsks(Hook):
+    def test_bare_paid_verbs_ask(self):
+        for cmd in ("widgets run reviews", "widgets refresh reviews", "widgets ledger resolve RUN1"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_harness_option_before_the_verb_asks(self):
+        for cmd in (
+            "widgets --harness harness.toml run reviews",
+            "widgets --harness=other.toml refresh reviews",
+            "widgets --harness h.toml ledger resolve RUN1",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_core_binary_and_module_forms_ask(self):
+        for cmd in (
+            "nix-apify --harness harness.toml run reviews",
+            "python3 -m nix_apify.cli refresh reviews",
+            "python -m nix_apify.cli ledger resolve RUN1",
+            "./bin/widgets run reviews",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_nix_run_cli_app_asks(self):
+        for cmd in (
+            "nix run .#widgets -- run reviews",
+            "nix run github:example/widgets#widgets -- --harness h.toml refresh reviews",
+            "nix run .#widgets -- ledger resolve RUN1",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_nix_run_refresh_app_asks(self):
+        for cmd in (
+            "nix run .#refresh -- reviews",
+            "nix run .#apps.aarch64-darwin.refresh -- reviews",
+            "nix run .#packages.x86_64-linux.refresh",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_refresh_binary_asks(self):
+        for cmd in ("widgets-refresh reviews", "./result/bin/widgets-refresh reviews"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_ledger_resolve_asks(self):
+        reason = self.asked(self.bash("widgets ledger resolve RUN1 --paid"))
+        self.assertIn("ledger resolve", reason)
+
+    def test_apify_push_asks(self):
+        for cmd in ("apify push", "cd actor && apify push --force"):
+            self.asked(self.bash(cmd), cmd)
+
+
+# ── Bash: must pass ──────────────────────────────────────────────────────────────────────────
+
+
+class BashPasses(Hook):
+    def test_free_verbs_pass(self):
+        for cmd in (
+            "widgets plan reviews",
+            "widgets --harness h.toml plan reviews",
+            "widgets profile check",
+            "widgets profile add reviews",
+            "widgets ledger",
+            "widgets ledger reconcile",
+            "widgets spend",
+            "widgets fetch RUN1",
+            "widgets normalize reviews",
+            "nix run .#widgets -- plan reviews",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_refresh_lookalikes_pass(self):
+        for cmd in ("nix run .#refresh-docs", "widgets-refreshed", "echo refresh"):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_local_apify_run_passes(self):
+        self.passed(self.bash("apify run --purge"))
+
+    def test_plain_http_elsewhere_passes(self):
+        for cmd in (
+            "curl https://www.example.invalid/",
+            "echo api.apify.com",
+            "echo https://api.apify.com/v2/acts",
+            "curl https://www.example.invalid/ ; echo api.apify.com",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+
+# ── Write / Edit ─────────────────────────────────────────────────────────────────────────────
+
+
+class Write(Hook):
+    def test_data_root_blocks(self):
+        self.blocked(self.write(self.data / "raw" / "run1.json"), "EXAMPLE_DATA")
+
+    def test_state_root_blocks(self):
+        self.blocked(self.write(self.state / "ledger.json"), "EXAMPLE_STATE")
+
+    def test_notebook_path_is_checked(self):
+        self.blocked(self.write(self.data / "a.ipynb", key="notebook_path"), "EXAMPLE_DATA")
+
+    def test_tilde_in_a_root_is_expanded(self):
+        r = self.write(self.tmp / "d2" / "x.json", EXAMPLE_DATA="~/d2")
+        self.blocked(r, "EXAMPLE_DATA")
+
+    def test_jsonl_in_the_project_blocks_any_case(self):
+        for name in ("rows.jsonl", "out/Items.JSONL"):
+            self.blocked(self.write(self.proj / name), "jsonl", name)
+
+    def test_ordinary_files_pass(self):
+        self.passed(self.write(self.proj / "README.md"))
+        self.passed(self.write(self.tmp / "elsewhere" / "rows.jsonl"))
+
+    def test_unset_roots_skip_their_check_but_jsonl_still_applies(self):
+        drop = ("EXAMPLE_DATA", "EXAMPLE_STATE")
+        self.passed(self.write(self.data / "raw" / "run1.json", drop=drop))
+        self.passed(self.write(self.state / "ledger.json", drop=drop))
+        self.blocked(self.write(self.proj / "rows.jsonl", drop=drop), "jsonl")
+
+    def test_missing_path_blocks(self):
+        r = self.run_gate("write", {"tool_name": "Write", "tool_input": {"content": "x"}})
+        self.blocked(r, "no file path")
+
+
+# ── MCP ──────────────────────────────────────────────────────────────────────────────────────
+
+BLOCKED_MCP = (
+    "mcp__claude_ai_apify__call-actor",
+    "mcp__apify__get-dataset-items",
+    "apify__call-actor",
+    "apify__get-dataset-items",
+    "mcp__apify__call-actor-mcp-tool",
+    "mcp__claude_ai_apify__send-server-actor-request",
+    "mcp__plugin_apify_apify__call-actor",
+)
+
+
+class Mcp(Hook):
+    def test_paid_and_bulk_apify_tools_block_in_both_name_forms(self):
+        for name in BLOCKED_MCP:
+            self.blocked(self.mcp(name), name.rsplit("__", 1)[1], name)
+
+    def test_recon_tools_pass_in_both_name_forms(self):
+        for name in (
+            "mcp__claude_ai_apify__search-actors",
+            "mcp__apify__fetch-actor-details",
+            "apify__search-apify-docs",
+            "apify__fetch-apify-docs",
+            "mcp__claude_ai_apify__get-actor-run",
+        ):
+            self.passed(self.mcp(name), name)
+
+    def test_a_non_apify_mcp_tool_passes(self):
+        for name in ("mcp__claude_ai_Slack__slack_send_message", "mcp__widgets__call-actor"):
+            self.passed(self.mcp(name), name)
+
+    def test_mcp_outside_a_consumer_passes(self):
+        (self.proj / "harness.toml").unlink()
+        for name in BLOCKED_MCP:
+            self.passed(self.mcp(name), name)
+
+
+# ── Harness presence and health ──────────────────────────────────────────────────────────────
+
+
+class Harness(Hook):
+    def test_no_harness_toml_passes_through(self):
+        (self.proj / "harness.toml").unlink()
+        self.passed(self.bash("curl https://api.apify.com/v2/acts && widgets run reviews"))
+        self.passed(self.write(self.proj / "rows.jsonl"))
+        self.passed(self.mcp("mcp__claude_ai_apify__call-actor"))
+        self.passed(self.stop("prose, not JSON"))
+
+    def test_broken_harness_toml_fails_closed(self):
+        cases = {
+            "bad TOML": "[consumer\ncli = ",
+            "no [consumer]": "[budget]\nmonthly_usd = 5.0\n",
+            "malformed cli": HARNESS.replace('cli = "widgets"', 'cli = "Widgets!"'),
+            "malformed token_env": HARNESS.replace(f'token_env = "{TOKEN}"', 'token_env = "lower"'),
+            "missing data_env": HARNESS.replace('data_env = "EXAMPLE_DATA"\n', ""),
+        }
+        for label, text in cases.items():
+            self.harness(text)
+            self.blocked(self.bash("ls"), "harness.toml", label)
+            self.blocked(self.write(self.proj / "README.md"), "harness.toml", label)
+            self.blocked(self.mcp("mcp__claude_ai_apify__search-actors"), "harness.toml", label)
+
+    def test_broken_harness_does_not_touch_non_apify_mcp_tools(self):
+        """The MCP gate decides by name first (ruling 5): a broken harness only blocks apify tools."""
+        self.harness("[consumer\n")
+        self.passed(self.mcp("mcp__claude_ai_Slack__slack_send_message"))
+
+    def test_harness_file_override(self):
+        (self.proj / "harness.toml").unlink()
+        r = self.bash("curl https://api.apify.com/v2/acts", APIFY_HARNESS_FILE=str(FIXTURES / "harness.toml"))
+        self.blocked(r, "api.apify.com")
+
+    def test_harness_file_override_naming_a_missing_file_fails_closed(self):
+        (self.proj / "harness.toml").unlink()
+        self.blocked(self.bash("ls", APIFY_HARNESS_FILE=str(self.tmp / "nope.toml")), "nope.toml")
+
+    def test_cwd_is_the_project_root_without_CLAUDE_PROJECT_DIR(self):
+        r = subprocess.run(
+            [sys.executable, "-I", str(GUARD), "bash"],
+            input=json.dumps({"tool_input": {"command": "widgets run reviews"}}),
+            capture_output=True, text=True, timeout=60, cwd=self.proj,
+            env={k: v for k, v in self.env.items() if k != "CLAUDE_PROJECT_DIR"},
+        )  # fmt: skip
+        self.asked(r)
+
+    def test_unreadable_event_fails_closed(self):
+        r = subprocess.run(
+            [sys.executable, "-I", str(GUARD), "bash"],
+            input="not json", capture_output=True, text=True, timeout=60, env=self.env,
+        )  # fmt: skip
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("failing closed", r.stderr)
+
+
+# ── hooks/run (the POSIX wrapper) ────────────────────────────────────────────────────────────
+
+
+class RunWrapper(Hook):
+    def entry(self, *, project, path, **env):
+        return subprocess.run(
+            ["/bin/sh", str(RUN), "bash"],
+            input=json.dumps({"tool_input": {"command": "widgets run reviews"}}),
+            capture_output=True, text=True, timeout=60,
+            env={"PATH": path, "HOME": str(self.tmp), "CLAUDE_PROJECT_DIR": str(project), **env},
+        )  # fmt: skip
+
+    def test_no_python3_and_no_harness_passes(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        self.passed(self.entry(project=plain, path=str(empty)))
+
+    def test_no_python3_with_a_harness_fails_closed(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        self.blocked(self.entry(project=self.proj, path=str(empty)), "python3")
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        r = self.entry(project=plain, path=str(empty), APIFY_HARNESS_FILE=str(FIXTURES / "harness.toml"))
+        self.blocked(r, "python3")
+
+    def test_with_python3_it_runs_the_guard(self):
+        r = self.entry(project=self.proj, path=f"{self.bin}:/usr/bin:/bin")
+        self.asked(r)
+
+
+# ── SubagentStop(apify-harness:profile-author) ───────────────────────────────────────────────
+
+
+class Subagent(Hook):
+    def test_valid_profile_review_may_stop(self):
+        seen = self.tmp / "stdin.txt"
+        r = self.stop(PROFILE, STUB_MODE="valid", STUB_STDIN_OUT=str(seen))
+        self.passed(r)
+        self.assertEqual(seen.read_text(encoding="utf-8"), PROFILE)
+
+    def test_invalid_blocks_once_with_the_validator_tail(self):
+        r = self.stop(PROFILE, STUB_MODE="invalid")
+        self.blocked(r, "profile_review.v1")
+        self.assertIn("record 1:", r.stderr)
+
+    def test_invalid_after_the_retry_may_stop(self):
+        r = self.stop(PROFILE, active=True, STUB_MODE="invalid")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("profile_review.v1", r.stderr)
+
+    def test_empty_message_is_invalid(self):
+        self.blocked(self.stop("", STUB_MODE="valid"), "profile_review.v1")
+
+    def test_core_without_validate_is_skew_and_allows_with_one_line(self):
+        """The measured core today (stub default `noverb`): exit 2 like an invalid record, told apart by text."""
+        r = self.stop("prose, not JSON")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        msg = json.loads(r.stdout)["systemMessage"]
+        self.assertEqual(msg.count("\n"), 0)
+        self.assertIn("profile_review.v1", msg)
+
+    def test_skew_text_inside_a_record_line_is_not_skew(self):
+        """Only the core's own argparse line counts: an agent cannot buy a pass by quoting it."""
+        bad = self.tmp / "echo-cli"
+        bad.write_text(
+            "#!/bin/sh\ncat >/dev/null\n"
+            "echo \"record 1: notes: widgets: error: argument command: invalid choice: 'validate'\" >&2\n"
+            "echo \"record 1: notes: unknown contract 'profile_review.v1'\" >&2\nexit 2\n"
+        )
+        bad.chmod(0o755)
+        (self.bin / "widgets").unlink()
+        (self.bin / "widgets").symlink_to(bad)
+        self.blocked(self.stop(PROFILE, PATH=f"{self.bin}:/bin:/usr/bin"), "profile_review.v1")
+
+    def test_no_cli_on_path_is_invalid_never_a_trap(self):
+        (self.bin / "widgets").unlink()
+        self.blocked(self.stop(PROFILE), "not on PATH")
+        r = self.stop(PROFILE, active=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_nix_apify_is_the_fallback_cli(self):
+        (self.bin / "widgets").unlink()
+        (self.bin / "nix-apify").symlink_to(FIXTURES / "stubcli")
+        self.passed(self.stop(PROFILE, STUB_MODE="valid"))
+
+    def test_broken_harness_blocks_once_never_a_trap(self):
+        self.harness("[consumer\n")
+        self.blocked(self.stop(PROFILE, STUB_MODE="valid"), "harness.toml")
+        r = self.stop(PROFILE, active=True, STUB_MODE="valid")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
