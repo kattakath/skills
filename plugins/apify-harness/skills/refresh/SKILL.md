@@ -24,7 +24,7 @@ the ledger. `<cli>` is `harness.toml [consumer] cli`.
    wants a new paid run of the same plan.
 3. **Report counts and paths only.** The output lines are `run:`, `charged:` (with the projection),
    `fetched:`, `kept:`, `rejected <reason>: N`, `raw:` and `records:`. Relay them. Add `--json`
-   for a summary under 1 KB.
+   for a small JSON summary.
 
 ## Never read rows into context
 
@@ -65,10 +65,9 @@ settles money, so the hook asks, and it is the operator's call.
 
 ## Spend
 
-- `<cli> spend` gives $ per profile for the month.
-- `<cli> ledger` gives monthly totals and open runs.
-
-Both are offline.
+- `<cli> spend` gives $ per profile for the month (offline).
+- `<cli> ledger` gives monthly totals and open runs (offline).
+- `ledger reconcile` and `ledger resolve --run-id` call the API.
 
 ## Don'ts
 

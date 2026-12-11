@@ -18,7 +18,10 @@ Actor owner can ship a new build, change the input or output schema, or re-price
 
 `<cli> profile check` checks every lock. `<cli> profile check <slug> …` checks only those slugs.
 
-- It makes GET calls only. It needs the token in the CLI's environment and the network.
+- It makes GET calls only and needs the network.
+- It needs the token already in the CLI's environment: only `nix run .#refresh` injects the token
+  itself. The operator supplies it, and never as a `$<token_env>` expansion on a command line,
+  which the hook blocks.
 - It prints one line per slug, `<slug>: ok` or `<slug>: drift: <field>, <field>`. Exit 0 means
   all ok, and exit 5 means at least one drifted. `--json` gives `{"checked", "drift", "drift_total"}`.
 - No locks means `no locks found`, with no network call.
@@ -33,7 +36,7 @@ The output names lock fields, not a textual diff. Each field means:
 | `build` | a newer build is tagged, or the pinned build is gone | a gone build cannot run: re-lock |
 | `input_schema` | the pinned build's input schema hash changed | aliases may point at removed or renamed properties |
 | `output_schema` | the pinned build's dataset schema hash changed | `[map]` sources may be gone: rows reject as `transform:<field>` or miss required fields |
-| `pricing_model` | no longer pay-per-event | exit 4 on any run; the Actor cannot stay |
+| `pricing_model` | no longer pay-per-event | a run refuses (exit 5); the Actor cannot stay under this harness |
 | `events` | an event was added or removed, or its price moved (up or down) | the projected cost is wrong |
 | `price_tier`, `start_fee`, `minimal_max_total_charge_usd` | the pricing details moved | the cap may now be below the Actor's minimum (exit 3) |
 
