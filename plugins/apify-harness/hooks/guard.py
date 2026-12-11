@@ -2,13 +2,15 @@
 Apify harness core (it declares a harness.toml at its root). Stdlib only; every name a rule uses comes
 from that harness.toml. The plugin only gates; the core CLI enforces the caps. One file, one entry per event:
 
-  guard.py bash      PreToolUse(Bash)                         no direct Apify API, no `apify call`, no token
-                                                              expansion; ask before the paid / money verbs
-  guard.py write     PreToolUse(Write|Edit|MultiEdit|NotebookEdit)  no hand-written data/state, no .jsonl in the repo
-  guard.py mcp       PreToolUse(mcp__.*|.*__.*)               block Apify MCP tools that start paid runs or pull rows
+  guard.py bash      PreToolUse(Bash)                         no direct Apify API (HTTP client or interpreter),
+                                                              no Apify CLI remote run, no token expansion;
+                                                              ask before the paid / money verbs and a push/build
+  guard.py write     PreToolUse(Write|Edit|MultiEdit|NotebookEdit)  no hand-written data/state, no .jsonl in the repo,
                                                               and, from the profile-author, only an in-scope Edit
                                                               ([map], [map.drop], [input.aliases]) of an existing
                                                               actors/<slug>.toml
+  guard.py mcp       PreToolUse(mcp__.*|.*__.*)               block Apify MCP tools that start paid runs or pull
+                                                              rows / records into the conversation
   guard.py substart  SubagentStart(apify-harness:profile-author)  snapshot actors/*.toml minus that scope (never blocks)
   guard.py subagent  SubagentStop(apify-harness:profile-author)  nothing outside that scope changed since the
                                                               snapshot, and the answer validates as profile_review.v1
@@ -40,12 +42,12 @@ CLI = r"[a-z][a-z0-9-]*"
 CONSUMER_KEYS = ("cli", "env_prefix", "data_env", "state_env")  # required by harness.v1
 DEFAULT_TOKEN_ENV = "APIFY_TOKEN"
 CONTRACT = "profile_review.v1"
-# Apify MCP tools that start paid work outside the caps, or pull dataset rows into context (ruling 5, plus the
-# lead's fix-round-1 ruling: `apify--web-fetch` / `apify--web-search` run paid Actors too).
-MCP_BLOCKED = frozenset(
-    {"call-actor", "call-actor-mcp-tool", "send-server-actor-request", "get-dataset-items",
-     "apify--web-fetch", "apify--web-search"}
-)  # fmt: skip
+# Apify MCP tools (names compared lower-case). These start paid Actor work outside the caps and the ledger; so
+# does EVERY tool named `{username}--{actor-name}`: each Actor selected on the Apify MCP server becomes a
+# dedicated tool of that name (Apify docs, platform/agents/mcp), `apify--web-fetch` / `apify--web-search` included.
+MCP_PAID = frozenset({"call-actor", "call-actor-mcp-tool", "send-server-actor-request"})
+# These pull stored rows or records into the conversation (the CLI's `fetch` keeps them out of context).
+MCP_ROWS = frozenset({"get-dataset-items", "get-key-value-store-record"})
 
 
 class HarnessError(Exception):
@@ -132,6 +134,17 @@ SEGMENT_BREAK = re.compile(r"\|\|?|&&|&(?=\s|$)|;|\n")
 # A quote counts too, so `bash -c "curl …"` is seen.
 HTTP_CLIENT = re.compile(r"(?:^|[\s/(`'\"])(?:curl|wget|https?|xh)(?=\s|$)")
 APIFY_API = re.compile(r"api\.apify\.com", re.I)
+# An interpreter in command position: code it runs (`-c`, `-e`, `eval`, `-r`) can call the API or read the token.
+INTERPRETER = re.compile(r"(?:^|[\s/(`'\"])(?:python[\d.]*|node(?:js)?|deno|bun|ruby|perl|php)(?=\s|$)")
+
+
+def normalised(cmd: str) -> str:
+    """A second view of `cmd` for matching: `${IFS}` / `$IFS` read as a space, a backslash before a letter
+    dropped (`\\curl`), and a quoted single word unquoted (`"curl"`, `'apify'`). Rules run on BOTH views, so
+    this can only make a check stricter."""
+    s = re.sub(r"\$\{IFS\}|\$IFS(?![A-Za-z0-9_])", " ", cmd)
+    s = re.sub(r"\\(?=[A-Za-z])", "", s)
+    return re.sub(r"(['\"])([\w./-]+)\1", r"\2", s)
 # The command position of a program name: start, a separator, a path, an opening paren / backtick, or a
 # quote (`sh -c 'apify call …'`, `nix-shell --run "widgets run …"`).
 AT = r"(?:^|(?<=[\s;&|(`/'\"]))"
@@ -148,6 +161,13 @@ def mask_quotes(cmd: str) -> str:
     return QUOTED.sub(lambda m: "_" * len(m.group(0)), cmd)
 
 
+def segment_span(cmd: str, at: int) -> tuple[int, int]:
+    masked = mask_quotes(cmd)
+    start = max((b.end() for b in SEGMENT_BREAK.finditer(masked, 0, at)), default=0)
+    nxt = SEGMENT_BREAK.search(masked, at)
+    return start, nxt.start() if nxt else len(cmd)
+
+
 def segment(cmd: str, at: int) -> str:
     """The segment of `cmd` holding position `at`: breaks are found on the quote-masked text, the slice is
     taken from the real one. Text-only otherwise: what a script, alias, function, variable or xargs runs is
@@ -162,13 +182,14 @@ def money_verb(cmd: str, cli: str) -> re.Match | None:
     """`<cli>` / `nix-apify` / `python3 -m nix_apify.cli` / `nix run <flake>#<cli> --`, an optional
     `--harness FILE`, then `run`, `refresh` or `ledger resolve`."""
     q = re.escape(cli)
-    # Any interpreter name: python, python3, python3.12.
-    direct = rf"{AT}(?:{q}|nix-apify|python[\d.]*\s+-m\s+nix_apify\.cli)"
+    # Any interpreter name (python, python3, python3.12), running the core as a module or as its script.
+    core = r"python[\d.]*\s+(?:-[A-Za-z]+\s+)*(?:-m\s+nix_apify(?:\.cli|\.__main__)?(?![\w.])|\S*nix_apify/(?:cli|__main__)\.py)"
+    direct = rf"{AT}(?:{q}|nix-apify|{core})"
     # `--` is optional: `nix run` forwards the positional arguments after the installable to the program. The
     # installable may be quoted (`".#widgets"`), so a closing quote may follow the name.
     app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])[\"']?(?:[^;&|\n]*?\s--)?"
-    # The --harness value may be quoted, spaces and all.
-    harness = r"""(?:\s+--harness(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+))?"""
+    # --harness, or any prefix argparse accepts for it (`--h`, `--harn`, …), and a value that may be quoted.
+    harness = r"""(?:\s+--h(?:a(?:r(?:n(?:e(?:ss?)?)?)?)?)?(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+))?"""
     return re.search(rf"(?:{direct}|{app}){harness}\s+(run|refresh|ledger\s+resolve)(?![\w-])", cmd)
 
 
@@ -185,27 +206,45 @@ def bash(event: dict) -> None:
     if c is None:
         raise SystemExit(0)
     # A backslash-newline is one shell line: fold it first, so a continuation cannot split a rule's match.
-    cmd = re.sub(r"\\\r?\n", " ", event["tool_input"]["command"])
-    cli, token = c["cli"], c["token_env"]
-    # Blocks first (ruling 7): a line holding a blocked and an asked command blocks.
+    raw = re.sub(r"\\\r?\n", " ", event["tool_input"]["command"])
+    views = [raw] + [v for v in (normalised(raw),) if v != raw]
+    # Every block is checked (on every view) before any ask: a line holding both blocks.
+    for cmd in views:
+        bash_blocks(cmd, c["cli"], c["token_env"])
+    for cmd in views:
+        bash_asks(cmd, c["cli"])
+    raise SystemExit(0)
+
+
+def bash_blocks(cmd: str, cli: str, token: str) -> None:
     for m in APIFY_API.finditer(cmd):
-        if HTTP_CLIENT.search(segment(cmd, m.start())):
+        seg = segment(cmd, m.start())
+        if HTTP_CLIENT.search(seg) or INTERPRETER.search(seg):
             block(
-                "blocked: direct HTTP to the Apify API (api.apify.com). Every paid call goes through "
-                f"`{cli}`, which plans it, caps its spend and records it in the ledger."
+                "blocked: direct HTTP to the Apify API (api.apify.com), by an HTTP client or an interpreter. Every "
+                f"paid call goes through `{cli}`, which plans it, caps its spend and records it in the ledger."
             )
-    if re.search(rf"{AT}apify\s+(?:actors?\s+)?call(?![\w-])", cmd):
+    if re.search(rf"{AT}apify\s+(?:(?:actors?\s+)?(?:call|start)|tasks?\s+run)(?![\w-])", cmd):
         block(
-            "blocked: `apify call` runs an Actor directly, outside the budget caps and the ledger. "
-            f"Plan it with `{cli} plan`, then `{cli} run` (which asks the operator)."
+            "blocked: `apify call`, `apify actors start` and `apify task run` run an Actor remotely, outside the "
+            f"budget caps and the ledger. Plan it with `{cli} plan`, then `{cli} run` (which asks the operator)."
         )
-    if re.search(rf"\$\{{?{token}(?![A-Za-z0-9_])", cmd) or re.search(
-        rf"\bprintenv\b[^;&|\n]*?(?<![\w$]){token}(?![A-Za-z0-9_])", cmd
+    tok = rf"(?<![A-Za-z0-9_]){token}(?![A-Za-z0-9_])"
+    named_in_code = any(
+        re.search(tok, cmd[i.start() : segment_span(cmd, i.start())[1]]) for i in INTERPRETER.finditer(cmd)
+    )  # the token named AFTER an interpreter, in the code it runs (`os.environ[...]`, `process.env.X`)
+    if (
+        named_in_code
+        or re.search(rf"\$\{{?{token}(?![A-Za-z0-9_])", cmd)
+        or re.search(rf"\bprintenv\b[^;&|\n]*?(?<![\w$]){token}(?![A-Za-z0-9_])", cmd)
     ):
         block(
-            f"blocked: the command expands ${token}. Only `{cli}` reads it, from its environment; never "
-            "echo, log or pass it on a command line."
+            f"blocked: the command expands or reads ${token}. Only `{cli}` reads it, from its environment; never "
+            "echo, log, read it in a script or pass it on a command line."
         )
+
+
+def bash_asks(cmd: str, cli: str) -> None:
     if m := money_verb(cmd, cli):
         verb = " ".join(m.group(1).split())
         what = (
@@ -219,12 +258,11 @@ def bash(event: dict) -> None:
             f"This runs the refresh app, which calls `{cli} refresh` itself: a PAID Apify run within this "
             "project's budget caps. Approve only if the operator asked for THIS refresh."
         )
-    if re.search(rf"{AT}apify\s+push(?![\w-])", cmd):
+    if re.search(rf"{AT}apify\s+(?:actors?\s+)?(?:push|build)(?![\w-])", cmd):
         ask(
-            "`apify push` uploads and builds an Actor on the operator's Apify account (it can cost money and "
-            "changes what runs). Approve only if the operator asked for it."
+            "`apify push` / `apify actors build` uploads or builds an Actor on the operator's Apify account (it "
+            "can cost money and changes what runs). Approve only if the operator asked for it."
         )
-    raise SystemExit(0)
 
 
 # ── Write / Edit ─────────────────────────────────────────────────────────────────────────────
@@ -254,7 +292,7 @@ def write(event: dict) -> None:
     cli = c["cli"]
     for key, what in (("data_env", "data root"), ("state_env", "state root")):
         env = c[key]
-        root = os.environ.get(env)  # unset: this check is skipped (ruling 4)
+        root = os.environ.get(env)  # unset: this root is unknown here, so its check is skipped
         if root and _inside(path, Path(root).expanduser().resolve()):
             block(
                 f"blocked: {path} is under the {what} (${env}). Only `{cli}` writes there: append-only, "
@@ -471,8 +509,9 @@ def release(event: dict) -> None:
 
 
 def mcp(event: dict) -> None:
-    """Decide by name first (ruling 5): only an Apify server's tools are this gate's business, so a broken
-    harness never blocks an unrelated MCP tool."""
+    """Decide by name first: only an Apify server's tools are this gate's business, so a broken harness never
+    blocks an unrelated MCP tool. On an Apify server, everything not blocked below (search, details, docs, run
+    status, dataset schema) passes."""
     name = str(event.get("tool_name") or "").removeprefix("mcp__")
     if "__" not in name:
         raise SystemExit(0)
@@ -482,15 +521,19 @@ def mcp(event: dict) -> None:
     c = harness_or_block()
     if c is None:
         raise SystemExit(0)
-    if tool in MCP_BLOCKED:
+    low = tool.lower()
+    if low in MCP_PAID or low in MCP_ROWS or "--" in low:
+        why = (
+            "pulls stored rows or records into the conversation. "
+            if low in MCP_ROWS
+            else "starts paid work outside the budget caps and the ledger. "
+            if low in MCP_PAID
+            else "is a dedicated Actor tool ({username}--{actor}): it starts paid work outside the budget caps "
+            "and the ledger. "
+        )
         block(
-            f"blocked: the Apify MCP tool `{tool}` "
-            + (
-                "pulls dataset rows into the conversation. "
-                if tool == "get-dataset-items"
-                else "starts paid work outside the budget caps and the ledger. "
-            )
-            + f"Use `{c['cli']}` (plan, then run / fetch) instead; recon tools (search, details, docs) stay open."
+            f"blocked: the Apify MCP tool `{tool}` {why}Use `{c['cli']}` (plan, then run / fetch) instead; "
+            "recon tools (search, details, docs) stay open."
         )
     raise SystemExit(0)
 
