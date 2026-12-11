@@ -107,11 +107,13 @@ const num = (name, dflt) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v >= 0 ? v : dflt;
 };
+/** The hard cap on CI_WATCH_CEILING_S: every limit derived from it reads this. */
+const CEILING_MAX_S = 2700;
 const T = {
   appear: num("CI_WATCH_APPEAR_S", 180),
   settle: num("CI_WATCH_SETTLE_S", 90),
   poll: num("CI_WATCH_POLL_S", 20),
-  ceiling: Math.min(num("CI_WATCH_CEILING_S", 2700), 2700),
+  ceiling: Math.min(num("CI_WATCH_CEILING_S", CEILING_MAX_S), CEILING_MAX_S),
   jitter: num("CI_WATCH_JITTER_S", 10),
 };
 const RATE_FLOOR = num("CI_WATCH_RATE_FLOOR", 200);
@@ -363,7 +365,7 @@ const slug = (repo) => repo.replace(/\//g, "--");
 /** The directory where active watchers of one repo branch register their `since`. @param {Target} t */
 const activeDir = (t) => path.join(cacheDir(), `active-${slug(t.repo)}--${t.branch.replace(/\//g, "--")}`);
 /** A watcher's registration counts for at most the ceiling plus slack, so a crashed one ages out. */
-const ACTIVE_MAX_MS = (2700 + 600) * 1000;
+const ACTIVE_MAX_MS = (CEILING_MAX_S + 600) * 1000;
 
 /**
  * Every run on the repo's branch created since the EARLIEST active watcher's `since`: one
