@@ -51,8 +51,8 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
 | ii | ad-hoc `chrome.bookmarks` / CDP-bookmark code in a Bash segment, an MCP tool input (`evaluate_script`, `browser_evaluate`, …) or a script written to disk | `opera-bookmarks` verbs. A grep, git or read of the text passes, and so do this plugin's own source and `.md` files |
 | iii | `rm` of more ids than `guard.previewThreshold` (5) unless every id appeared in a `--json` output earlier in the session; `dedupe --apply` without a `dedupe <same folder> --json` preview; `rm`/`mv` with non-literal ids (`$(…)`, `$VAR`, xargs) | preview with `--json`, then pass the ids literally |
 
-- Golden cases: `tests/fixtures/guard-cases.tsv` (39 rows) plus recorder and settings cases
-  in `tests/guard-cases.js`, through the real hook entry: **52/52**.
+- Golden cases: `tests/fixtures/guard-cases.tsv` plus recorder and settings cases in
+  `tests/guard-cases.js`, through the real hook entry. The suite prints its own pass count.
 - **What counts as a preview:** an `opera-bookmarks … --json` run alone on its command line.
   Its ids are recorded from the JSON, or, when it was piped through `jq` etc., from every
   whole number it printed. A dedupe preview must be the bare JSON, so the ids it trashes
@@ -164,16 +164,13 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 
 ## Tests
 
-`bash plugins/opera-bookmarks/tests/run.sh` runs four suites:
-- `file-mode.sh`: 22/22, the synthetic `*.example.invalid` fixture moved from nix-config.
-- `doctor-audit.sh`: 23/23. It covers settings precedence, audit lines, doctor rows (incl. the
-  exit-3 remedy with and without `opera-cdp` on PATH), and a
-  `0.0.0.0` listener failing doctor.
-- `pipe-drain.sh`: 8/8 (since 1.1.1). A ~2.7 MB synthetic export goes through a slow pipe,
-  5 times per format, and must arrive byte for byte. A reader that stops early (`head -c`)
-  must cause no EPIPE noise and exit 0. 1.1.0 failed it: `process.exit()` dropped the
-  undrained pipe writes, cutting output at one pipe buffer.
-- `guard-cases.js`: 52/52.
-- The settings-table drift check.
+`bash plugins/opera-bookmarks/tests/run.sh` runs every suite. Its header comment is the
+one list of suites and what each covers, and each suite prints its own pass count, so this
+README keeps no counts to drift. Two notes the header does not carry:
+- `doctor-audit.sh` also covers the exit-3 remedy with and without `opera-cdp` on PATH, and
+  a `0.0.0.0` listener failing doctor.
+- `pipe-drain.sh` (since 1.1.1) sends a ~2.7 MB synthetic export through a slow pipe, 5 times
+  per format, and it must arrive byte for byte. 1.1.0 failed it: `process.exit()` dropped
+  the undrained pipe writes, cutting output at one pipe buffer.
 
 CI runs it in `validate.yml` ("opera-bookmarks cases") on Node 22.
