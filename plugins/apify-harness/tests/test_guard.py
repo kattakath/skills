@@ -122,6 +122,17 @@ class BashBlocks(Hook):
         ):
             self.blocked(self.bash(cmd), "api.apify.com", cmd)
 
+    def test_line_continuation_does_not_split_client_from_host(self):
+        self.blocked(self.bash("curl -s \\\n  https://api.apify.com/v2/acts"), "api.apify.com")
+
+    def test_quoted_commands_are_still_seen(self):
+        for cmd, phrase in (
+            ('bash -c "curl https://api.apify.com/v2/acts"', "api.apify.com"),
+            ("sh -c 'apify call example~widgets'", "apify call"),
+            ('git commit -m "curl api.apify.com"', "api.apify.com"),
+        ):
+            self.blocked(self.bash(cmd), phrase, cmd)
+
     def test_apify_cli_direct_call_blocks(self):
         for cmd in (
             "apify call example~widgets",
@@ -193,6 +204,19 @@ class BashAsks(Hook):
         ):
             self.asked(self.bash(cmd), cmd)
 
+    def test_nix_run_cli_app_without_double_dash_asks(self):
+        """`nix run` forwards the positional arguments after the installable to the program."""
+        for cmd in ("nix run .#widgets run reviews", "nix run .#apps.aarch64-darwin.widgets refresh reviews"):
+            self.asked(self.bash(cmd), cmd)
+
+    def test_quoted_and_continued_money_verbs_ask(self):
+        for cmd in (
+            'nix-shell --run "widgets run reviews"',
+            "widgets \\\n  refresh reviews",
+            "sh -c 'widgets-refresh reviews'",
+        ):
+            self.asked(self.bash(cmd), cmd)
+
     def test_nix_run_refresh_app_asks(self):
         for cmd in (
             "nix run .#refresh -- reviews",
@@ -245,6 +269,7 @@ class BashPasses(Hook):
             "curl https://www.example.invalid/",
             "echo api.apify.com",
             "echo https://api.apify.com/v2/acts",
+            'echo "https://api.apify.com/v2/acts"',
             "curl https://www.example.invalid/ ; echo api.apify.com",
         ):
             self.passed(self.bash(cmd), cmd)
@@ -372,6 +397,19 @@ class Harness(Hook):
         )  # fmt: skip
         self.asked(r)
 
+    def test_python_without_tomllib_cannot_read_a_harness(self):
+        """Ruling 3, in-process: on Python < 3.11 (no tomllib) a present harness is a HarnessError (blocks)."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ah_guard", GUARD)
+        assert spec is not None and spec.loader is not None
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        setattr(guard, "tomllib", None)
+        with self.assertRaises(guard.HarnessError) as e:
+            guard.consumer(self.proj / "harness.toml")
+        self.assertIn("tomllib", str(e.exception))
+
     def test_unreadable_event_fails_closed(self):
         r = subprocess.run(
             [sys.executable, "-I", str(GUARD), "bash"],
@@ -399,6 +437,16 @@ class RunWrapper(Hook):
         empty = self.tmp / "empty"
         empty.mkdir()
         self.passed(self.entry(project=plain, path=str(empty)))
+
+    def test_no_harness_never_starts_python(self):
+        """The MCP matcher fires on every MCP call in every project: without a harness, no python3 at all."""
+        trap = self.tmp / "trap"
+        trap.mkdir()
+        (trap / "python3").write_text("#!/bin/sh\necho started >&2\nexit 99\n")
+        (trap / "python3").chmod(0o755)
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        self.passed(self.entry(project=plain, path=f"{trap}:/usr/bin:/bin"))
 
     def test_no_python3_with_a_harness_fails_closed(self):
         empty = self.tmp / "empty"
