@@ -1,0 +1,19 @@
+#!/bin/sh
+# Hook entry point.
+#
+# No harness, nothing to guard: every rule comes from the project's harness.toml (or the file
+# APIFY_HARNESS_FILE names), and guard.py itself passes through without one. So when python3 is
+# missing, a project with no harness exits 0 here: the plugin stays harmless in every other
+# project (the MCP matcher fires on every MCP call) and on machines without Python 3.11+.
+#
+# With a harness, or with APIFY_HARNESS_FILE set (even to a missing file), it fails CLOSED
+# (exit 2) when python3 is missing: a hook command that merely errors would exit 127 and
+# Claude Code would let the tool call through.
+if ! command -v python3 >/dev/null 2>&1; then
+  if [ -z "${APIFY_HARNESS_FILE:-}" ] && [ ! -e "${CLAUDE_PROJECT_DIR:-$PWD}/harness.toml" ]; then
+    exit 0
+  fi
+  echo "apify-harness hook: python3 not on PATH and this project has a harness.toml; failing closed" >&2
+  exit 2
+fi
+exec python3 -I "$(dirname "$0")/guard.py" "$@"
