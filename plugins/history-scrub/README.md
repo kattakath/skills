@@ -16,6 +16,13 @@ history — and for the parts a rewrite cannot reach.
 - **What survives a rewrite**, per GitHub's own docs: read-only `refs/pull/*`, cached SHA
   views, PR "Files changed" and body edit history (GitHub Support), forks and clones. On
   GitLab, `refs/merge-requests/*` reject push-deletes even after the MR is deleted.
+- **Four measured census and rewrite traps:** git's own `-G`/`--grep` silently match nothing
+  for a `\b` pattern; a message-only scan misses old diff content and `refs/pull/*`; a
+  rewrite kills every commit SHA the docs cite unless it remaps them through filter-repo's
+  `commit-map`; `--replace-text` can join lines, so the rewrite uses a line-preserving
+  callback and a re-grep.
+- **An after-push checklist:** downstream lock-file pins, the GitHub Support request for
+  `refs/pull/*`, and the expected re-scan noise from range-scanning gates.
 - **A sandbox fallback:** `git filter-branch --tree-filter` over a branch, for agent sessions
   that cannot make the fresh clone git-filter-repo requires.
 

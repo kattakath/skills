@@ -27,16 +27,32 @@ the rewrite is the remediation.
 ## 1. Census — find every copy before touching anything
 
 ```bash
-git fetch origin
-git log --all -i -G '<term>' --format='%h %ad %s' --date=short   # diffs (content)
-git log --all -i --grep '<term>' --oneline                        # commit MESSAGES
-git log --all -i -G '<term>' --format='== %h' --name-only          # WHICH files
-git grep -i -c '<term>' origin/<default> -- .                      # live tree
+git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/pull/*:refs/remotes/origin/pull/*'
+# Messages AND diff content, every ref, one stream; the regex runs in GNU grep, not git:
+git log --all -p --text --format='@@COMMIT %H %ad%n%B' --date=short \
+  | grep -E -i '^@@COMMIT |<term-regex>' \
+  | awk '/^@@COMMIT /{c=$2" "$3; next} {print c" | "$0}'          # one line per hit
+git grep -i -c -E '<term-regex>' origin/<default> -- .            # live tree
 ```
 
-- **`-G` hits that `git show` does not print** are files git classes as binary, or very long
-  single-line files (minified HTML). Use `--name-only` to see which; do not conclude "false
-  positive" because the diff looks clean.
+- **Never let git run the regex.** git's own `--grep` and `-G` match **nothing**, with no
+  error, for a `\b` pattern on macOS: measured on git 2.56.1, `-G 'filter-repo'` found 1
+  commit and `-G '\bfilter-repo\b'` found 0; `-E --grep '\bscrub\b'` found 0 of 5. Pipe
+  `git log -p` / `git show` into GNU `grep -E` (or Python `re`) instead, and test the
+  pattern on one known hit before trusting a zero.
+- **Messages AND content, on EVERY ref.** A leak gate that scans commit messages is not a
+  census. Measured: the gate flagged 4 messages, while 10 older commits held the literal in
+  diff content, months back, plus `refs/pull/*` and side branches. Fetch `refs/pull/*` as
+  above, and include every branch and tag (`--all`).
+- **Census the SHAs the files cite.** Docs, changelogs and ADRs quote commit SHAs; every
+  commit the rewrite touches gets a new one, so each citation of it goes dead. List them
+  now: `git grep -n -o -E '\b[0-9a-f]{7,40}\b' origin/<default> -- '*.md'`, then keep each
+  that is an ancestor of `origin/<default>` but not of `<last-clean-sha>`
+  (`git merge-base --is-ancestor`): those are in the range. § 3 remaps them.
+- **Hits that `git show` does not print** are files git classes as binary, or very long
+  single-line files (minified HTML). Without `--text`, `git log -p` prints a binary file as
+  `Binary files differ` and the grep above misses it; do not conclude "false positive"
+  because the diff looks clean.
 - Also search the forge's text, which no rewrite touches: PR/MR titles, bodies, comments,
   review comments (`gh pr view <n> --json title,body,comments`), release notes, issues.
 - **Decide the range.** Older hits outside the change you are cleaning may have been
@@ -77,17 +93,50 @@ check in § 4.
 
    Replace with the SAME generic value the fix-forward used, so history and tip agree.
 
+3. **Rewrite line by line, not with `--replace-text`.** `--replace-text` runs over the whole
+   blob: where the literal wraps a line break (`<word>\n<word>`), a whitespace-tolerant
+   pattern swallows the newline and **joins two lines**. And a replacement can recombine
+   with the text beside it into a **new match**. Use a callback that keeps every newline:
+
+   ```bash
+   git filter-repo --blob-callback '
+     import re
+     pat = re.compile(rb"<term-regex>", re.I)
+     blob.data = b"\n".join(pat.sub(b"<new>", ln) for ln in blob.data.split(b"\n"))
+   ' --message-callback '
+     import re
+     return b"\n".join(re.sub(rb"<term-regex>", b"<new>", ln, flags=re.I)
+                        for ln in message.split(b"\n"))
+   '
+   ```
+
+   A literal split across two lines needs its own two-line rule, written so the line count
+   is unchanged. Then **re-grep** (§ 4): a hit the replacement created is caught only there.
+4. **Remap the SHAs the files cite**, in the same rewrite or as one fix-forward right after.
+   filter-repo writes `.git/filter-repo/commit-map` (a header line, then `old new` full
+   SHAs per commit). Replace each cited
+   SHA from § 1 with its new SHA **at the same length** it was cited (a 12-char cite stays
+   12). Measured: 23 cited SHAs in 17 docs went dead after one scrub, and a check that
+   resolves cited SHAs turned `main` red twice until they were remapped.
+
 ## 4. Prove it — three checks, all must pass
 
 ```bash
-git grep -i -c '<term>' $(git rev-list <last-clean-sha>..scrub) -- .   # expect: no output, exit 1
-git log --format=%B <last-clean-sha>..scrub | grep -ci '<term>'         # expect: 0
+git log --all -p --format='%H%n%B' | grep -E -i -c '<term-regex>'      # expect: 0 (GNU grep, § 1)
 git rev-parse <old-tip-sha>^{tree} scrub^{tree}                         # expect: the SAME hash twice
 git rev-parse 'scrub~<N>'                                               # expect: <last-clean-sha>
+git grep -h -o -E '\b[0-9a-f]{7,40}\b' scrub -- '*.md' | sort -u \
+  | while read -r s; do git cat-file -e "$s^{commit}" 2>/dev/null || echo "DEAD $s"; done
+                                                                        # expect: no DEAD line
 ```
 
-An identical tip tree proves the rewrite changed history and nothing the code does. If the
-trees differ, stop: the fix-forward and the rewrite disagree.
+- An identical tip tree proves the rewrite changed history and nothing the code does. If the
+  trees differ, stop: the fix-forward and the rewrite disagree.
+- **Exception: the SHA remap (§ 3.4).** When the remap went into the rewrite itself, the
+  trees differ by exactly those cites: `git diff <old-tip-sha> scrub` must show only
+  SHA-for-SHA line changes. Any other line in that diff fails the proof.
+- The dead-SHA loop also flags hex words that were never SHAs (a colour, a hash in a test
+  fixture); judge each `DEAD` line, but compare its count with the one before the rewrite.
 
 ## 5. Push with a PINNED lease
 
@@ -110,10 +159,21 @@ the rules it bypassed. Bare `--force` is never needed.
 | PR "Files changed", cached SHA views, PR body edit history | still served | GitHub Support |
 | GitLab `refs/merge-requests/*` | push-delete REJECTED ("deny deleting a hidden ref"), even after the MR is deleted | keep the project private, or rebuild it clean before it goes public |
 | Forks, others' clones | untouchable | accept, or ask owners |
+| Downstream lock files (`flake.lock`, submodules, pinned `rev`s in other repos) | pin old SHAs that no branch reaches any more; a fresh fetch fails once GitHub prunes them | bump each pin to the new SHA **in the same task** |
+| Range-scanning CI gates (leak gates, commit linters on `before..after`) | the force-push's `before` is not an ancestor, so they re-scan old history and report hits that are an artifact | expect it on the first run; confirm each against the § 4 proof, not by re-scrubbing |
+
+**Checklist before closing the task** (a scrub is not done at the push):
+- [ ] Every other checkout reset (`reset --keep`).
+- [ ] Downstream pins bumped and their CI green.
+- [ ] Dead-SHA loop (§ 4) clean on the pushed default branch.
+- [ ] **GitHub Support request filed** for `refs/pull/*`, cached views and PR edit history,
+      when the census found the literal in any `refs/pull/*` ref. Link it in the task.
 
 ## Pitfalls
 
 - **Binary-classified matches** look like a clean `git show` — see § 1.
+- **A zero from git's own `-G`/`--grep`** proves nothing for a `\b` pattern — see § 1.
+- **Joined lines and recombined matches** from `--replace-text` — see § 3.3.
 - **Rewriting before the PR merges** brings the literal's removal diff back on top: merge the
   fix-forward PR first, rewrite after.
 - **Runtime state keyed by the old name** (Keychain items, env bindings, config keys) outlives
