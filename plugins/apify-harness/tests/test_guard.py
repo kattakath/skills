@@ -1058,6 +1058,44 @@ class NormalizeNoFilter(Hook):
             self.passed(self.bash(cmd), cmd)
 
 
+class ActorPushPublish(Hook):
+    """`<cli> actor push` (push-check, then a push to the operator's account) and the reserved
+    `<cli> actor publish` ask, reached every way the paid verbs are."""
+
+    def test_actor_push_and_publish_ask(self):
+        for cmd in (
+            "widgets actor push",
+            "widgets actor push reviews",
+            "widgets actor publish reviews",
+            "widgets --harness h.toml actor push",
+            "widgets --harn=h.toml actor publish",
+            "nix run .#widgets -- actor push",
+            "nix-apify actor push",
+            "python3 -m nix_apify actor push",
+            "python3 -m nix_apify.cli actor publish",
+            "python3 src/nix_apify/cli.py actor push",
+            '"widgets" actor push',
+            "widgets${IFS}actor push",
+            "cd actor && widgets actor push",
+        ):
+            reason = self.asked(self.bash(cmd), cmd)
+            self.assertIn("Apify account", reason, cmd)
+
+    def test_actor_read_only_verbs_pass(self):
+        for cmd in (
+            "widgets actor push-check",
+            "widgets actor push-check reviews",
+            "widgets actor gen-schemas",
+            "widgets actor gen-schemas --check",
+            "widgets actor --help",
+            "widgets actor publisher",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+    def test_apify_push_still_asks(self):
+        self.asked(self.bash("apify push"))
+
+
 class FollowupMcpServers(Hook):
     def test_dash_dash_only_on_known_apify_servers(self):
         for name in ("mcp__apify-docs__search--docs", "mcp__myapifyfork__foo--bar"):
