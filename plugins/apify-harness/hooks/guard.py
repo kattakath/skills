@@ -271,12 +271,17 @@ def mcp(event: dict) -> None:
 
 # ── SubagentStop ─────────────────────────────────────────────────────────────────────────────
 
-# Version skew, told apart by TEXT: the measured core exits 2 both for an unknown verb (argparse) and for an
-# invalid record. Only the core's own lines count, never a `record N:` line that may quote the agent.
+# Version skew (allow with a notice, never block), for both older cores, measured at nix-apify 5f8bdba:
+#   exit 1 + `error: unknown contract: profile_review.v1`  a core with `validate` but not this contract
+#   exit 2 + `<prog>: error: argument command: invalid choice: 'validate'`  the pre-validate core (argparse)
+# Each is matched as the core's own whole line AND with its exit code: a violation line (exit 2, `/path: …`)
+# that quotes the agent's text can never read as skew.
 SKEW = (
-    re.compile(r"^\S+: error: argument command: invalid choice: 'validate'", re.M),
-    re.compile(rf"^(?!record \d).*unknown contract '{re.escape(CONTRACT)}'", re.M),
+    (1, re.compile(rf"^error: unknown contract: {re.escape(CONTRACT)}$", re.M)),
+    (2, re.compile(r"^\S+: error: argument command: invalid choice: 'validate'", re.M)),
 )
+# ONE surrounding ```json … ``` (or ``` … ```) fence: the core rejects a fenced object.
+FENCE = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*?)\n?```\s*\Z", re.S)
 
 
 def _cli(c: dict) -> list[str]:
@@ -301,10 +306,12 @@ def contract_check(event: dict) -> tuple[str, str]:
             f"blocked: cannot validate the answer against {CONTRACT}: `{c['cli']}` (or `nix-apify`) is not "
             "on PATH."
         )
+    if fenced := FENCE.match(msg):
+        msg = fenced.group(1)
     r = subprocess.run([*cli, "validate", CONTRACT, "-"], input=msg, capture_output=True, text=True, timeout=120)
     if r.returncode == 0:
         return "ok", ""
-    if any(s.search(r.stderr) for s in SKEW):
+    if any(r.returncode == code and s.search(r.stderr) for code, s in SKEW):
         return "skew", (
             f"apify-harness: this project's core cannot check {CONTRACT} yet (no `validate` verb or contract), "
             "so the profile-author's answer was NOT validated; update the core."

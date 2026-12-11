@@ -475,7 +475,28 @@ class Subagent(Hook):
     def test_invalid_blocks_once_with_the_validator_tail(self):
         r = self.stop(PROFILE, STUB_MODE="invalid")
         self.blocked(r, "profile_review.v1")
-        self.assertIn("record 1:", r.stderr)
+        self.assertIn("/actor: required", r.stderr)
+        self.assertIn("ONLY the corrected JSON object", r.stderr)
+
+    def test_prose_blocks(self):
+        r = self.stop("All good, the profile is fine.")
+        self.blocked(r, "profile_review.v1")
+        self.assertIn("error: stdin is not one JSON object", r.stderr)
+
+    def test_a_fenced_valid_object_may_stop_and_reaches_the_core_unfenced(self):
+        """The core rejects a ```json fence; the gate strips ONE surrounding fence before piping."""
+        seen = self.tmp / "stdin.txt"
+        for fenced in (f"```json\n{PROFILE}\n```", f"```\n{PROFILE}\n```", f"  ```json\n{PROFILE}\n```\n"):
+            self.passed(self.stop(fenced, STUB_STDIN_OUT=str(seen)), fenced)
+            self.assertEqual(seen.read_text(encoding="utf-8").strip(), PROFILE)
+
+    def test_unknown_contract_is_skew_and_allows_with_one_line(self):
+        """An older core with the verb but not the contract: exit 1, `error: unknown contract: <name>`."""
+        r = self.stop("prose, not JSON", STUB_MODE="unknown")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        msg = json.loads(r.stdout)["systemMessage"]
+        self.assertEqual(msg.count("\n"), 0)
+        self.assertIn("profile_review.v1", msg)
 
     def test_invalid_after_the_retry_may_stop(self):
         r = self.stop(PROFILE, active=True, STUB_MODE="invalid")
@@ -486,20 +507,21 @@ class Subagent(Hook):
         self.blocked(self.stop("", STUB_MODE="valid"), "profile_review.v1")
 
     def test_core_without_validate_is_skew_and_allows_with_one_line(self):
-        """The measured core today (stub default `noverb`): exit 2 like an invalid record, told apart by text."""
-        r = self.stop("prose, not JSON")
+        """The pre-validate core (`noverb`): exit 2 like an invalid record, told apart by the argparse line."""
+        r = self.stop("prose, not JSON", STUB_MODE="noverb")
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         msg = json.loads(r.stdout)["systemMessage"]
         self.assertEqual(msg.count("\n"), 0)
         self.assertIn("profile_review.v1", msg)
 
     def test_skew_text_inside_a_record_line_is_not_skew(self):
-        """Only the core's own argparse line counts: an agent cannot buy a pass by quoting it."""
+        """Only the core's own lines count: a violation line quoting the skew text cannot buy a pass, and
+        `unknown contract` is skew only with exit 1 (a violation exits 2)."""
         bad = self.tmp / "echo-cli"
         bad.write_text(
             "#!/bin/sh\ncat >/dev/null\n"
-            "echo \"record 1: notes: widgets: error: argument command: invalid choice: 'validate'\" >&2\n"
-            "echo \"record 1: notes: unknown contract 'profile_review.v1'\" >&2\nexit 2\n"
+            "echo \"/notes: widgets: error: argument command: invalid choice: 'validate'\" >&2\n"
+            "echo \"error: unknown contract: profile_review.v1\" >&2\nexit 2\n"
         )
         bad.chmod(0o755)
         (self.bin / "widgets").unlink()
