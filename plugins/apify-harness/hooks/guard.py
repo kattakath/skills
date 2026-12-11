@@ -132,11 +132,24 @@ APIFY_API = re.compile(r"api\.apify\.com", re.I)
 AT = r"(?:^|(?<=[\s;&|(`/'\"]))"
 
 
+# A single- or double-quoted span (a double-quoted one may hold \" escapes); an unclosed quote runs to the end.
+QUOTED = re.compile(r"'[^']*(?:'|\Z)|\"(?:\\.|[^\"\\])*(?:\"|\Z)", re.S)
+
+
+def mask_quotes(cmd: str) -> str:
+    """`cmd` with every quoted span's characters replaced by `_`, same length, so positions are kept. Used
+    ONLY to find segment breaks (a `;`, `|`, `&` or newline inside quotes is not a separator); every rule
+    still matches the real text, so `curl "https://api.apify.com/…"` is seen."""
+    return QUOTED.sub(lambda m: "_" * len(m.group(0)), cmd)
+
+
 def segment(cmd: str, at: int) -> str:
-    """The segment of `cmd` holding position `at`. Text-only: quotes are not parsed, and what a script,
-    alias, function, variable or xargs runs is invisible here."""
-    start = max((b.end() for b in SEGMENT_BREAK.finditer(cmd, 0, at)), default=0)
-    nxt = SEGMENT_BREAK.search(cmd, at)
+    """The segment of `cmd` holding position `at`: breaks are found on the quote-masked text, the slice is
+    taken from the real one. Text-only otherwise: what a script, alias, function, variable or xargs runs is
+    invisible here."""
+    masked = mask_quotes(cmd)
+    start = max((b.end() for b in SEGMENT_BREAK.finditer(masked, 0, at)), default=0)
+    nxt = SEGMENT_BREAK.search(masked, at)
     return cmd[start : nxt.start() if nxt else len(cmd)]
 
 
