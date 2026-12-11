@@ -346,6 +346,13 @@
       "note": "Networked runs only with an operator-signed plan; stops become incidents the steward must acknowledge; /scrape-harness:plan-pipeline designs the stages without fetching."
     },
     {
+      "goal": "Run Apify Store Actors with cost caps, the operator asked before any paid run",
+      "steps": [
+        "apify-harness"
+      ],
+      "note": "Gates every run through the project's nix-apify consumer CLI and harness.toml; blocks direct Apify API calls, tokens on command lines and paid-run MCP tools."
+    },
+    {
       "goal": "Message people on Slack without spamming, duplicating or burying the point",
       "steps": [
         "slack-etiquette"
