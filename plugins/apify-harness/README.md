@@ -30,7 +30,7 @@ Apify API around it.
 |---|---|
 | **No `harness.toml`** at the project root (`$CLAUDE_PROJECT_DIR`, else cwd) | **passes** silently. `hooks/run` exits 0 before it starts Python, so the plugin is free in every other project. |
 | `harness.toml` present and valid | enforces the rules above |
-| `harness.toml` present but unreadable, bad TOML, no `[consumer]`, or `cli` / `env_prefix` / `data_env` / `state_env` / `token_env` missing or malformed | **blocks** (exit 2). On MCP, this covers every tool on an Apify server, the recon tools included. Other MCP servers pass. |
+| `harness.toml` present but unreadable, bad TOML, no `[consumer]`, `cli` / `env_prefix` / `data_env` / `state_env` missing or malformed, or `token_env` malformed (a missing one defaults to `APIFY_TOKEN`) | **blocks** (exit 2). On MCP, this covers every tool on an Apify server, the recon tools included. Other MCP servers pass. |
 | harness present, `python3` missing or older than 3.11 | **blocks** (exit 2): a hook that merely errors would let the call through |
 | a guard error inside a harness project | blocks (the SubagentStop gate instead lets the agent stop, with a note) |
 | `$<data_env>` / `$<state_env>` unset in the hook's env | that root's write check is skipped; the `*.jsonl` rule still applies |
@@ -57,8 +57,7 @@ Apify API around it.
   itself is not required. The hooks also recognise the consumer flake's `nix run .#<cli>` and
   `nix run .#refresh`.
 - The core's `validate` verb with the `profile_review.v1` contract, for the agent gate to enforce
-  anything. A consumer pinned to an older core gets the one-line notice above, and the
-  profile-author's answer goes unchecked until its core is updated.
+  anything (see Known gaps).
 
 ## Claude Code and Grok Build
 
@@ -88,7 +87,12 @@ the name the SubagentStop matcher expects.
 
   It also errs toward caution: `echo widgets run` asks, and `git commit -m "curl api.apify.com"`
   blocks.
-- **Write checks paths, not content.** Rows pasted into a `.json` or `.md` in the repo pass.
+- **Write checks paths, not content.** Rows pasted into a `.json` or `.md` in the repo pass. A
+  shell write (`cat >`, `tee`, `mv`, `cp`) into the data root or a `.jsonl` is a Bash command, and
+  the write rule does not see it.
+- **An older core leaves the agent unchecked.** A consumer pinned to a core without
+  `validate profile_review.v1` gets the one-line notice, and the profile-author's answer is not
+  checked.
 
 Tests: `bash plugins/apify-harness/tests/run.sh` (stdlib, a synthetic widgets consumer, a stub CLI,
 no network).

@@ -14,8 +14,10 @@ paid run to set up. `<cli>` is `harness.toml [consumer] cli`. Run it as `<cli>` 
 1. **Pick the Actor.** Recon through the Apify MCP is fine (`search-actors`, `fetch-actor-details`).
    Starting it through MCP is blocked: `call-actor` and its siblings bypass the caps. The core
    accepts **pay-per-event Actors only**. A rental or usage-priced Actor exits 4.
-2. **Draft and lock:** `<cli> profile add <owner/name>`. This reads the live Actor (GET only, and it
-   needs the token in the CLI's environment). It writes `actors/<slug>.toml` (the draft) and
+2. **Draft and lock:** `<cli> profile add <owner/name>`. This reads the live Actor with GET calls
+   only. The token must already be in the CLI's environment: only `nix run .#refresh` injects it
+   itself, so the operator supplies it. Never pass it as a `$<token_env>` expansion, which the hook
+   blocks. It writes `actors/<slug>.toml` (the draft) and
    `actors/<slug>.lock.json` (the latest build, PPE prices, input schema and output fields). It
    refuses when either file exists. It prints `slug:`, `profile:` and `lock:`.
 3. **Complete the draft.** Edit `actors/<slug>.toml` yourself:
