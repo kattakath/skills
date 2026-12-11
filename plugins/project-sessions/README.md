@@ -169,13 +169,20 @@ call: it runs on every prompt, write and stop.
 | UserPromptSubmit | the prompt is ≤ 200 chars, does not start with `<`, and names the task list or panel | `task-list-ask` |
 | PostToolUse (Write\|Edit\|MultiEdit\|Bash) | a write to `*ledger*`, `.claude/plans/*` or `FIRST-MESSAGE*` (for Bash: a `>`, `>>` or `tee [-a]` target); once per session, re-armed by compaction; not in plan mode | `plan-file` |
 | Stop | this turn wrote such a file and no `TaskCreate`/`TaskUpdate`/`TodoWrite` since the last compaction; once per session; not in plan mode | `stop-warn`, as a `systemMessage` (**warn only**) |
-| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core` |
+| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core`, plus `project-session` when `project-session role` says the caller is THIS repo's project session |
 | PreCompact | always; stdout becomes compaction instructions | `precompact` |
 
 - **Stop is warn-only.** `PROJECT_SESSIONS_TASK_LIST_STOP=0` turns it off; `=block` continues
   the turn with `decision: "block"` instead. Block is not the default: the operator decides
   after the replay count. The log, `task-list.jsonl` in the plugin data dir, holds `ts`, `case`
   and `session_id` only.
+- **The precise name check** is `project-session role <dir> --session <id>`: `project <name>`
+  only when the caller's row is background AND carries this repo's name (an ad-hoc `--bg`
+  job is `other`). It runs at SessionStart only, one `claude agents` call within 3 s, so the
+  progress-line duty survives a resume and a compaction. `status --session` keeps its looser
+  `background` answer, which the delegation hooks rely on.
+- **A refused or failed write is not a write:** a tool call whose result is an error does not
+  count (found by a real `claude -p` smoke run, where a denied `echo >> ledger` warned).
 - **Reading the list is not keeping it.** `TaskList`/`TaskGet` do not count: in the incident
   the only post-compaction task call was a `TaskList` that returned nothing.
 - **Plan mode is skipped:** plan mode writes its plan to `~/.claude/plans/` before approval,
@@ -188,6 +195,10 @@ call: it runs on every prompt, write and stop.
   `echo … >>`): 44 such writes in its transcript, the first at its creation. A redirect or
   `tee` target that is a plan file counts as a plan write for both the nudge and Stop. A write
   hidden behind a variable (`> "$F"`) or a script is not seen.
+- **Known noise:** `*ledger*` also matches accounting ledgers and source files
+  (`ledger.beancount`, `ledger.py`), which the replay sample may not cover; markers are keyed
+  by session id, so a resumed project session gets the nudge once per compaction, not per task;
+  node starts on every Bash, Write and Edit, subagents included (they exit at the gate).
 - **One source:** `skills/project-sessions/SKILL.md`, `commands/ps.md` and the launch prompt
   point at `conduct.md` (the launch prompt appends its `project-session` section).
   `tests/task-list.test.js` fails when any sentence of 40+ chars from it shows up in another

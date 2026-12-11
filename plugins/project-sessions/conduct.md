@@ -16,7 +16,7 @@ Keep the native Claude Code task list live: when work has three or more steps, o
 
 ## task-list-ask
 
-The operator means the native Claude Code task panel, not a markdown table or menu. Call TaskList. If it is empty while work is in flight, TaskCreate the milestones from your ledger or plan first, then answer from the panel.
+If this prompt asks to see or update YOUR task list, the operator means the native Claude Code task panel, not a markdown table or menu: call TaskList, and if it is empty while work is in flight, TaskCreate the milestones from your ledger or plan first, then answer from the panel. If it asks to build or edit a task list in a file or a product, this note does not apply.
 
 ## plan-file
 

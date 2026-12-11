@@ -110,7 +110,29 @@ function toolWritesPlan(name, input) {
 function isTaskListAsk(prompt) {
   if (typeof prompt !== "string") return false;
   const p = prompt.trim();
+  if (/<(?:cross-session-message|task-notification)\b/.test(p)) return false; // anywhere, not only at the start
+  // Building a task list (a README section, a UI) is not asking for yours.
+  if (/\b(?:add|build|create|implement|write|make|design|render|style)\b[^.?!]{0,40}\btask[\s-]?(?:list|panel)/i.test(p)) return false;
   return p.length > 0 && p.length <= PROMPT_MAX && !p.startsWith("<") && TASK_LIST.test(p);
+}
+
+/**
+ * P0's precise check, at SessionStart only (one `claude agents` call, as the existing
+ * session-start hook already pays): is this THIS repo's named project session?
+ * `bin/project-session role` answers `project <name>`; anything else, an error or the 3 s
+ * bound -> false.
+ * @param {any} input
+ */
+function isProjectSession(input) {
+  if (typeof input.session_id !== "string" || !input.session_id) return false;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const bin = path.join(__dirname, "..", "bin", "project-session");
+  const r = require("child_process").spawnSync(bin, ["role", cwd, "--session", input.session_id], {
+    encoding: "utf8",
+    timeout: 3000,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return r.status === 0 && /^project \S/.test(r.stdout || "");
 }
 
 // ── per-session markers ──────────────────────────────────────────────────────────
@@ -210,7 +232,15 @@ function judgeStop(entries, whole) {
       break;
     }
   }
-  if (!entries.slice(start).some((e) => assistantHas(e, writesPlan))) return null;
+  // A refused or failed call wrote nothing (real smoke: a denied `echo >> ledger` warned).
+  const failed = new Set();
+  for (const e of entries.slice(start)) {
+    if (e.type !== "user") continue;
+    for (const b of blocks(e)) if (b && b.type === "tool_result" && /** @type {any} */ (b).is_error === true) failed.add(/** @type {any} */ (b).tool_use_id);
+  }
+  /** @param {Block} b */
+  const wrotePlan = (b) => writesPlan(b) && !failed.has(/** @type {any} */ (b).id);
+  if (!entries.slice(start).some((e) => assistantHas(e, wrotePlan))) return null;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     if (assistantHas(e, usesTasks)) return null;
@@ -266,8 +296,11 @@ function run(event, input) {
       return;
     }
     case "start": {
-      const text = section("core");
+      let text = section("core");
       if (input.source === "compact") rearm(sid);
+      // In THIS repo's project session, the progress-line duty too: the launch prompt carries
+      // it only from creation, and a compaction summarizes it away.
+      if (isProjectSession(input)) text += ` ${section("project-session")}`;
       context("SessionStart", `project-sessions: ${text}`);
       return;
     }
