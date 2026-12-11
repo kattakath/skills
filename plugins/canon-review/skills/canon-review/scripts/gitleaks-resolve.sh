@@ -1,5 +1,5 @@
 # GENERATED from plugins/ci-watch/scripts/gitleaks-resolve.sh by scripts/build-index.py; edit that file, not this one.
-# gitleaks-resolve.sh: the ONE gitleaks resolver, sourced (not run) by ci-watch's ci-land and
+# gitleaks-resolve.sh: the ONE gitleaks resolver, sourced (not run) by ci-watch's ci-gates and
 # canon-review's scan.sh. canon-review ships a GENERATED copy (plugins install as separate
 # subtrees, so one can't source the other's file); scripts/build-index.py writes it from this
 # file and its --check fails CI if the copy drifts. Edit THIS file, then rerun build-index.py.

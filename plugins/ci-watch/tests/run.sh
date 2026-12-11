@@ -525,6 +525,15 @@ cl_fail=$(printf '%s' "$cl_line" | sed -n 's/.* \([0-9]*\) failed$/\1/p')
 pass=$((pass + ${cl_pass:-0}))
 fail=$((fail + ${cl_fail:-1}))
 
+# scripts/ci-gates's own cases (real git, real ranges, a range-aware gitleaks stub), counted in.
+cg_out=$(bash "$(dirname "$0")/ci-gates-cases.sh" 2>&1)
+printf '%s\n' "$cg_out" | grep '^FAIL' || true
+cg_line=$(printf '%s\n' "$cg_out" | tail -1)
+cg_pass=$(printf '%s' "$cg_line" | sed -n 's/^ci-gates: \([0-9]*\) passed.*/\1/p')
+cg_fail=$(printf '%s' "$cg_line" | sed -n 's/.* \([0-9]*\) failed$/\1/p')
+pass=$((pass + ${cg_pass:-0}))
+fail=$((fail + ${cg_fail:-1}))
+
 # scripts/poll-guard.js's case table (through its real hook entry), counted in too.
 pg_out=$(node "$(dirname "$0")/poll-guard-cases.js" 2>&1)
 printf '%s\n' "$pg_out" | grep '^FAIL' || true

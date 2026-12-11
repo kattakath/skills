@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# ci-gates — the fleet's leak gates over a git revision range, as one callable command:
+# gitleaks (scripts/gitleaks-resolve.sh, the one resolver), then the client-literal patterns
+# over the added lines and the commit messages. ci-land calls it before every push; anything
+# else that must refuse a leak (a pre-push hook, a review job) calls the same file, so the gates
+# have one home.
+#
+# CLI contract: nix-dev-toolkit's references/cli-contract.md. Portable: bash 3.2 + git + grep.
+set -u -o pipefail
+
+# shellcheck disable=SC2016 # literal $ in the help text
+USAGE='usage: ci-gates [--literals|--no-literals] --range <git-revision-range>
+       ci-gates [--literals|--no-literals] --dry-run
+
+Run the leak gates over a range of commits, in order:
+  1. gitleaks over every commit in the range (on PATH, else a sha256-pinned release download)
+  2. the client-literal patterns over the added lines of every commit and the commit messages
+     (counts only; a pattern is never printed)
+
+  --range RANGE   anything git log accepts: a..b, or <sha> --not --remotes for a new branch.
+                  Separate words or one quoted string; the flags here may follow it.
+  --literals      run the client-literal gate (the default)
+  --no-literals   skip it; the literal list is then not read at all
+  --dry-run       check the gates can run (resolve gitleaks, read the list) and print what would
+                  run on stdout; scan nothing
+  -h, --help      this text
+
+Literal patterns (grep -E, case-insensitive, one per line, # comments): the file named by
+$CI_LAND_LITERALS, else ${XDG_CONFIG_HOME:-~/.config}/ci-land/literals (the list ci-land has
+always read). Missing, unreadable or patternless: REFUSED. A machine with no list says so on
+purpose with a file holding the line `# ci-land: no literal patterns`.
+
+Exit: 0 clean (or an empty range); 2 usage; 3 a gate found something, or could not run
+      (gitleaks unresolvable, no usable literal list, a range git rejects, a broken pattern).'
+
+die() { # code message
+  printf 'ci-gates: %s\n' "$2" >&2
+  exit "$1"
+}
+usage() { printf '%s\n' "$USAGE" >&2; exit 2; }
+
+literals=1 dry=0 have_range=0
+range=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help) printf '%s\n' "$USAGE"; exit 0 ;;
+    --literals) literals=1; shift ;;
+    --no-literals) literals=0; shift ;;
+    --dry-run) dry=1; shift ;;
+    --range)
+      # Every later word is the range, except this command's own flags, which may come in
+      # any position. Each word is split on whitespace (a revision never holds a space), so
+      # `--range "<sha> --not --remotes"` and `--range <sha> --not --remotes` are the same.
+      shift
+      have_range=1
+      set -f
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -h | --help) printf '%s\n' "$USAGE"; exit 0 ;;
+          --literals) literals=1 ;;
+          --no-literals) literals=0 ;;
+          --dry-run) dry=1 ;;
+          *)
+            # shellcheck disable=SC2206 # word-split on purpose
+            range+=($1)
+            ;;
+        esac
+        shift
+      done
+      set +f
+      ;;
+    *) usage ;;
+  esac
+done
+[ "$dry" = 1 ] || [ "$have_range" = 1 ] || usage
+[ "$have_range" = 0 ] || [ "${#range[@]}" -gt 0 ] || usage
+
+# --- prerequisites: resolved before anything is scanned ------------------------------------------
+# shellcheck source=gitleaks-resolve.sh
+. "$(cd "$(dirname "$0")" && pwd)/gitleaks-resolve.sh" || die 3 "cannot load gitleaks-resolve.sh"
+gl_resolve "${XDG_CACHE_HOME:-$HOME/.cache}/ci-land/bin" ||
+  die 3 "gitleaks is not on PATH and the pinned release could not be downloaded or verified"
+
+pat=
+nolist=0 npat=0
+if [ "$literals" = 1 ]; then
+  lit=${CI_LAND_LITERALS:-${XDG_CONFIG_HOME:-$HOME/.config}/ci-land/literals}
+  [ -r "$lit" ] || die 3 "no readable literal-pattern list at $lit; set CI_LAND_LITERALS or create that file (see --help)"
+  pat=$(mktemp) || die 3 "mktemp failed"
+  trap 'rm -f "$pat"' EXIT
+  grep -v -E '^[[:space:]]*(#|$)' "$lit" >"$pat" 2>/dev/null
+  npat=$(grep -c '' "$pat")
+  if [ "$npat" -eq 0 ]; then
+    grep -qx '# ci-land: no literal patterns' "$lit" 2>/dev/null ||
+      die 3 "the literal-pattern list has no patterns; add them, or mark it with the line '# ci-land: no literal patterns'"
+    nolist=1
+  fi
+fi
+
+if [ "$literals" = 0 ]; then
+  litdesc='skipped (--no-literals)'
+elif [ "$nolist" = 1 ]; then
+  litdesc='marked as none'
+else
+  litdesc="$npat pattern(s)"
+fi
+
+if [ "$dry" = 1 ]; then
+  echo "gitleaks: $GL_SRC; literals: $litdesc"
+  exit 0
+fi
+
+# --- scan -------------------------------------------------------------------------------------
+desc="${range[*]}"
+n=$(git rev-list --count "${range[@]}" 2>/dev/null) ||
+  die 3 "git rejects the range '$desc' (or this is not a git repository)"
+[ "$n" -gt 0 ] || { echo "ci-gates: nothing to scan; '$desc' holds no commits" >&2; exit 0; }
+
+# gitleaks splits --log-opts on spaces itself, so the range goes in as one string.
+gl git --log-opts="$desc" --redact --no-banner >&2 || die 3 "gitleaks found something (or failed) in '$desc'"
+
+if [ "$literals" = 1 ] && [ "$nolist" = 0 ]; then
+  hits() { # counts matching lines on stdin; exit 2+ from grep (a bad pattern) refuses
+    local c rc
+    c=$(grep -c -i -E -f "$pat" 2>/dev/null)
+    rc=$?
+    [ "$rc" -le 1 ] || die 3 "the literal patterns did not run (grep exit $rc)"
+    printf '%s\n' "${c:-0}"
+  }
+  # The added lines of EVERY commit (git log -p), not the net diff: the whole history is pushed,
+  # and `git diff` cannot take a range like `<sha> --not --remotes`. Plain `git log -p` prints
+  # nothing for a merge, so --remerge-diff (git 2.36+; older git fails closed) adds the lines a
+  # merge's own resolution introduced. A binary-only commit prints no '+' lines, so grep exits 1;
+  # under pipefail that must read as 0 matches, not a failure. Any git failure or grep exit >= 2
+  # still refuses. hits() has already said why when it exits 3; any other failure is git's.
+  d=$(git log -p --remerge-diff --no-ext-diff --no-color --format= "${range[@]}" | { grep '^+' || [ $? -eq 1 ]; } | hits) ||
+    { [ $? -eq 3 ] && exit 3; die 3 "could not read the added lines of '$desc'"; }
+  m=$(git log --format=%B "${range[@]}" | hits) ||
+    { [ $? -eq 3 ] && exit 3; die 3 "could not read the commit messages of '$desc'"; }
+  [ "$d" -eq 0 ] && [ "$m" -eq 0 ] ||
+    die 3 "client literals matched: $d added line(s), $m commit-message line(s)"
+fi
+
+echo "ci-gates: clean on $n commit(s) in '$desc' (gitleaks: $GL_SRC; literals: $litdesc)" >&2
