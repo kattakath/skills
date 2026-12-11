@@ -123,7 +123,9 @@ fx running; runs 1 "41:nix-ci:in_progress:"; CEIL=0.2 cw
 check "ceiling: exit 4" "$RC" 4
 check "ceiling: status" "$(j 'd["status"]')" STILL_RUNNING
 check "ceiling: pending names the run" "$(j '",".join(d["pending"])')" nix-ci
-check "ceiling: clamped to 2700s at most" "$(grep -c 'Math.min(num("CI_WATCH_CEILING_S", 2700), 2700)' "$CW")" 1
+check "ceiling: the cap is 2700s" "$(grep -c '^const CEILING_MAX_S = 2700;' "$CW")" 1
+check "ceiling: clamped to the cap" "$(grep -c 'Math.min(num("CI_WATCH_CEILING_S", CEILING_MAX_S), CEILING_MAX_S)' "$CW")" 1
+check "ceiling: watcher age derives from the cap" "$(grep -c 'ACTIVE_MAX_MS = (CEILING_MAX_S + 600)' "$CW")" 1
 
 fx cancelled; runs 1 "51:nix-ci:completed:cancelled"
 printf '{"jobs":[]}' >"$F/run-view-51.json"; cw
