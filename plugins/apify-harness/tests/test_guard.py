@@ -8,6 +8,8 @@ Every outcome is asserted in full, never by exit code alone: a missing guard.py 
 would pass for a broken hook."""
 
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -66,13 +68,14 @@ class Hook(unittest.TestCase):
         self.profile.write_text(ACTOR_TOML, encoding="utf-8")
         (self.actors / "widgets.lock.json").write_text('{"build_number": "1.0.4"}\n', encoding="utf-8")
         self.snapdir = self.tmp / "t"
+        self.snaproot = self.snapdir / f"apify-harness-{os.getuid()}"
         self.env = {
             "PATH": str(self.bin),  # hermetic: a real core on this machine's PATH must not answer
             "HOME": str(self.tmp),
             "CLAUDE_PROJECT_DIR": str(self.proj),
             "EXAMPLE_DATA": str(self.data),
             "EXAMPLE_STATE": str(self.state),
-            "TMPDIR": str(self.snapdir),  # the SubagentStart snapshot lands under $TMPDIR/apify-harness/
+            "TMPDIR": str(self.snapdir),  # the SubagentStart snapshot lands under $TMPDIR/apify-harness-<uid>/
         }
 
     def run_gate(self, gate, payload, drop=(), **env):
@@ -133,6 +136,12 @@ class Hook(unittest.TestCase):
         ti = {"file_path": str(path), "old_string": old, "new_string": new, **extra}
         ev = {"tool_name": tool, "agent_id": "agent-1", "agent_type": agent_type, "tool_input": ti}
         return self.run_gate("write", ev)
+
+    def system_message(self, r):
+        """The one-line operator notice of an allowed stop (exit 0 stdout)."""
+        msg = json.loads(r.stdout)["systemMessage"]
+        self.assertEqual(msg.count("\n"), 0)
+        return msg
 
     def harness(self, text):
         (self.proj / "harness.toml").write_text(text, encoding="utf-8")
@@ -737,10 +746,8 @@ class AuthorStop(Hook):
 
     def test_snapshot_lives_outside_the_repo_and_is_private(self):
         self.assertEqual(self.start("agent/../1").returncode, 0)
-        snaps = list((self.snapdir / "apify-harness").glob("*.json"))
-        self.assertEqual(len(snaps), 1)
-        self.assertNotIn("/", snaps[0].name.removesuffix(".json").replace("_", ""))
-        self.assertEqual((self.snapdir / "apify-harness").stat().st_mode & 0o777, 0o700)
+        self.assertEqual([p.name for p in self.snaproot.glob("*.json")], ["agent____1.json"])
+        self.assertEqual(self.snaproot.stat().st_mode & 0o777, 0o700)
 
     def test_stop_refuses_out_of_scope_change(self):
         self.assertEqual(self.start().returncode, 0)
@@ -765,25 +772,102 @@ class AuthorStop(Hook):
         text = ACTOR_TOML.replace("# TODO: title, url", 'title = "title"\n\n[map.drop]\nfields = ["debug"]')
         self.profile.write_text(text.replace('query = "searchQuery"', 'query = "q"\nlimit = "maxItems"'))
         self.passed(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"))
-        self.assertEqual(list((self.snapdir / "apify-harness").glob("*.json")), [], "snapshot deleted on allow")
+        self.assertEqual(list(self.snaproot.glob("*.json")), [], "snapshot deleted on allow")
 
     def test_stop_retry_never_traps(self):
         self.assertEqual(self.start().returncode, 0)
         self.profile.write_text(ACTOR_TOML.replace('"1.0.4"', '"2.0.0"'), encoding="utf-8")
         r = self.stop(PROFILE, active=True, snapshot=False, STUB_MODE="valid")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("build", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        msg = self.system_message(r)  # stderr on exit 0 reaches nobody: the operator gets a systemMessage
+        for part in ("actors/widgets.toml", "build", "not validated", "git diff actors/"):
+            self.assertIn(part, msg)
+        self.assertEqual(list(self.snaproot.glob("*.json")), [], "snapshot released on the allowed stop")
 
     def test_stop_without_snapshot_blocks_once(self):
         r = self.stop(PROFILE, snapshot=False, STUB_MODE="valid")
         self.blocked(r, "snapshot")
         r = self.stop(PROFILE, active=True, snapshot=False, STUB_MODE="valid")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("snapshot", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        msg = self.system_message(r)
+        for part in ("snapshot", "not validated", "git diff actors/"):
+            self.assertIn(part, msg)
 
     def test_substart_errors_never_block(self):
         r = self.start(agent_id="")  # no usable id: note, exit 0 (the stop then blocks once for the missing snapshot)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_stop_names_a_type_only_change(self):
+        """1 -> 1.0 is equal in Python; the stop gate must still see it AND name the key."""
+        self.profile.write_text(ACTOR_TOML.replace("cap_usd_per_run = 0.50", "cap_usd_per_run = 1"), encoding="utf-8")
+        self.assertEqual(self.start().returncode, 0)
+        self.profile.write_text(ACTOR_TOML.replace("cap_usd_per_run = 0.50", "cap_usd_per_run = 1.0"), encoding="utf-8")
+        self.blocked(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"), "cost.cap_usd_per_run")
+
+    def test_a_symlinked_snapshot_dir_is_refused(self):
+        """$TMPDIR/apify-harness-<uid> must be a real directory we own: a planted symlink gets no snapshot."""
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        self.snapdir.mkdir()
+        self.snaproot.symlink_to(elsewhere)
+        r = self.start()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("snapshot", r.stderr)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.blocked(self.stop(PROFILE, snapshot=False, STUB_MODE="valid"), "snapshot")
+
+    def test_a_removed_harness_still_releases_the_snapshot(self):
+        self.assertEqual(self.start().returncode, 0)
+        self.assertEqual(len(list(self.snaproot.glob("*.json"))), 1)
+        (self.proj / "harness.toml").unlink()
+        self.passed(self.stop(PROFILE, snapshot=False))
+        self.assertEqual(list(self.snaproot.glob("*.json")), [])
+
+    def test_matchers_cover_every_name_the_edit_gate_accepts(self):
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        for event in ("SubagentStart", "SubagentStop"):
+            matcher = re.compile(hooks[event][0]["matcher"])
+            for name in ("apify-harness:profile-author", "profile-author"):
+                self.assertTrue(matcher.search(name), (event, name))
+            self.assertFalse(matcher.search("other:profile-author"), event)
+
+
+class AuthorEditTypes(Hook):
+    """Review fix: Python equality hides TOML type changes (True == 1, 1 == 1.0, a date vs its string)."""
+
+    def variant(self, old, new):
+        self.profile.write_text(ACTOR_TOML.replace(old, new), encoding="utf-8")
+
+    def test_int_to_bool_is_blocked(self):
+        self.variant("cap_usd_per_run = 0.50", "cap_usd_per_run = 1")
+        self.blocked(self.author_edit(self.profile, "cap_usd_per_run = 1", "cap_usd_per_run = true"), "cost")
+
+    def test_int_to_float_is_blocked(self):
+        self.variant("cap_usd_per_run = 0.50", "cap_usd_per_run = 1")
+        self.blocked(self.author_edit(self.profile, "cap_usd_per_run = 1", "cap_usd_per_run = 1.0"), "cost")
+
+    def test_string_to_same_looking_date_is_blocked(self):
+        self.variant('record = "widget.v1"', 'record = "widget.v1"\nreleased = "1979-05-27"')
+        self.blocked(self.author_edit(self.profile, 'released = "1979-05-27"', "released = 1979-05-27"), "released")
+
+
+class AuthorEditPaths(Hook):
+    def test_dotdot_path_is_blocked(self):
+        self.blocked(self.author_edit(f"{self.actors}/../harness.toml", "widgets", "x"), "actors/<slug>.toml")
+
+    def test_symlinked_profile_is_blocked(self):
+        (self.actors / "evil.toml").symlink_to(self.proj / "harness.toml")
+        self.blocked(self.author_edit(self.actors / "evil.toml", "widgets", "x"), "actors/<slug>.toml")
+
+    def test_replace_all_in_scope_is_allowed(self):
+        text = ACTOR_TOML.replace('id = "id"', 'id = "id|lower"\nname = "name|lower"')
+        self.profile.write_text(text, encoding="utf-8")
+        self.passed(self.author_edit(self.profile, "|lower", "|first", replace_all=True))
+
+    def test_replace_all_out_of_scope_is_blocked(self):
+        text = ACTOR_TOML.replace('id = "id"', 'id = "id"\ncap = "const(0.50)"')
+        self.profile.write_text(text, encoding="utf-8")
+        self.blocked(self.author_edit(self.profile, "0.50", "0.75", replace_all=True), "cost")
 
 
 if __name__ == "__main__":
