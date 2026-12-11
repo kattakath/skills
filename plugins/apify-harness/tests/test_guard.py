@@ -936,7 +936,7 @@ class FollowupInverted(Hook):
             cmd = f'python3 -c "import os; x = {code}"'
             self.blocked(self.bash(cmd), TOKEN, cmd)
         self.blocked(self.bash(f"node -e 'console.log(process.env?.{TOKEN})'"), TOKEN)
-        self.passed(self.bash(f"git grep -n 'os.environ[\"{TOKEN}\"]'"))
+        self.passed(self.bash(f"git log -S 'os.environ[\"{TOKEN}\"]'"))  # git grep is not exempt (round 3)
 
 
 A = "https://api.apify.com/v2/acts"
@@ -959,6 +959,16 @@ class FollowupRound2(Hook):
             f"git grep -O'curl {A}' needle",
             f"git diff --ext-diff HEAD -- 'curl {A}'",
             f"git show --textconv HEAD:'curl {A}'",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+
+    def test_git_grep_is_never_exempt(self):
+        """`git grep` opens files in a pager it runs, under abbreviated and combined options too (measured)."""
+        for cmd in (
+            f"git grep --open-files='curl {A}' needle",
+            f"git grep --open='curl {A}' needle",
+            f"git grep -nO'curl {A}' needle",
+            f"git grep -iO 'curl {A}' needle",
         ):
             self.blocked(self.bash(cmd), "api.apify.com", cmd)
 
