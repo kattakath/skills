@@ -62,17 +62,16 @@ const { readNixTarget } = require("./hook-input.js");
 const HOME_PATH = /(?<![a-zA-Z])\/(?:Users|home)\/[a-z][a-z0-9._-]*(?:$|[^a-z0-9._-])/g;
 
 // The NON-OPERATOR user segments — a Tart GUEST account (`admin`), the
-// evalModules fixture user (`tester`), the option-`example` placeholder (`me`)
-// and the composition-API fixture identity (`stranger`, nix-config
-// modules/parts/checks.nix, "exercised AS A STRANGER WOULD"). None of them is
-// a path on a fleet machine, so none has a $HOME/XDG spelling. Introduced with
-// the tart-vms capsule, ADR-002 wave 5; `stranger` joined in nix-config PR #532.
+// evalModules fixture user (`tester`) and the option-`example` placeholder (`me`).
+// None of them is a path on a fleet machine, so none has a $HOME/XDG spelling.
+// Introduced with the tart-vms capsule, ADR-002 wave 5. A fourth name, `stranger`,
+// was retired on the rule side when its fixture went away; it is gone here too.
 // KEEP IN SYNC with ast-grep/rules/nix-hardcoded-home-path.yml, whose header
 // carries the per-name rationale and the file:line each one lives at — that
 // file is the gate half of this advisory hook. Global flag: every exempt match
 // on a line is REMOVED before the line is tested, so an exempt path alongside a
 // real one no longer hides the real one (the old `&& !EXEMPT.test(line)` did).
-const EXEMPT_USER = /\/(?:Users|home)\/(?:admin|tester|me|stranger)(?:$|[^a-z0-9._-])/g;
+const EXEMPT_USER = /\/(?:Users|home)\/(?:admin|tester|me)(?:$|[^a-z0-9._-])/g;
 
 // STRUCTURAL exemption: `users.users.<name>.home = "/Users/<name>";` DECLARES
 // where a home is. It is the one place the literal is not just allowed but
@@ -88,7 +87,7 @@ const EXEMPT_USER = /\/(?:Users|home)\/(?:admin|tester|me|stranger)(?:$|[^a-z0-9
 // tests pin, plus the one-line form nix-config's checks.nix actually uses:
 //   users.users.izzy.home = "/Users/izzy";          (dotted attrpath)
 //   home = "/Users/izzy";                           (inside users.users.izzy = { … })
-//   { users.users.stranger.home = "/Users/stranger"; }   (one-line attrset)
+//   { users.users.alice.home = "/Users/alice"; }    (one-line attrset)
 // Known limits, accepted for an advisory hook:
 //   * The binding must be on ONE line. `home =` with the string on the next line
 //     is FLAGGED (false positive) — the LHS is not on the string's line.

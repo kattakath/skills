@@ -81,7 +81,7 @@ flags("multi-line declaration (documented false positive)", '{\n  users.users.iz
 quiet("Tart guest account admin", '{ runnerDirInGuest = "/Users/admin/actions-runner"; }');
 quiet("evalModules fixture tester", '{ stateDir = "/Users/tester/.local/state/tart-runner"; }');
 quiet("option-example placeholder me", '{ example = [ "Downloads:/Users/me/Downloads" ]; }');
-quiet("composition-API fixture stranger, ending at the home dir", '{ x = "/Users/stranger"; }');
+flags("retired exemption stranger is an ordinary user again", '{ x = "/Users/stranger"; }');
 quiet("uppercase segment is not a user", '{ dir = "/Users/Shared/x"; }');
 quiet("shell variable is not a user", '{ dir = "/Users/$USER/x"; }');
 quiet("interpolated homeDirectory", '{ dir = "${config.home.homeDirectory}/x"; }');
@@ -93,7 +93,7 @@ quiet("prose in a comment", '# see /Users/ismail/Developer for the layout\n{ }')
 // STRUCTURAL exemption — the declaration of a home dir, both spellings.
 quiet("users.users.<name>.home declaration", '{ users.users.izzy.home = "/Users/izzy"; }');
 quiet("bare home = inside a users.users.<name> attrset", '{\n  users.users.izzy = {\n    home = "/Users/izzy";\n  };\n}');
-quiet("one-line attrset, as nix-config checks.nix spells it", '{ users.users.stranger.home = "/Users/stranger"; }');
+quiet("one-line attrset", '{ users.users.alice.home = "/Users/alice"; }');
 quiet("one-line nested attrset", 'users.users.izzy = { home = "/Users/izzy"; };');
 
 // ---- protocol -------------------------------------------------------------
