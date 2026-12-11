@@ -155,12 +155,13 @@ INTERPRETER = re.compile(rf"(?<![^\s;&|(`'\"#!=])(?:[^\s;&|(`'\"#!=]*/)?{INTERP_
 # Commands that only print, search or record their arguments, never run them (with the exceptions below).
 NON_EXECUTING = frozenset({"git", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "head",
                            "tail", "jq", "gh"})  # fmt: skip
-# git is exempt only for these subcommands, which read or record and never run code from their arguments...
-GIT_SAFE = frozenset({"commit", "log", "show", "status", "add", "diff", "grep", "branch", "tag", "blame", "rev-parse",
+# git is exempt only for these subcommands, which read or record and never run code from their arguments.
+# Not `grep`: it runs a pager from `-O` / `--open-files-in-pager`, also abbreviated (`--open=`) or combined (`-nO…`).
+GIT_SAFE = frozenset({"commit", "log", "show", "status", "add", "diff", "branch", "tag", "blame", "rev-parse",
                       "ls-files", "restore", "switch", "checkout", "stash", "rm", "mv", "shortlog", "describe",
                       "reflog"})  # fmt: skip
-# ...and even then not with an option that runs a program: an external diff / textconv filter, grep's pager.
-GIT_EXEC_OPTION = re.compile(r"--ext-diff|--textconv|--open-files-in-pager|-O\S*$")
+# Even then, not with an option that runs a program: an external diff or a textconv filter.
+GIT_EXEC_OPTION = re.compile(r"--ext-diff|--textconv")
 # gh subcommands that run code or make arbitrary HTTP calls; `gh api` is an HTTP client (GH_API).
 GH_UNSAFE = frozenset({"api", "alias", "extension", "ext"})
 GH_API = re.compile(r"(?:^|[\s/(`'\"!=])gh\s+api(?=\s|$)")
@@ -176,7 +177,7 @@ def exempt_segment(seg: str, token_rule: bool = False) -> bool:
     its arguments: one of NON_EXECUTING, with no command substitution anywhere, no assignment that makes git
     or a pager run code, and none of the per-command exceptions:
     - git: only a GIT_SAFE subcommand, with no global `-c` / `--config-env` / `--exec-path` and no
-      GIT_EXEC_OPTION;
+      GIT_EXEC_OPTION (`--ext-diff`, `--textconv`);
     - gh: not `api`, `alias` or `extension`;
     - rg: not `--pre` / `--pre-glob`;
     - jq: never for the token rule (`env.X` / `$ENV.X` reads the token)."""
