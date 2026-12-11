@@ -333,6 +333,18 @@ class Mcp(Hook):
         for name in BLOCKED_MCP:
             self.blocked(self.mcp(name), name.rsplit("__", 1)[1], name)
 
+    def test_apify_web_fetch_blocks_in_both_name_forms(self):
+        """The `--` inside the tool name survives the right split on `__` (server `…apify`, tool `apify--web-fetch`)."""
+        for name in ("mcp__claude_ai_apify__apify--web-fetch", "apify__apify--web-fetch"):
+            r = self.mcp(name)
+            self.blocked(r, "`apify--web-fetch`", name)
+            self.assertIn("paid work outside the budget caps", r.stderr)
+
+    def test_apify_web_search_blocks(self):
+        r = self.mcp("mcp__claude_ai_apify__apify--web-search")
+        self.blocked(r, "`apify--web-search`")
+        self.assertIn("paid work outside the budget caps", r.stderr)
+
     def test_recon_tools_pass_in_both_name_forms(self):
         for name in (
             "mcp__claude_ai_apify__search-actors",
