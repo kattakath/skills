@@ -64,7 +64,6 @@ const OATH_OK = new Set(["--help", "-h", "--version", "-V"]);
 let contract;
 let contractWhy = "";
 
-/** Find `secret` on PATH the way the shell would, and return its realpath. */
 /**
  * The fleet's `secret`: the first PATH entry whose `secret` resolves under /nix/store. Every
  * PATH entry is checked, so a non-store `secret` planted EARLIER on PATH can neither hide the
