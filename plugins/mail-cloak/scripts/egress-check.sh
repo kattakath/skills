@@ -263,9 +263,9 @@ se_trace_direct() {
 
 # The nix-config launchd agent(s) that may run wireproxy for this plugin (their own lifecycle,
 # logs and restarts): a space-separated list, any one of which owns the port. Default: the
-# wg-egress roster's `wireproxy-mail` (nix-config d93fcb98) and the earlier
-# `wireproxy-mail-cloak`. Overridable for a differently named agent.
-SE_PROXY_AGENT="${MAIL_CLOAK_PROXY_AGENT:-org.nix-community.home.wireproxy-mail org.nix-community.home.wireproxy-mail-cloak}"
+# wg-egress roster's `wireproxy-mail` (nix-config d93fcb98). Overridable for a differently
+# named agent.
+SE_PROXY_AGENT="${MAIL_CLOAK_PROXY_AGENT:-org.nix-community.home.wireproxy-mail}"
 
 # The first agent in SE_PROXY_AGENT that launchd knows, or nothing.
 se_owning_agent() {
