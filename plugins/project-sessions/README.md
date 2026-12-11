@@ -16,6 +16,9 @@ work to it with `SendMessage` and keeps only coordination.
 | `hooks/session-start` | SessionStart: in auto mode, resumes a stopped session (detached) and names it; otherwise names it and the skill |
 | `hooks/user-prompt-submit` | UserPromptSubmit, auto mode only: one line when the session's state changes (failures every prompt); creates a missing session in the caller's mode (detached) |
 | `hooks/lib.sh` | Shared by the two: the gate, the 2 s bound, the detached `ensure` |
+| `hooks/task-list.js` | Keeps the native task list live in EVERY top-level session, never a subagent (§ Task-list conduct) |
+| `conduct.md` | The one home of the task-list rule and of every line `task-list.js` emits |
+| `scripts/replay-task-list-stop.js` | Replays the Stop check over whole transcripts; prints counts and timestamps only |
 | `hooks/pre-tool-use` | PreToolUse (Bash): adds the caller's `--permission-mode` to a `project-session ensure` call that names none |
 | `skills/project-sessions` | Hand the task over with SendMessage and relay the result; `ensure` by hand when not in auto mode |
 | `skills/project-shape` | Check the repo's `CLAUDE.md` and `.claude/settings.json`; scaffold them on a yes |
@@ -148,6 +151,48 @@ over. The mode passes verbatim (`default`, the hook's name for Manual, is accept
 Any doubt — no jq, bad JSON, an unknown mode — and it prints nothing. A wrapped call
 (`"$P" ensure` via a variable, `env X=1 … ensure`, inside `if`) gets no flag: pass it yourself.
 
+## Task-list conduct
+
+**Why:** nothing on a session's own side kept the native task list live, and an ask in a brief
+did not survive a long queue, a brief rewrite and a compaction (incident 2026-12-11). The
+measured precedent (ADR-019 § 6: a context line seen 10/10, acted on 0/10) says deterministic
+triggers first, a standing line only as support.
+
+**Scope:** every top-level session: interactive, a named project session, an ad-hoc `--bg`
+job. **Never a subagent:** `task-list.js` exits silently when the input carries `agent_id`
+(hooks reference: "the subagent or in-process teammate the hook fires in"). `agent_type` alone
+is a `claude --agent` main session and counts as top-level. No `git` and no `claude agents`
+call: it runs on every prompt, write and stop.
+
+| Event | Fires when | Emits (a `conduct.md` section) |
+|---|---|---|
+| UserPromptSubmit | the prompt is ≤ 200 chars, does not start with `<`, and names the task list or panel | `task-list-ask` |
+| PostToolUse (Write\|Edit\|MultiEdit\|Bash) | a write to `*ledger*`, `.claude/plans/*` or `FIRST-MESSAGE*` (for Bash: a `>`, `>>` or `tee [-a]` target); once per session, re-armed by compaction; not in plan mode | `plan-file` |
+| Stop | this turn wrote such a file and no `TaskCreate`/`TaskUpdate`/`TodoWrite` since the last compaction; once per session; not in plan mode | `stop-warn`, as a `systemMessage` (**warn only**) |
+| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core` |
+| PreCompact | always; stdout becomes compaction instructions | `precompact` |
+
+- **Stop is warn-only.** `PROJECT_SESSIONS_TASK_LIST_STOP=0` turns it off; `=block` continues
+  the turn with `decision: "block"` instead. Block is not the default: the operator decides
+  after the replay count. The log, `task-list.jsonl` in the plugin data dir, holds `ts`, `case`
+  and `session_id` only.
+- **Reading the list is not keeping it.** `TaskList`/`TaskGet` do not count: in the incident
+  the only post-compaction task call was a `TaskList` that returned nothing.
+- **Plan mode is skipped:** plan mode writes its plan to `~/.claude/plans/` before approval,
+  and tasks then would be premature.
+- **Replay** (`node scripts/replay-task-list-stop.js <transcript>...`), 2026-12-11: on the
+  incident transcript, 1 warn, on the turn of its first post-compaction plan-file Write; the
+  pre-compaction brief rewrite stays quiet, as it should. On the 40 most recent transcripts,
+  4 warns (3 distinct events), 0 while native tasks were open.
+- **Bash writes count.** The incident's ledger was written through Bash (`cat >> … <<'EOF'`,
+  `echo … >>`): 44 such writes in its transcript, the first at its creation. A redirect or
+  `tee` target that is a plan file counts as a plan write for both the nudge and Stop. A write
+  hidden behind a variable (`> "$F"`) or a script is not seen.
+- **One source:** `skills/project-sessions/SKILL.md`, `commands/ps.md` and the launch prompt
+  point at `conduct.md` (the launch prompt appends its `project-session` section).
+  `tests/task-list.test.js` fails when any sentence of 40+ chars from it shows up in another
+  tracked file.
+
 ## Tests
 
 `bash plugins/project-sessions/tests/run.sh`: a stubbed `claude` on `PATH` logs every call;
@@ -157,6 +202,9 @@ UserPromptSubmit lines, fail-open on garbage input, and what the mode hook amend
 alone. It also runs `tests/ghostty-split-cases.sh`: 18 cases against a stub `osascript`.
 Those are nix-config's 16, moved to the new exit codes, plus `--help` and an unknown option.
 They check that the command reaches AppleScript only as an argv item, never as script text.
+It also runs `tests/task-list.test.js` (node:test): the subagent gate, the task-list ask, the
+plan-file nudge and its compaction re-arm, the Stop predicate and its modes, the SessionStart
+and PreCompact sections, fail-open, and the conduct.md drift check.
 
 ## Known gaps
 
