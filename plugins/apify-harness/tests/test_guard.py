@@ -321,6 +321,10 @@ BLOCKED_MCP = (
     "mcp__apify__call-actor-mcp-tool",
     "mcp__claude_ai_apify__send-server-actor-request",
     "mcp__plugin_apify_apify__call-actor",
+    "mcp__claude_ai_apify__apify--web-fetch",
+    "apify__apify--web-fetch",
+    "mcp__apify__apify--web-search",
+    "apify__apify--web-search",
 )
 
 
