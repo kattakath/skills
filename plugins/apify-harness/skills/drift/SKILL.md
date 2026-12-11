@@ -1,6 +1,6 @@
 ---
 name: drift
-description: "Check whether the live Apify Actors still match their locks (`<cli> profile check [slug]`, read-only, exit 5 on drift), read which locked fields changed, and re-lock a drifted profile through `<cli> profile add` plus a profile-author review, always to a build NUMBER, never a tag. Use when the operator asks \"did the Actor change\", \"check for drift\", \"is the lock stale\", \"bump the build\" or \"re-lock\", when a refresh or run exited 5, or before the first refresh in a while, in a project with a harness.toml."
+description: "Check whether the live Apify Actors still match their locks (`<cli> profile check [slug]`, read-only, exit 5 on drift), read which locked fields changed, and re-lock a drifted profile through `<cli> profile add` plus the profile-author agent re-mapping it, always to a build NUMBER, never a tag. Use when the operator asks \"did the Actor change\", \"check for drift\", \"is the lock stale\", \"bump the build\" or \"re-lock\", when a refresh or run exited 5, or before the first refresh in a while, in a project with a harness.toml."
 ---
 
 # Drift: the live Actor against its lock
@@ -52,9 +52,13 @@ Tell the operator what moved and what it does to the cost and the map. Re-lockin
    the data root).
 2. `<cli> profile add <owner/name>` writes a fresh draft and lock (the latest build, current
    prices, schemas).
-3. Port the old profile's `record`, `[cost]`, `[input]` and `[map]` into the draft. Then fix what
-   the schema change broke, using only the core's transforms (see the **add-actor** skill).
-4. Have the **profile-author** agent review it. Fix what it names until `verdict: ready`.
+3. Port the old profile's `record`, `[cost]` and `[input.defaults]` into the draft yourself.
+4. Dispatch the **profile-author** agent with the slug and the old profile's path.
+   - **What it writes:** `[map]`, `[map.drop]` and any missing `[input.aliases]`, into
+     `actors/<slug>.toml` only. It reuses the old map where the sources still exist and fixes what
+     the schema change broke, with the core's transforms only.
+   - **What it returns:** a `profile_review.v1`.
+   - **On `needs-operator`:** show the operator its `risks`.
 5. `<cli> profile validate <slug>`, then `<cli> plan <slug> --in limit=N` (offline) to show the new
    projected cost.
 6. `<cli> profile check <slug>` gives `ok`. Then `<cli> claude-md`. Delete the old pair only once
