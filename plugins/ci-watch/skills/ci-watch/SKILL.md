@@ -29,7 +29,7 @@ changed); the full suite runs in CI on the push.
 (`-C <dir>` elsewhere, `--dry-run` for the plan, `--help` for the rest). It is never on PATH:
 a plugin `bin/` would make ci-watch uninstallable on claude.ai and Cowork. In one process it
 refuses a dirty tree, fetches and rebases, runs the repo's own `.ci-land/check` if there is
-one, runs the leak gates, then pushes the sha those gates scanned to `<default>`. The gates
+one, runs the leak gates (`scripts/ci-gates`), then pushes the sha those gates scanned to `<default>`. The gates
 are gitleaks plus the client-literal list, and nothing skips them. It uses SSH when workflow
 files changed, because a `gh` token without the `workflow` scope cannot push them. It never
 force-pushes; the default branch's `non_fast_forward` rule stays on. This hook watches a
@@ -43,9 +43,10 @@ force-pushes; the default branch's `non_fast_forward` rule stays on. This hook w
 The same steps by hand, where the command can't run:
 
 1. **Run the leak gates first.** A push to a public repo publishes every pushed commit,
-   and that cannot be undone. Use whatever the repo names, typically
-   `gitleaks git --log-opts="origin/<branch>..HEAD" --redact --no-banner`, plus any
-   project-specific literal check.
+   and that cannot be undone. Use whatever the repo names. The gates `ci-land` runs are
+   `"${CLAUDE_PLUGIN_ROOT}/scripts/ci-gates" --range origin/<branch>..HEAD` (for a new
+   branch, `--range <sha> --not --remotes`). Exit 0 means clean. Exit 3 means it found
+   something or could not run. `--no-literals` skips the client-literal list.
 2. **Fast-forward onto the remote:** `git fetch && git rebase origin/<branch>`.
 3. **Push from a Bash tool call:** `git push origin HEAD:<branch>`. Do not wait on CI;
    go on with the next task. **Never force-push the default branch.** A red build gets a

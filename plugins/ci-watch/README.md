@@ -85,7 +85,7 @@ hand. The census counted 520+ `git add` → `nix fmt` → `git add` calls, 430 `
 | tree | a dirty tree is never landed | exit 4 |
 | sync | `git fetch origin`, `git rebase origin/<default>` | exit 1 |
 | repo check | `<root>/.ci-land/check <changed files…>` if the repo ships one (a nix repo runs `nix fmt` and builds the changed output there). It must not change the tree | exit 1 |
-| leak gates | gitleaks (on PATH, else the sha256-pinned release via `scripts/gitleaks-resolve.sh`, the one resolver canon-review shares) over `origin/<default>..HEAD`, then the client-literal patterns over the added lines and the messages. Counts only; a pattern is never printed | exit 3 |
+| leak gates | `scripts/ci-gates --literals --range origin/<default>..HEAD` (below): gitleaks, then the client-literal patterns over the added lines and the messages. Counts only; a pattern is never printed. Its `--dry-run` also runs before the fetch, so a gate that can't run refuses before anything changes | exit 3 |
 | push | `git push <remote> <sha>:<default>`, the sha the gates scanned, over SSH when `.github/workflows` changed. Never a force push | exit 1 |
 
 **Why one command, and why here.**
@@ -104,10 +104,63 @@ creates to the real list, which never lives in a repo. If the file is missing, u
 has no patterns or holds a pattern grep can't run, the command **refuses**. A machine with
 truly no list says so with the line `# ci-land: no literal patterns`.
 
-**Tests:** `tests/ci-land-cases.sh` runs 22 cases against real git and a local bare remote,
+**Tests:** `tests/ci-land-cases.sh` runs 25 cases against real git and a local bare remote,
 so "nothing was pushed" is checked on the remote itself. Only gitleaks is stubbed. Mutants
 that disable the gitleaks gate, the literal gate, the dirty check or the grep-error check
 each fail the suite. The hook side has 6 cases in `tests/run.sh`.
+
+### `scripts/ci-gates`: the leak gates as one callable command (since 1.7.0)
+
+```
+ci-gates [--literals|--no-literals] --range <git-revision-range>
+ci-gates [--literals|--no-literals] --dry-run
+```
+
+- **One home for the gates.** `ci-land` calls it before every push. Anything else that must
+  refuse a leak calls the same file, so it uses the same resolver and the same literal list
+  instead of a copy of them.
+- **What it runs:**
+  - gitleaks, through `scripts/gitleaks-resolve.sh`: the copy on PATH, else the
+    sha256-pinned release. canon-review shares this one resolver.
+  - the literal list: `$CI_LAND_LITERALS`, else `${XDG_CONFIG_HOME:-~/.config}/ci-land/literals`.
+    The list fails closed, exactly as described above.
+- **`--range` takes anything `git log` accepts:** `a..b`, or `<sha> --not --remotes` for a
+  branch the remote has never seen. Pass it as separate words or as one quoted string. The
+  flags above may still follow it. gitleaks gets it whole as `--log-opts`, and the real
+  gitleaks 8.30.1 read `HEAD --not HEAD~3` as 3 commits, measured.
+- **Added lines come from `git log -p --remerge-diff`, not `git diff`.** Three reasons:
+  - Every commit in the range gets pushed. A literal added in one commit and removed in the
+    next is still public, even though the net diff is empty.
+  - `git diff` cannot take a `--not --remotes` range.
+  - Plain `git log -p` prints nothing for a merge, so a literal typed into a conflict
+    resolution would pass. `--remerge-diff` shows those lines. It needs git 2.36 or later;
+    an older git makes the gate refuse.
+
+  `ci-land` refuses the added-then-removed case now; before 1.7.0 it read the net diff.
+- **`--no-literals`** skips the literal gate and never reads the list.
+- **`--dry-run`** resolves gitleaks and reads the list, then prints what would run. It scans
+  nothing.
+- **Exit codes:**
+  - **0** clean, or an empty range
+  - **2** usage error
+  - **3** a gate found something, or could not run: gitleaks could not be resolved, the
+    list is missing, git rejects the range, or a pattern is broken
+
+**Tests:** `tests/ci-gates-cases.sh` runs 36 cases against real git and real ranges. The
+gitleaks stub is **range-aware**: it runs `git log -p` over the `--log-opts` it receives. So a
+secret already on the remote passes a new-branch range, and one inside the range fails it.
+The failing-resolver case hides gitleaks from PATH, empties the cache and stubs `curl` to
+fail, so it never reaches the network. The suite also passes under macOS's bash 3.2. Nine
+mutants each fail it:
+- the gitleaks gate disabled
+- the literal gate disabled
+- the range check removed
+- `git log -p` swapped for `git diff`
+- `--remerge-diff` dropped
+- a flag after `--range` read as part of the range
+- a resolver failure ignored
+- a missing list tolerated
+- `--no-literals` still reading the list
 
 ### Why green wakes the session instead of only writing a file
 
