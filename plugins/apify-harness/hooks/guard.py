@@ -285,9 +285,9 @@ def segment(cmd: str, at: int) -> str:
     return cmd[start : nxt.start() if nxt else len(cmd)]
 
 
-def money_verb(cmd: str, cli: str) -> re.Match | None:
-    """`<cli>` / `nix-apify` / `python3 -m nix_apify.cli` / `nix run <flake>#<cli> --`, an optional
-    `--harness FILE`, then `run`, `refresh` or `ledger resolve`."""
+def cli_call(cli: str) -> str:
+    """The CLI however it is reached: `<cli>` / `nix-apify` / `python3 -m nix_apify[.cli]` / its script /
+    `nix run <flake>#<cli> --`, then an optional `--harness FILE` (or an argparse prefix of it)."""
     q = re.escape(cli)
     # Any interpreter name (python, python3, python3.12), running the core as a module or as its script.
     core = r"python[\d.]*\s+(?:-[A-Za-z]+\s+)*(?:-m\s+nix_apify(?:\.cli|\.__main__)?(?![\w.])|\S*nix_apify/(?:cli|__main__)\.py)"
@@ -297,7 +297,25 @@ def money_verb(cmd: str, cli: str) -> re.Match | None:
     app = rf"\bnix\s+run\b[^;&|\n]*?#(?:(?:apps|packages)\.[\w-]+\.)?{q}(?![\w-])[\"']?(?:[^;&|\n]*?\s--)?"
     # --harness, or any prefix argparse accepts for it (`--h`, `--harn`, …), and a value that may be quoted.
     harness = r"""(?:\s+--h(?:a(?:r(?:n(?:e(?:ss?)?)?)?)?)?(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+))?"""
-    return re.search(rf"(?:{direct}|{app}){harness}\s+(run|refresh|ledger\s+resolve)(?![\w-])", cmd)
+    return rf"(?:{direct}|{app}){harness}"
+
+
+def money_verb(cmd: str, cli: str) -> re.Match | None:
+    """The CLI (cli_call), then `run`, `refresh` or `ledger resolve`."""
+    return re.search(rf"{cli_call(cli)}\s+(run|refresh|ledger\s+resolve)(?![\w-])", cmd)
+
+
+# `--no-filter` or an argparse prefix of it down to `--no-f`, bare or with `=value`.
+NO_FILTER = re.compile(r"(?:^|\s)--no-f(?:i(?:l(?:t(?:e(?:r)?)?)?)?)?(?=[\s=]|$)")
+
+
+def normalize_no_filter(cmd: str, cli: str) -> bool:
+    """`<cli> normalize … --no-filter`: the flag anywhere after `normalize` in the SAME segment."""
+    for m in re.finditer(rf"{cli_call(cli)}\s+normalize(?![\w-])", cmd):
+        end = segment_span(cmd, m.end())[1] if m.end() < len(cmd) else len(cmd)
+        if NO_FILTER.search(cmd[m.end() : end]):
+            return True
+    return False
 
 
 def refresh_app(cmd: str, cli: str) -> re.Match | None:
@@ -350,6 +368,11 @@ def bash_blocks(cmd: str, cli: str, token: str) -> None:
 
 
 def bash_asks(cmd: str, cli: str) -> None:
+    if normalize_no_filter(cmd, cli):
+        ask(
+            f"`{cli} normalize --no-filter` skips this consumer's record filter and require_any, and writes "
+            "UNFILTERED records (records-unfiltered/). Approve only if the operator asked for exactly this."
+        )
     if m := money_verb(cmd, cli):
         verb = " ".join(m.group(1).split())
         what = (

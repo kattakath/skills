@@ -1020,6 +1020,44 @@ class FollowupRound2(Hook):
         self.passed(self.bash("jq '.url' runs.json"))
 
 
+class NormalizeNoFilter(Hook):
+    """`<cli> normalize --no-filter` skips the consumer's record filter and require_any: the operator decides."""
+
+    def test_no_filter_asks_every_way_the_cli_is_reached(self):
+        for cmd in (
+            "widgets normalize RUN1 --no-filter",
+            "widgets normalize --no-filter RUN1",
+            "widgets --harness h.toml normalize RUN1 --no-filter",
+            "widgets --harn=h.toml normalize RUN1 --no-filter",
+            "nix run .#widgets -- normalize RUN1 --no-filter",
+            "nix-apify normalize RUN1 --no-filter",
+            "python3 -m nix_apify normalize RUN1 --no-filter",
+            "python3 -m nix_apify.cli normalize RUN1 --no-filter",
+            "python3 src/nix_apify/cli.py normalize RUN1 --no-filter",
+            '"widgets" normalize RUN1 --no-filter',
+            "widgets${IFS}normalize RUN1 --no-filter",
+            "widgets normalize RUN1 --no-filter=1",
+            "widgets normalize RUN1 --no-filt",
+            "widgets normalize RUN1 --no-f",
+            "cd x && widgets normalize RUN1 --no-filter",
+        ):
+            reason = self.asked(self.bash(cmd), cmd)
+            self.assertIn("filter", reason)
+            self.assertIn("require_any", reason)
+
+    def test_plain_normalize_and_other_segments_pass(self):
+        for cmd in (
+            "widgets normalize RUN1",
+            "widgets normalize RUN1 --help",
+            "widgets normalize RUN1; other-tool --no-filter",
+            "widgets normalize RUN1 && grep --no-filename x y",
+            "other-tool normalize --no-filter",
+            "widgets normalize RUN1 --no",
+            "widgets plan reviews --no-filter",
+        ):
+            self.passed(self.bash(cmd), cmd)
+
+
 class FollowupMcpServers(Hook):
     def test_dash_dash_only_on_known_apify_servers(self):
         for name in ("mcp__apify-docs__search--docs", "mcp__myapifyfork__foo--bar"):
