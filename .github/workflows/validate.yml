@@ -97,7 +97,7 @@ jobs:
       # `validate`'s `if:`; if the two ever disagree, gate goes red in both directions, so a
       # bad edit fails closed instead of quietly skipping the suite.
       - if: ${{ !cancelled() }}
-        uses: kattakath/.github/actions/gate@39418bef7087bca062aa4c9faf80eaa9e7b646aa # v1.1.0
+        uses: kattakath/.github/actions/gate@a902bd23874fac263d47e9dd2f70c96dd945ea61 # v1.2.0
         with:
           needs: ${{ toJSON(needs) }}
           expect: >-
@@ -523,7 +523,7 @@ jobs:
   # nix-flake-check workflow (kattakath/.github). Every event runs it, so gate always expects
   # success.
   flake-check:
-    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@39418bef7087bca062aa4c9faf80eaa9e7b646aa # v1.1.0
+    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@a902bd23874fac263d47e9dd2f70c96dd945ea61 # v1.2.0
 
   # The `stable` release channel (operator 2026-11-25: own marketplaces auto-update on
   # `stable`; nix-config registers this marketplace with `ref = "stable"`). `stable` is the
