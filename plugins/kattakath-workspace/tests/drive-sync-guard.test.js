@@ -28,6 +28,10 @@ test("G2: human .md is denied; only the script-parsed files pass", () => {
   allow("Edit", { file_path: `${D}/applications/acme/eng/posting.md` });
   allow("Write", { file_path: `${D}/base/profile.md` });
   allow("Write", { file_path: `${D}/base/application-profile.md` });
+  // The Claude Desktop personal half: a script assembles the Desktop field from it (2026-12-21).
+  allow("Edit", { file_path: `${D}/Machine Config/claude-desktop/instructions-personal.md` });
+  deny("Write", { file_path: `${D}/Machine Config/claude-desktop/notes.md` });
+  deny("Write", { file_path: `${D}/Machine Config/claude-desktop/instructions-personal.md.bak.md` });
   deny("Write", { file_path: `${D}/applications/acme/status.md` }); // wrong depth
 });
 
