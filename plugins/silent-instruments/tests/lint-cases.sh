@@ -78,15 +78,17 @@ flag B4  "branch --merged"              'git branch --merged main'
 flag B5  "git diff --quiet"             'git diff --quiet && echo clean'
 flag B1  "git checkout -- path"         'git checkout -- src/app.js'
 flag C5  "gh api without --paginate"    'gh api repos/o/r/issues --jq ".[].number"'
-flag C11 "jq -r without -e"             'gh pr view 1 --json title | jq -r .title'
+flag C11 "jq -r into a variable"         't=$(gh pr view 1 --json title | jq -r .title)'
+flag C11 "jq -r into a condition"        'if [ "$(curl -fsS u | jq -r .ok)" = true ]; then echo y; fi'
+flag C11 "jq -r into grep -q"            'gh pr view 1 --json state | jq -r .stat | grep -q OPEN'
 flag A16 "bare \$var then newline"      $'for f in $files\ndo echo "$f"; done'
 flag C5  "list endpoint, piped jq"      'gh api repos/o/r/issues/4423/events -q ".[].event" | tail'
 flag C5  "list endpoint after a pipe"   'gh pr view 1 --json title; gh api repos/o/r/pulls/1/comments --jq length'
-flag C11 "gh api --jq has no --json"    'gh api repos/o/r/pulls/1 --jq .state'
-flag C11 "--jq typo vs --json field"    'gh pr view 1 --json state --jq .stat'
-flag C11 "--jq nested path"             'gh pr view 1 --json mergeCommit --jq .mergeCommit.oid'
-flag C11 "--jq indexes a field"         $'gh pr view 1 --json headRefOid --jq \'.headRefOid[0:9]\''
-flag C11 "--jq iterates"                $'gh pr list --json number --jq \'.[].number\''
+flag C11 "gh api --jq has no --json"    's=$(gh api repos/o/r/pulls/1 --jq .state)'
+flag C11 "--jq typo vs --json field"    's=$(gh pr view 1 --json state --jq .stat)'
+flag C11 "--jq nested path"             'oid=$(gh pr view 1 --json mergeCommit --jq .mergeCommit.oid)'
+flag C11 "--jq indexes a field"         $'h=$(gh pr view 1 --json headRefOid --jq \'.headRefOid[0:9]\')'
+flag C11 "--jq iterates"                $'gh pr list --json number --jq \'.[].number\' | xargs -n1 echo'
 flag D2  "forced sandbox, no --rebuild" 'nix build --option sandbox true .#checks.aarch64-darwin.project-gate'
 flag D2  "flake check, forced sandbox"  'nix flake check --option sandbox true'
 
@@ -108,6 +110,11 @@ quiet "gh api --paginate"                'gh api --paginate repos/o/r/issues'
 quiet "gh api graphql"                   'gh api graphql -f query="{viewer{login}}"'
 quiet "gh api POST is not a list read"   'gh api -X POST repos/o/r/issues -f title=x'
 quiet "jq -e"                            'gh pr view 1 --json title | jq -e -r .title'
+# 2026-12-21 audit: the shapes that were most of A10, A14 and C11's firings on ordinary work.
+quiet "find -exec … {} + propagates"     'find . -name "*.sh" -exec shellcheck {} +'
+quiet "wc -l at the end of a pipe"       'grep -c x f; git ls-files | wc -l'
+quiet "jq -r printed for a human"        'gh pr view 1 --json title | jq -r .title'
+quiet "gh --jq printed for a human"      'gh api repos/o/r/pulls/1 --jq .state'
 quiet "plain ls"                         'ls -la /tmp'
 quiet "nix build"                        'nix build --no-link .#checks.aarch64-darwin.formatting'
 quiet "git commit"                       'git commit -m "a message with for in it"'
@@ -155,7 +162,7 @@ for want in "differently shaped" "catalogue.md" "while IFS= read -r"; do
   else printf '  FAIL  TEXT       missing %s\n' "$want"; fail=$((fail+1)); fi
 done
 
-echo "== dedupe per (session, entry): full text once, then a one-line tag =="
+echo "== dedupe per (session, agent, entry): full text once, then nothing =="
 DD="$(mktemp -d)"
 sess_json() { python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","session_id":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$2"; }
 dd_msg() { TMPDIR="$DD" msg "$(sess_json "$1" "$2")"; }
@@ -166,10 +173,17 @@ dd_check() { # label got-text want-grep [absent-grep]
 }
 WC='n=$(wc -l < items.txt); echo "$n"'
 dd_check "first hit in a session: full text"   "$(dd_msg "$WC" s-1)" "counts newlines"
-dd_check "same entry again: one-line tag"      "$(dd_msg "$WC" s-1)" "\[A14\] again" "counts newlines"
+got=$(dd_msg "$WC" s-1)
+if [ -z "$got" ]; then printf '  ok    DEDUPE     same entry again: silent\n'; pass=$((pass+1))
+else printf '  FAIL  DEDUPE     same entry again: silent (%s)\n' "$(printf '%s' "$got" | cut -c1-80)"; fail=$((fail+1)); fi
+agent_json() { python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","session_id":sys.argv[2],"agent_id":sys.argv[3],"tool_input":{"command":sys.argv[1]}}))' "$1" "$2" "$3"; }
+dd_check "a subagent of the same session: full text once" "$(TMPDIR="$DD" msg "$(agent_json "$WC" s-1 a-1)")" "counts newlines"
+got=$(TMPDIR="$DD" msg "$(agent_json "$WC" s-1 a-1)")
+if [ -z "$got" ]; then printf '  ok    DEDUPE     the same subagent again: silent\n'; pass=$((pass+1))
+else printf '  FAIL  DEDUPE     the same subagent again: silent\n'; fail=$((fail+1)); fi
 dd_check "another session: full text again"    "$(dd_msg "$WC" s-2)" "counts newlines"
-dd_check "new entry + seen entry: new in full, seen as a tag" \
-  "$(dd_msg 'ps aux | grep d; n=$(wc -l < f)' s-1)" "\[A21\] " "counts newlines"
+dd_check "new entry + seen entry: new in full, seen not mentioned" \
+  "$(dd_msg 'ps aux | grep d; n=$(wc -l < f)' s-1)" "\[A21\]" "A14"
 dd_check "no session id: always full text"     "$(TMPDIR="$DD" msg "$(bash_json "$WC")")" "counts newlines"
 dd_check "SILENT_INSTRUMENTS_DEDUPE=0: full"   "$(SILENT_INSTRUMENTS_DEDUPE=0 dd_msg "$WC" s-1)" "counts newlines"
 rm -rf "$DD"
