@@ -142,6 +142,18 @@ function jqPathsCoveredByJson(seg) {
   return true;
 }
 
+// True when a jq result (piped `jq` or gh's `--jq`) is consumed by something that decides:
+// a command substitution (a variable or an argument), a condition, or a consumer that acts
+// on it without a human looking.
+function jqFeedsDecision(c) {
+  const JQ = String.raw`(?:\bjq\b|--jq\b)`;
+  if (new RegExp(String.raw`\$\([^)]*` + JQ).test(c)) return true;
+  if (new RegExp(String.raw`\b(?:if|while|until|elif)\b[^\n;]*` + JQ).test(c)) return true;
+  if (new RegExp(JQ + String.raw`[^\n;&]*\|\s*(?:grep\s+-[a-zA-Z]*q|test\b|\[|read\b|xargs\b)`).test(c)) return true;
+  if (new RegExp(JQ + String.raw`[^\n|;]*(?:&&|\|\|)`).test(c)) return true;
+  return false;
+}
+
 const RULES = [
   {
     id: "A16",
@@ -152,59 +164,66 @@ const RULES = [
     // `for f in $D/a.json $D/b.json` each word is one item already, so not splitting
     // it is correct — that literal-word form fired on real work (2026-10-27).
     test: (c) => /\bfor\s+[A-Za-z_][A-Za-z0-9_]*\s+in\s+\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:;|\n|do\b)/.test(c),
-    say: "`for x in $var` is not field-split in zsh, so it iterates ONCE over the whole value and exits 0 — the loop can do nothing and still look successful. Use `while IFS= read -r x; do …; done < <(producer)`, and cross-check the loop's count against an independent one.",
+    say: "`for x in $var` runs ONCE in zsh (no field splitting) and exits 0. Use `while IFS= read -r x; do …; done < <(producer)`.",
   },
   {
     id: "A6",
     test: (c) => /\$\{PIPESTATUS\[/.test(c) && !/set\s+-o\s+pipefail|set\s+-[a-z]*o\s+pipefail/.test(c),
-    say: "`${PIPESTATUS[...]}` lies two different ways, and neither announces itself. In bash it is rewritten by the next command, so a stale read returns the INTERVENING command's status — usually 0, i.e. it reads as SUCCESS. In zsh there is no `PIPESTATUS` at all (it is `pipestatus`) and arrays are 1-indexed, so `[0]` is always empty. Prefer `set -o pipefail`; if you must read it, next line only, and `${pipestatus[1]}` in zsh.",
+    say: "`${PIPESTATUS[0]}` is stale after the next command in bash and absent in zsh. Use `set -o pipefail`.",
   },
   {
     id: "A4",
     // A pipeline whose status is then tested, without pipefail: the test sees only
     // the LAST stage. Shaped narrowly: an explicit `$?` read after a pipe.
     test: (c) => /\|/.test(c) && /\$\?/.test(c) && !/pipefail/.test(c) && !/\$\{PIPESTATUS\[/.test(c),
-    say: "Without `set -o pipefail` a pipeline's `$?` is the LAST stage's status only, so a failing producer reads as success. Add `set -o pipefail` — and note `${PIPESTATUS[0]}` is NOT a safe substitute in zsh, where that index does not exist.",
+    say: "Without `set -o pipefail`, `$?` is the last stage's status only: a failing producer reads as success.",
   },
   {
     id: "A21",
     test: (c) => /\bps\s+(?:aux|-ef|ax)\b[^|]*\|\s*grep/.test(c),
-    say: "`ps … | grep name` matches its own grep, so it can never report 'not running' — measured: a count of 3 for a process that did not exist. Use `pgrep -x name` (exit 1, no output, when absent).",
+    say: "`ps … | grep name` matches its own grep, so it never reports 'not running'. Use `pgrep -x name`.",
   },
   {
     id: "A20",
     test: (c) => /\bcurl\b/.test(c) && /(?:^|\s)-[a-zA-Z]*s/.test(c) && !/(?:^|\s)-[a-zA-Z]*f|--fail/.test(c),
-    say: "`curl -s` exits 0 on HTTP 404/500 and hands you the error body, so a piped `jq` returns a clean empty answer from an error page. Use `curl -fsS`, or capture `-w '%{http_code}'` and branch on it.",
+    say: "`curl -s` exits 0 on HTTP 404/500 and hands over the error body. Use `curl -fsS`.",
   },
   {
     id: "A10",
-    test: (c) => /\bfind\b[^|]*-exec\b/.test(c),
-    say: "`find … -exec cmd \\;` does NOT propagate the command's status — measured: `-exec false {} \\;` exits 0. Pipe through `xargs -0 -r` (which does propagate), or loop with `|| exit 1`.",
+    // Only the `\;` terminator loses the status. `-exec cmd {} +` DOES propagate it (POSIX:
+    // find exits non-zero when a `+` invocation fails), and it was a share of this rule's
+    // firings on ordinary work (2026-12-21 audit), so it stays quiet.
+    test: (c) => /\bfind\b[^|]*-exec\b[^|]*?(?:\\;|';'|";")/.test(c),
+    say: "`find … -exec cmd \\;` exits 0 when cmd fails. Use `-exec cmd {} +` or `-print0 | xargs -0 -r`.",
   },
   {
     id: "A1",
     test: (c) => /\b(?:local|export|declare|readonly)\s+[A-Za-z_][A-Za-z0-9_]*=\$\(/.test(c),
-    say: "`local`/`export`/`declare` return THEIR own status, always 0, so the command substitution's failure vanishes and `set -e` never fires (ShellCheck SC2155). Declare and assign on separate lines.",
+    say: "`local`/`export`/`declare` return their own 0, so the substitution's failure vanishes. Declare, then assign.",
   },
   {
     id: "A14",
-    test: (c) => /\bwc\s+-l\b/.test(c),
-    say: "`wc -l` counts newlines, so a file whose last line has no trailing newline is undercounted by one — silently. `grep -c ''` counts lines. The same shape makes a `while read` loop drop the final item unless you add `|| [ -n \"$line\" ]`.",
+    // Only `wc -l` of a FILE (`wc -l f`, `wc -l < f`) can meet a last line with no trailing
+    // newline. At the end of a pipe (`grep x f | wc -l`) its input is a stream that tools
+    // like grep always newline-terminate, and that shape was most of this rule's firings on
+    // ordinary work (2026-12-21 audit), so it stays quiet.
+    test: (c) => [...c.matchAll(/\bwc\s+-l\b/g)].some((m) => !/\|\s*$/.test(c.slice(0, m.index))),
+    say: "`wc -l` counts newlines, so a file with no final newline is undercounted by one. Use `grep -c ''`.",
   },
   {
     id: "B4",
     test: (c) => /merge-base\s+--is-ancestor|\bbranch\s+--merged\b/.test(c),
-    say: "Ancestry answers 'is this commit OBJECT reachable', so squash, rebase and cherry-pick all make it say 'not merged' for work that IS merged. Use content — `git cherry <upstream> <branch>` or `git diff --quiet` on the paths — or ask the authority: `gh pr view --json state,mergedAt`.",
+    say: "Ancestry calls squashed, rebased or cherry-picked work 'not merged'. Check content (`git cherry`) or the PR state.",
   },
   {
     id: "B5",
     test: (c) => /\bgit\s+diff\s+--quiet\b/.test(c),
-    say: "`git diff --quiet` is BLIND to untracked files, so it reports a clean tree when a brand-new file is present — and flakes ignore untracked files, which is how an eval passes over a file git cannot see. Use `[ -z \"$(git status --porcelain)\" ]`.",
+    say: "`git diff --quiet` is blind to untracked files. Use `[ -z \"$(git status --porcelain)\" ]`.",
   },
   {
     id: "B1",
     test: (c) => /\bgit\s+checkout\s+--\s/.test(c),
-    say: "`git checkout -- <path>` restores from the INDEX, not from HEAD, so it PRESERVES a staged mistake and discards only the unstaged part. Name the source: `git checkout HEAD -- <path>`.",
+    say: "`git checkout -- <path>` restores from the INDEX and keeps a staged mistake. Use `git checkout HEAD -- <path>`.",
   },
   {
     id: "C5",
@@ -212,7 +231,7 @@ const RULES = [
     // `comments/6438749595`), a sha, or a non-JSON leaf (`/logs`) returns one object
     // or a blob — those were most of this rule's firings on real work (2026-10-27).
     test: (c) => ghApiEndpoints(c).some(isListEndpoint),
-    say: "REST list endpoints truncate at 30 (max 100) with NO marker in the body — a complete-looking array, HTTP 200. Use `gh api --paginate`, and treat `length == per_page` as 'assume truncated'.",
+    say: "REST list endpoints truncate at 30 with no marker in the body. Use `gh api --paginate`.",
   },
   {
     id: "C11",
@@ -220,8 +239,12 @@ const RULES = [
     // field from the --json list: gh rejects an unknown --json field (exit 1) and emits
     // every requested one. A jq typo is NOT caught — measured 2026-10-27:
     // `--json state --jq .stat` printed nothing and exited 0 — so anything else flags.
-    test: (c) => ghJqSegments(c).some((s) => !jqPathsCoveredByJson(s)) || /\|\s*jq\s+(?!-e\b)-r\b/.test(c),
-    say: "A wrong or renamed `jq` path yields `null`, not an error, and passes through as exit 0 — absent, null and 'my path was wrong' are indistinguishable. Use `jq -e` for scalars, or assert the shape with `has(\"field\")`.",
+    // Since 2026-12-21 only when the jq output FEEDS something that decides: a variable
+    // (`x=$(… | jq -r …)`), a test or condition (`if`/`while`/`[`), or `grep -q` / `read` /
+    // `xargs`. Printed for a human to read, a `null` is visible, and that display-only shape
+    // fired on every `jq -r` (2026-12-21 audit).
+    test: (c) => (ghJqSegments(c).some((s) => !jqPathsCoveredByJson(s)) || /\|\s*jq\s+(?!-e\b)-r\b/.test(c)) && jqFeedsDecision(c),
+    say: "A wrong `jq` path yields `null` with exit 0. Use `jq -e`, or assert the shape with `has(\"field\")`.",
   },
   {
     id: "D2",
@@ -231,7 +254,7 @@ const RULES = [
     // bytes on stderr. Narrow by construction: nobody types this flag by accident,
     // and `--option sandbox false` (the darwin default) is deliberately not matched.
     test: (c) => /--option\s+sandbox\s+(?:true|relaxed)\b/.test(c) && !/--rebuild\b|--check\b/.test(c),
-    say: "`--option sandbox true` changes NOTHING on an already-built derivation — Nix returns the cached store path: exit 0, 0 bytes on stderr, carrying the result the UNSANDBOXED build produced (`sandbox` defaults to false on darwin, true on Linux). Add `--rebuild`, or change the derivation so its name is fresh. Expect `--rebuild` to be loud in two ways of its own, neither of which means your check is broken: 'are not valid, so checking is not possible' on a never-built drv, and 'may not be deterministic' when the builder tolerates losing the network.",
+    say: "`--option sandbox true` returns the cached, unsandboxed result of an already-built derivation. Add `--rebuild`.",
   },
 ];
 
@@ -276,33 +299,21 @@ function main() {
   }
   if (hits.length === 0) process.exit(0);
 
-  // Per (session, entry): the full text the first time, a one-line tag after that.
-  const seen = seenEntries(payload && payload.session_id);
+  // Per (session, agent, entry): the full text the first time, then NOTHING. The one-line
+  // "again" tag was 2026-12-21's largest share of this hook's firings and carried no new
+  // fact: the full entry is already in the same context. A subagent has its own context,
+  // so it is keyed separately (agent_id) and gets the full text once too.
+  const seen = seenEntries(payload && payload.session_id, payload && payload.agent_id);
+  const first = seen.ids.size === 0; // this context's first advisory carries the frame
   const fresh = hits.filter((h) => !seen.ids.has(h.id));
-  const again = hits.filter((h) => seen.ids.has(h.id));
   seen.add(fresh.map((h) => h.id));
+  if (fresh.length === 0) process.exit(0);
 
-  if (fresh.length === 0) {
-    write(
-      `silent-instruments: ${again.map((h) => `[${h.id}]`).join(" ")} again — same trap as earlier this session; cross-check before it becomes a claim.`,
-    );
-    process.exit(0);
-  }
-
-  const lines = [
-    "silent-instruments: this command can exit 0 having measured nothing.",
-    "",
-  ];
-  for (const h of fresh) lines.push(`  [${h.id}] ${h.say}`);
-  if (again.length) lines.push(`  ${again.map((h) => `[${h.id}]`).join(" ")} again (full text earlier this session).`);
-  lines.push("");
-  lines.push(
-    "Before this output becomes a claim, cross-check it with a DIFFERENTLY SHAPED",
-  );
-  lines.push(
-    "instrument — one that could disagree. Full entries, with the measurements and",
-  );
-  lines.push("primary sources: the skill's references/catalogue.md.");
+  // One line per entry; the frame (what this is, what to do) only once per context. The
+  // full entries, with measurements and sources, live in the catalogue. 2026-12-21: the
+  // repeated ~300-char frame was 57% of this hook's injected characters.
+  const lines = fresh.map((h) => `silent-instruments [${h.id}]: ${h.say}`);
+  if (first) lines.push("exit 0 may have measured nothing; cross-check with a differently shaped instrument (catalogue.md).");
 
   write(lines.join("\n"));
   process.exit(0); // advice, not an error: reverts nothing, blocks nothing
@@ -320,14 +331,17 @@ function write(text) {
 // (one id per line). Measured: the same A14 entry fired 5 times in one review session,
 // 529-560 B each. Any doubt — no session id, an unreadable or unwritable marker,
 // SILENT_INSTRUMENTS_DEDUPE=0 — reports nothing seen, so the full text goes out.
-function seenEntries(sessionId) {
+function seenEntries(sessionId, agentId) {
   const none = { ids: new Set(), add() {} };
   if (typeof sessionId !== "string" || !sessionId || process.env.SILENT_INSTRUMENTS_DEDUPE === "0") return none;
   try {
     const fs = require("fs");
     const path = require("path");
     const dir = path.join(process.env.TMPDIR || require("os").tmpdir(), "silent-instruments");
-    const file = path.join(dir, sessionId.replace(/[^A-Za-z0-9_-]/g, "-"));
+    // A subagent shares its parent's session_id but not its context: key it on agent_id too,
+    // or the parent's first hit would silence the subagent's only chance to read the entry.
+    const key = typeof agentId === "string" && agentId ? `${sessionId}.${agentId}` : sessionId;
+    const file = path.join(dir, key.replace(/[^A-Za-z0-9_.-]/g, "-"));
     let ids = new Set();
     try {
       ids = new Set(fs.readFileSync(file, "utf8").split("\n").filter(Boolean));

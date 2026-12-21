@@ -64,9 +64,25 @@ described below. Any internal error also exits `0`, so an advisory can never wed
 **Noise is the real risk.** A rule that fires on ordinary work trains the reader to ignore the
 channel, and an ignored channel protects nothing — so `tests/lint-cases.sh` asserts the
 must-stay-QUIET half as carefully as the must-FLAG half, including every corrected form the
-advisory recommends. For the same reason an entry is shown **in full once per session**; a
-repeat is a one-line `[ID] again` tag (marker under `$TMPDIR/silent-instruments/`; no session
-id, or `SILENT_INSTRUMENTS_DEDUPE=0`, gives the full text every time).
+advisory recommends. For the same reason each entry is **one line, once per context**,
+and a repeat prints nothing. A context is the main session or one subagent (keyed on
+`session_id` plus `agent_id`), because a subagent cannot see its parent's advisories. A
+one-line frame (cross-check with a differently shaped instrument) comes only with a context's
+first advisory. The full entries live in `references/catalogue.md`. Marker under
+`$TMPDIR/silent-instruments/`; no session id, or `SILENT_INSTRUMENTS_DEDUPE=0`, prints
+every time.
+
+**Measured (1.1.0, 2026-12-21)**, replayed over one frozen set of 20 transcripts plus their
+536 subagent transcripts (37,440 Bash calls) with `brain-signals`' `hook-cost.js`:
+
+| | 1.0.3 | 1.1.0 |
+|---|---|---|
+| Firings | 4,477 | 942 (−79%) |
+| Characters injected | 548,011 | 161,588 (−70.5%) |
+
+1.1.0 also stops three false positives found in that audit: `find -exec … {} +` (A10: `+`
+propagates the status), `wc -l` at the end of a pipe (A14), and `jq -r` printed for a person
+to read (C11 now fires only when the value feeds a variable, a test or a consumer).
 
 ## The one rule
 
