@@ -64,7 +64,7 @@
         ]
       },
       {
-        "matcher": "^(Bash|Write|Edit|MultiEdit|mcp__.*desktop-commander.*__(write_file|edit_block|move_file))$",
+        "matcher": "^(Write|Edit|MultiEdit|mcp__.*desktop-commander.*__(write_file|edit_block|move_file))$",
         "hooks": [
           {
             "type": "command",
@@ -75,6 +75,33 @@
             "timeout": 5,
             "onFailure": "block",
             "statusMessage": "Kattakath: no document files in the Drive folder"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/drive-sync-guard.js"
+            ],
+            "timeout": 5,
+            "onFailure": "block",
+            "statusMessage": "Kattakath: no document files in the Drive folder",
+            "if": "Bash(*GoogleDrive-*)"
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/drive-sync-guard.js"
+            ],
+            "timeout": 5,
+            "onFailure": "block",
+            "statusMessage": "Kattakath: no document files in the Drive folder",
+            "if": "Bash(*JOBSEEK_DRIVE_DIR*)"
           }
         ]
       }

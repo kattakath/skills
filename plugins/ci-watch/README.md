@@ -53,6 +53,13 @@ does this on purpose. When every non-passing run and job is `cancelled` and the 
 moved past the sha (one compare call at the end), the watch says `SUPERSEDED` in one line,
 like GREEN. Still the tip, a failed job, or a failed lookup stays `RED`.
 
+### `watched-*` markers: swept after 2 hours (since 1.8.0)
+
+One marker per watched sha stops the hooks of one push, and a re-push of the same sha, from
+waking the session twice. So it outlives its watch on purpose. Before 1.8.0 nothing removed
+them: 906 had piled up on one machine by 2026-12-21. Now every watched push deletes markers
+older than 2 hours, past the ~52-minute worst-case watch.
+
 ### `scripts/poll-guard.js`: no foreground CI polling (since 1.4.0)
 
 A `PreToolUse` (Bash) hook that **denies** waiting on CI inside a turn, with the fix in the
@@ -68,6 +75,11 @@ the default branch; anything else gets ONE `run_in_background` watch.
   commands whose loop, `sleep` and `gh` call may be unrelated.
 - **The contract:** a deny is one stdout JSON; otherwise nothing; always exit 0; never
   `updatedInput`.
+- **Started only for commands that mention `gh`** (1.8.0): `"if": "Bash(*gh*)"` in hooks.json,
+  so no process starts for other Bash calls. Every deny needs a `gh` word, so the rule is a
+  superset (pinned in the test). Claude Code still runs it on a command it cannot split (a
+  heredoc, `$(…)`), live-checked on 2.1.336. Estimated on 37,524 Bash calls (2026-12-21):
+  about **55% fewer** spawns, and none of the 36 commands it denied would have been skipped.
 - **Tests:** 25 cases through the real hook entry (`tests/poll-guard-cases.js`). Mutants that
   ignore `run_in_background`, skip heredoc stripping or skip quote stripping each fail it.
 - **The sibling habit** (in-place edits from Bash) is advice, not a deny. It lives in the

@@ -79,3 +79,31 @@ test("hooks.json: both branches are registered (G3 Bash, G2 file tools) and noth
   }
   for (const t of ["Read", "mcp__plugin_desktop-commander_desktop-commander__read_file", "WriteX"]) assert.ok(!hit(t), `catches ${t}`);
 });
+
+// hooks.json runs the guard on Bash only through `if:` rules. They must be a SUPERSET of
+// what the guard refuses: every Bash command it denies must contain one rule's substring,
+// or the guard would never start for it. Claude Code runs every `if:` hook on a command it
+// cannot split (heredoc, $(...)), so substring cover is the whole contract (live-checked on
+// 2.1.336, 2026-12-21).
+test("hooks.json: the Bash if: rules cover every command the guard denies", () => {
+  const pre = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "hooks", "hooks.json"), "utf8")).hooks.PreToolUse;
+  const runs = pre.flatMap((e) => e.hooks.map((h) => ({ matcher: e.matcher, h }))).filter((x) => (x.h.args || []).join(" ").includes("drive-sync-guard.js"));
+  const bash = runs.filter((x) => new RegExp(x.matcher).test("Bash"));
+  assert.ok(bash.length >= 1, "no Bash handler for drive-sync-guard");
+  const subs = bash.map((x) => {
+    const m = /^Bash\(\*([^*]+)\*\)$/.exec(x.h.if || "");
+    assert.ok(m, `Bash handler without a substring if: ${x.h.if}`);
+    return m[1];
+  });
+  const denied = [
+    `echo hi > "${D}/a.md"`,
+    `cp x.docx "${D}/"x.docx`,
+    'pandoc in.md -o "$JOBSEEK_DRIVE_DIR/out.docx"',
+    'tee "${JOBSEEK_DRIVE_DIR}/notes.md" < x',
+    `cd "${D}" && echo hi > notes.md`,
+  ];
+  for (const c of denied) {
+    assert.match(classify("Bash", { command: c }) || "", /refused/, c);
+    assert.ok(subs.some((s) => c.includes(s)), `no if: rule covers a denied command: ${c}`);
+  }
+});
