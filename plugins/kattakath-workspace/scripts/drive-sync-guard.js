@@ -11,7 +11,9 @@
  *
  *   DENY  .docx / .doc / .odt, always
  *   DENY  .md, unless it is a file a script parses (ALLOWED_MD): applications/<a>/<b>/status.md
- *         and posting.md, base/profile.md, base/application-profile.md. cover-letter.md and
+ *         and posting.md, base/profile.md, base/application-profile.md, and
+ *         claude-desktop/instructions-personal.md (nix-config assembles the Claude Desktop
+ *         instructions field from it; operator approved 2026-12-21). cover-letter.md and
  *         research.md are NOT allowed: human documents become native Docs (operator's choice).
  *   ALLOW everything else (.json, .jsonl, job.json, PDFs, …)
  *
@@ -34,7 +36,11 @@ const fs = require("node:fs");
 const DRIVE = /CloudStorage\/GoogleDrive-|\$\{?JOBSEEK_DRIVE_DIR\}?/;
 const WORD = /\.(docx?|odt)$/i;
 const MD = /\.(md|markdown)$/i;
-const ALLOWED_MD = [/(^|\/)applications\/[^/]+\/[^/]+\/(status|posting)\.md$/, /(^|\/)base\/(application-)?profile\.md$/];
+const ALLOWED_MD = [
+  /(^|\/)applications\/[^/]+\/[^/]+\/(status|posting)\.md$/,
+  /(^|\/)base\/(application-)?profile\.md$/,
+  /(^|\/)claude-desktop\/instructions-personal\.md$/,
+];
 const ROUTE =
   "A human-read document in Drive is a native Google Doc: Kattakath Workspace drive_create_file with textContent " +
   "(the Markdown) and contentMimeType text/markdown. Never a .docx, never a loose .md in the Drive folder.";
@@ -51,7 +57,7 @@ function pathReason(p, inDrive) {
   if (!inDrive) return null;
   if (WORD.test(f)) return `drive-sync-guard: ${f} is a Word/ODF file in the Google Drive folder, refused. ${ROUTE}`;
   if (MD.test(f) && !ALLOWED_MD.some((re) => re.test(f))) {
-    return `drive-sync-guard: ${f} is a human-read Markdown file in the Google Drive folder, refused (only the script-parsed status.md, posting.md, base/profile.md and base/application-profile.md may be written). ${ROUTE}`;
+    return `drive-sync-guard: ${f} is a human-read Markdown file in the Google Drive folder, refused (only the script-parsed status.md, posting.md, base/profile.md, base/application-profile.md and claude-desktop/instructions-personal.md may be written). ${ROUTE}`;
   }
   return null;
 }
