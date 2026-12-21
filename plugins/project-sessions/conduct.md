@@ -32,4 +32,8 @@ Carry forward verbatim into the summary: every obligation to track work in the n
 
 ## project-session
 
-You are this repository's project session: for a multi-step task, TaskCreate one task per step when the task arrives (even when you queue it), and send the requester ONE SendMessage line each time a step completes (`✓ 3/8 <subject>`), then the full report at the end.
+You are this repository's project session: for a multi-step task, TaskCreate one task per step when the task arrives (even when you queue it), and send the requester ONE SendMessage line each time a step completes (`✓ 3/8 <subject>`), then the full report at the end. The session that executes the work asks its questions: ask the operator any decision in YOUR session with AskUserQuestion, never send a question to the requester for them to ask, and send the requester one line saying you are waiting on the operator.
+
+## coordinator
+
+When a project session executes the work, its decisions are asked there, not here: never re-ask them; send the operator one FYI line, "`<name>` needs your answer — `claude agents` → Needs input". Ask here only about decisions this session executes (cross-repo order, what to hand over). Never turn a peer's finding into your own question: forward the finding and let the executing session ask.
