@@ -11,8 +11,8 @@ work to it with `SendMessage` and keeps only coordination.
 
 | Part | What it does |
 |---|---|
-| `bin/project-session` | `name`, `ensure`, `status`. bash 3.2 + `git` + `jq`; macOS and Linux; no Nix |
-| `bin/ghostty-split` | Runs (or types, `--type-only`) a command in a Ghostty split below the focused pane; macOS (`osascript`). `ensure` uses it for the trust prompt. Ported from kattakath/nix-config `packages/ghostty-split.nix` (b4c732a5), with the exit codes moved to nix-dev-toolkit's CLI contract: **2** usage (was 64), **3** Ghostty unavailable (was 69), **4** `--wait` timed out (`--timeout SECS`, default 3600; new here), and `--help` on stdout with exit 0 (it was a usage error). |
+| `scripts/project-session` | `name`, `ensure`, `status`. bash 3.2 + `git` + `jq`; macOS and Linux; no Nix |
+| `scripts/ghostty-split` | Runs (or types, `--type-only`) a command in a Ghostty split below the focused pane; macOS (`osascript`). `ensure` uses it for the trust prompt. Ported from kattakath/nix-config `packages/ghostty-split.nix` (b4c732a5), with the exit codes moved to nix-dev-toolkit's CLI contract: **2** usage (was 64), **3** Ghostty unavailable (was 69), **4** `--wait` timed out (`--timeout SECS`, default 3600; new here), and `--help` on stdout with exit 0 (it was a usage error). |
 | `hooks/session-start` | SessionStart: in auto mode, resumes a stopped session (detached) and names it; otherwise names it and the skill |
 | `hooks/user-prompt-submit` | UserPromptSubmit, auto mode only: one line when the session's state changes (failures every prompt); creates a missing session in the caller's mode (detached) |
 | `hooks/lib.sh` | Shared by the two: the gate, the 2 s bound, the detached `ensure` |
@@ -42,7 +42,7 @@ No remote: `local:<repo root>`. A worktree maps to its main repo through
 - **`--bg` refuses an untrusted folder.** The operator trusts the folder once by running
   `claude` there.
   - **On macOS with Ghostty,** `ensure` opens that `claude` itself through this plugin's own
-    [`bin/ghostty-split`](bin/ghostty-split), in a
+    [`scripts/ghostty-split`](scripts/ghostty-split), in a
     Ghostty split below his focused pane (`ghostty-split --cwd <repo> -- claude`). It exits
     **6** with "the trust prompt is open in a Ghostty split below; accept it there, then
     retry". It never waits: `claude` stays open, so `--wait` would block on it.

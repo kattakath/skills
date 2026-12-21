@@ -10,7 +10,7 @@
 #   settings-doc.js  README settings table matches config.schema.json (--check)
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="$here/../bin/opera-bookmarks"
+bin="$here/../scripts/opera-bookmarks"
 rc=0
 bash "$here/file-mode.sh" "$bin" || rc=1
 bash "$here/doctor-audit.sh" "$bin" || rc=1

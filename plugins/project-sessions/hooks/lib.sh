@@ -5,7 +5,7 @@
 # runs, 2.1.330) saw the SessionStart line reach the agent 10/10, the skill loaded 2/10 and
 # `ensure` run 0/10.
 
-PS_BIN=$HERE/../bin/project-session
+PS_BIN=$HERE/../scripts/project-session
 PS_BASE=${XDG_STATE_HOME:-$HOME/.local/state}/project-sessions
 
 # Auto mode: PROJECT_SESSIONS_AUTO=0 off, =1 on (evals under -p), else only when attended.
@@ -63,7 +63,7 @@ last_failure() { # res
   printf '%s' "${why:-ensure exited $rc}" | cut -c1-200
 }
 
-# Live states, as in bin/project-session's klass: nothing to ensure.
+# Live states, as in scripts/project-session's klass: nothing to ensure.
 is_live() { case $1 in working | blocked | idle | running) return 0 ;; esac; return 1; }
 
 # Start `ensure` detached unless it would be pointless or unsafe:

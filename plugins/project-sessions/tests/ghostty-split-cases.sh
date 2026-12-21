@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# bin/ghostty-split against a stub osascript that records the script (stdin) and its argv. Ported
+# scripts/ghostty-split against a stub osascript that records the script (stdin) and its argv. Ported
 # from kattakath/nix-config packages/ghostty-split-test.sh (16 cases), with the exit codes moved
 # to the CLI contract (2 usage, was 64; 3 Ghostty unavailable, was 69) and two cases added
 # (--help on stdout exit 0, an unknown option). The live split is measured by hand on a Mac.
 # Prints "ghostty-split: <pass> passed, <fail> failed"; exit 0 only when all pass.
 set -uo pipefail
-GS="$(cd "$(dirname "$0")/../bin" && pwd)/ghostty-split"
+GS="$(cd "$(dirname "$0")/../scripts" && pwd)/ghostty-split"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"

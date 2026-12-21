@@ -52,10 +52,10 @@ Do **not** run `ensure` yourself then.
 
 ## By hand (no context line: unattended, `PROJECT_SESSIONS_AUTO=0`)
 
-`project-session` means `"${CLAUDE_PLUGIN_ROOT}/bin/project-session"`.
+`project-session` means `"${CLAUDE_PLUGIN_ROOT}/scripts/project-session"`.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/project-session" ensure            # or: ensure <dir> --prompt "<first task>"
+"${CLAUDE_PLUGIN_ROOT}/scripts/project-session" ensure            # or: ensure <dir> --prompt "<first task>"
 ```
 
 The PreToolUse hook adds `--permission-mode <your mode>` to that one-line form; any other

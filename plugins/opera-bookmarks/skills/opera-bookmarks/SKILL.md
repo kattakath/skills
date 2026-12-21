@@ -14,6 +14,9 @@ description: >-
 
 # opera-bookmarks — Opera's bookmark tree through fixed verbs
 
+`opera-bookmarks` below means the command on PATH (nix-config installs it), or else
+`"${CLAUDE_PLUGIN_ROOT}/scripts/opera-bookmarks"`.
+
 **Rule: every bookmark read or change goes through `opera-bookmarks`.** Bookmarks, Speed
 Dial and Pinboards are ONE Chromium bookmark tree. Writes run through Opera's own
 `chrome.bookmarks` API over CDP, so Opera sync carries them. Never write a CDP or
