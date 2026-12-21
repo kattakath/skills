@@ -430,6 +430,10 @@ jobs:
         run: bash plugins/brain-signals/tests/shape-cases.sh
       - name: brain-signals mermaid-hint cases
         run: bash plugins/brain-signals/tests/mermaid-hint-cases.sh
+      # decision-reminder reads its line from the user CLAUDE.md and must fail open (no
+      # marker, no file: no output); ask-shape must warn without a permission decision.
+      - name: brain-signals decision-reminder and ask-shape cases
+        run: node --test plugins/brain-signals/tests/reminder-ask.test.js
       # superhook sits in front of consumer GUARDS (nix-config's Bash guard and Stop gate),
       # so its failure mode is a guard that silently stops guarding. The cases pin that every
       # block passes through, a repeated PreToolUse deny is never downgraded, the wrapper

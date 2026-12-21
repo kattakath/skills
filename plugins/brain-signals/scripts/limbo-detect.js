@@ -29,30 +29,38 @@
 const OFFER =
   /\b(?:let me know|want me to|should I|shall I|say the word|tell me if|would you like|do you want)\b/i;
 
-// Open-decision phrases, checked on the prose tail. "I can …" is shaped to an OFFER of
-// work ("I can also add", "I can open a PR"), not to a statement of fact ("I can confirm
-// the tests pass", "I can't reproduce it").
+// Open-decision phrases, checked on the prose tail. Each is shaped by the 2026-12-21
+// hand-check of 56 corpus hits:
+//   - "your call" only when it OPENS a clause ("— your call.", "Your call."); "is your
+//     call", "wait for your call" and "would be your call" were statements;
+//   - "I can <verb>" only at the start of a sentence, bullet or parenthesis ("I can re-run
+//     it later."), an OFFER of work; "before I can land", "so I can send", "I could read"
+//     were statements of fact;
+//   - "please confirm" but not "please confirm with Touch ID" (a physical step, not a choice);
+//   - GO / NO-GO dropped: all 3 hits were "waiting for the reviewer's GO / NO-GO".
+const CLAUSE = String.raw`(?:^|[.!;:—–(]\s*|\n\s*(?:[-*]\s+)?|\s-\s)`;
 const DECISION_PHRASE = new RegExp(
   [
-    String.raw`\byour call\b`,
-    String.raw`\bplease confirm\b`,
+    CLAUSE + String.raw`your call\b`,
+    String.raw`\bplease confirm\b(?! with)`,
     String.raw`\bif you(?:'d)? (?:like|want|prefer)\b`,
     String.raw`\bup to you\b`,
     String.raw`\bhappy to\b`,
     String.raw`\bI can also\b`,
-    String.raw`\bI could\b`,
-    String.raw`\bI can (?:add|do|make|open|write|run|send|land|push|switch|turn|draft|file|wire|extend|build|set up|take|fix|change|start|try|also|follow up|dig|look|re-?run|split|revert|update|remove|drop)\b`,
+    String.raw`\bI could also\b`,
+    CLAUSE + String.raw`I can (?:add|do|make|open|write|run|send|land|push|switch|turn|draft|file|wire|extend|build|set up|take|fix|change|start|try|follow up|dig|look|re-?run|split|revert|update|remove|drop)\b`,
     String.raw`\b(?:which|what) (?:would you|do you) (?:prefer|want|like)\b`,
-    String.raw`\b(?:go|proceed)\s*\/\s*(?:no-?go|stop|cancel|adjust)\b`,
   ].join("|"),
-  "i",
+  "im",
 );
 
-// A heading or label that introduces items the user is meant to pick from or act on.
+// A heading or label that introduces items the user is meant to pick from or decide.
 // A single `Next:` FYI line is allowed by the operator's rule; it counts only when it
-// offers a choice (handled by the phrase and `?` checks).
+// offers a choice (handled by the phrase and `?` checks). "Still open" is NOT here: on
+// the 2026-12-21 corpus 7 of 8 hand-checked "Still open" lists were status (a watcher
+// running, a step the user already owns), not a decision.
 const DECISION_HEADING =
-  /^(?:#{1,6}\s*|[-*]\s*)?(?:\*\*|__)?(?:follow[- ]?ups?|still open|open (?:decisions?|questions?)|options?|choices?|your options|decisions? (?:needed|for you)|pick one)\b[^\n]*$/im;
+  /^(?:#{1,6}\s*|[-*]\s*)?(?:\*\*|__)?(?:(?:suggested |possible |optional )?follow[- ]?ups?|open (?:decisions?|questions?)|options?|choices?|your options|decisions? (?:needed|for you|to make)|pick one|which (?:one|way))\b[^\n]*$/im;
 
 // An option item: "Option A", "(a)", "A)", "1) Do X" — three or more in the tail, or two
 // with a heading, read as an options list.
@@ -105,8 +113,13 @@ function openDecisionReason(text) {
   if (!all) return null;
   const tail = all.slice(-TAIL);
   if (DECISION_PHRASE.test(tail)) return "phrase";
-  // A `?` ending any line of the tail (not only the last): a buried question.
-  if (/\?[\s*_)\]"']*$/m.test(tail)) return "buried-question";
+  // A `?` ending any line of the tail (not only the last): a buried question. Headings
+  // (`## Why?`, a bold-only `**Why?**` line) and `>` quotes are skipped: the output style
+  // asks for Q&A re-entry headings, and a quoted question is not one being asked.
+  const asks = tail
+    .split("\n")
+    .filter((l) => !/^\s*(?:#{1,6}\s|>|(?:\*\*|__)[^*_]+(?:\*\*|__)\s*$)/.test(l));
+  if (asks.some((l) => /\?[\s*_)\]"']*$/.test(l))) return "buried-question";
   const items = (tail.match(OPTION_ITEM) || []).length;
   const heading = DECISION_HEADING.test(tail);
   if (items >= 3 || (heading && items >= 2)) return "options";
@@ -194,6 +207,7 @@ function askedAfterText(turn) {
 
 module.exports = {
   OFFER,
+  DECISION_PHRASE,
   normalize,
   lastParagraph,
   isOpenQuestion,
