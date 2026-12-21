@@ -21,6 +21,8 @@
     "plugins/brain-signals/scripts/mermaid-hint.js",
     "plugins/brain-signals/scripts/limbo-detect.js",
     "plugins/brain-signals/scripts/hook-cost.js",
+    "plugins/brain-signals/scripts/decision-reminder.js",
+    "plugins/brain-signals/scripts/ask-shape.js",
     "plugins/ci-watch/scripts/ci-watch.js",
     "plugins/ci-watch/scripts/poll-guard.js",
     "plugins/tool-habits/scripts/edit-habit.js",

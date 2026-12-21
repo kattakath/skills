@@ -59,7 +59,8 @@ before that answer lands.
 
 ## Phase 3 — Execute (one item at a time)
 
-1. Write the approved plan to the todo list with **TodoWrite**. That list is now **frozen**.
+1. Write the approved plan to the task list: one **TaskCreate** per item, and **TaskUpdate**
+   for each status change. That list is now **frozen**.
 2. Mark exactly **one** item `in_progress`. Do that item. Nothing else.
 3. Run its verification. Report **DONE** or **BLOCKED** plus the command output —
    faithfully. A failing check is reported as failing, never smoothed over.
@@ -94,9 +95,11 @@ When every item is DONE, output exactly:
 3. **Deferred** — the parking lot, or "empty".
 4. **Not done** — anything in scope you could not finish, and why. Never omit this.
 
-Then offer, do not auto-run:
+Then ask, do not auto-run: one **AskUserQuestion** with `multiSelect: true`, one option per
+row below whose condition holds, the most useful first with its label ending in
+"(Recommended)", plus `None`. Never list them as a prose offer.
 
-| Condition on the diff | Offer |
+| Condition on the diff | Option |
 |---|---|
 | Any code changed | `/code-review` — correctness bugs |
 | Code changed and it works | `/simplify` — reuse/altitude cleanup |

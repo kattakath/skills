@@ -1,24 +1,28 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * Stop hook: warn when a turn ends in LIMBO — the reader cannot tell whether Claude is
- * waiting on something or expecting an answer. Two shapes, both measured as the
- * complaint this exists for:
+ * Stop hook: catch a turn that ends in LIMBO — the reader cannot tell whether Claude is
+ * waiting on something or expecting an answer. Two shapes:
  *
- *   open-question  the reply's last paragraph is a prose question or offer ("want me
- *                  to…?", "let me know") and no AskUserQuestion call followed it, so the
- *                  decision has no click-to-select options
+ *   open-decision  the reply hands a decision back as prose — a question, an offer ("I can
+ *                  also…", "your call"), an options list or a Follow-ups list in its last
+ *                  700 characters (limbo-detect.js, isOpenDecision) — and no
+ *                  AskUserQuestion call followed it, so the decision has no
+ *                  click-to-select options. Widened from 1.x's open-question (a trailing
+ *                  `?` or eight offer phrases in the last paragraph) on 2026-12-21.
  *   silent-wait    background work is still in flight and the reply never says it is
  *                  waiting for it, so the session looks finished when it is paused
  *
- * OUTPUT, per case (operator decision 2026-12-04, after the log below was hand-checked):
- *   open-question  BLOCKS: `{"decision": "block", "reason": …}`. On Stop that continues the
+ * OUTPUT, per case:
+ *   open-decision  BLOCKS: `{"decision": "block", "reason": …}`. On Stop that continues the
  *                  turn and hands `reason` to the model (hooks reference, "Stop decision
  *                  control"), so the model re-asks with AskUserQuestion options. The prose
  *                  rule alone had failed; a `systemMessage` reaches only the user.
- *   silent-wait    WARNS ONLY: `systemMessage`, shown to the user, nothing more. At about
- *                  38 hits a day it is far too frequent to cost a turn each.
- * Kill switch: BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0 turns open-question back into a warning.
+ *                  (operator decision 2026-12-04)
+ *   silent-wait    LOG ONLY: one line in stop-limbo.jsonl, nothing on screen. It sent 717
+ *                  display-only warnings in five weeks for almost no value (operator
+ *                  decision 2026-12-21); the log keeps it countable.
+ * Kill switch: BRAIN_SIGNALS_STOP_LIMBO_BLOCK=0 turns open-decision into a warning.
  *
  * NEVER BLOCKS TWICE IN A ROW. A turn that a Stop hook already continued arrives with
  * `stop_hook_active: true` (hooks reference, "Stop input"), and this hook then exits
@@ -64,10 +68,10 @@ const path = require("path");
 // The transcript JSONL has no published type; only the fields read here are named.
 /** @typedef {{ type?: string, text?: unknown, name?: string, id?: string, tool_use_id?: string, input?: { task_id?: unknown } }} Block */
 /** @typedef {{ type?: string, isMeta?: boolean, isSidechain?: boolean, toolUseResult?: any, message?: { content?: unknown } }} Entry */
-/** @typedef {"open-question" | "silent-wait"} Case */
+/** @typedef {"open-decision" | "silent-wait"} Case */
 
 // The detectors and turn helpers live in ONE place, shared with the hook-cost instrument.
-const { normalize, isOpenQuestion, blocks, userText, currentTurnBlocks, finalTextFrom, askedAfterText } = require("./limbo-detect.js");
+const { normalize, isOpenDecision, blocks, userText, currentTurnBlocks, finalTextFrom, askedAfterText } = require("./limbo-detect.js");
 
 const TAIL_BYTES = 1024 * 1024; // transcripts reach 80+ MB; the current turn is at the end
 const TERMINAL = /^(?:completed|failed|killed|stopped|cancell?ed|error)$/i;
@@ -186,18 +190,14 @@ function logCases(cases, sessionId, tasks) {
   }
 }
 
-/** @type {Record<Case, string>} */
-const MESSAGES = {
-  "open-question":
-    "[open-question] the reply ends on a prose question or offer, with no AskUserQuestion options after it",
-  "silent-wait":
-    "[silent-wait] background work is still running and the reply does not say it is waiting for it",
-};
+// Shown only when the kill switch turns the block into a warning.
+const WARN_OPEN_DECISION =
+  "brain-signals stop-limbo (warn only): [open-decision] the reply leaves a decision open in prose, with no AskUserQuestion options after it.";
 
-// What the model reads when open-question blocks. It says how to finish, not only what
+// What the model reads when open-decision blocks. It says how to finish, not only what
 // was wrong, and leaves an exit for a reply that needs no answer at all.
 const BLOCK_REASON =
-  "brain-signals stop-limbo [open-question]: your reply ends on a prose question or offer, with no AskUserQuestion call after it. " +
+  "brain-signals stop-limbo [open-decision]: your reply leaves a decision open in prose (a question, an offer such as \"I can also…\" or \"your call\", or an options / follow-ups list), with no AskUserQuestion call after it. " +
   "If you need the user's answer, call AskUserQuestion now with click-to-select options: each a short label and a description, " +
   "the recommended option first with a label ending in \"(Recommended)\", multiSelect when choices combine. " +
   "If no answer is needed, end with a plain statement instead. Do not repeat the rest of the reply.";
@@ -252,29 +252,25 @@ function main() {
 
   // The AskUserQuestion exemption is only visible in the transcript. When it cannot be
   // read, this case cannot be decided, so it stays silent rather than guess.
-  if (isOpenQuestion(finalText)) {
+  if (isOpenDecision(finalText)) {
     let asked = true;
     try {
       asked = askedAfterText(currentTurnBlocks(transcript()));
     } catch {
       asked = true;
     }
-    if (!asked) cases.push("open-question");
+    if (!asked) cases.push("open-decision");
   }
 
   if (!cases.length) return;
   logCases(cases, input.session_id, tasks);
-  const block = cases.includes("open-question") && process.env.BRAIN_SIGNALS_STOP_LIMBO_BLOCK !== "0";
-  const warned = block ? cases.filter((c) => c !== "open-question") : cases;
+  // silent-wait is log-only: it never prints.
+  if (!cases.includes("open-decision")) return;
   /** @type {SyncHookJSONOutput} */
-  const out = {};
-  if (block) {
-    out.decision = "block";
-    out.reason = BLOCK_REASON;
-  }
-  if (warned.length) {
-    out.systemMessage = `brain-signals stop-limbo (warn only): ${warned.map((c) => MESSAGES[c]).join("; ")}.`;
-  }
+  const out =
+    process.env.BRAIN_SIGNALS_STOP_LIMBO_BLOCK === "0"
+      ? { systemMessage: WARN_OPEN_DECISION }
+      : { decision: "block", reason: BLOCK_REASON };
   process.stdout.write(JSON.stringify(out));
 }
 
