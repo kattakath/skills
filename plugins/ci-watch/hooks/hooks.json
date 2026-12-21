@@ -27,6 +27,7 @@
         "hooks": [
           {
             "type": "command",
+            "if": "Bash(*gh*)",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/poll-guard.js\"",
             "timeout": 10
           }

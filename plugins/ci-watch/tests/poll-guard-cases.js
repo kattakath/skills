@@ -62,5 +62,19 @@ else {
   fail++;
   console.log(`FAIL poll-guard: garbage input: exit ${g.status}, stdout '${g.stdout}'`);
 }
+// hooks.json starts the guard only when `if: Bash(*gh*)` matches, so every command it denies
+// must contain "gh" (Claude Code runs it on any command it cannot split, so substring cover
+// is the contract; live-checked on 2.1.336, 2026-12-21).
+const hooks = JSON.parse(require("node:fs").readFileSync(path.join(__dirname, "..", "hooks", "hooks.json"), "utf8"));
+const pg = hooks.hooks.PreToolUse.flatMap((e) => e.hooks).find((h) => h.command.includes("poll-guard.js"));
+const sub = (/^Bash\(\*([^*]+)\*\)$/.exec((pg && pg.if) || "") || [])[1];
+for (const [label, command, , wantDeny] of CASES) {
+  if (!wantDeny) continue;
+  if (sub && command.includes(sub)) pass++;
+  else {
+    fail++;
+    console.log(`FAIL poll-guard: if: ${pg && pg.if} does not cover a denied case: ${label}`);
+  }
+}
 console.log(`poll-guard: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
