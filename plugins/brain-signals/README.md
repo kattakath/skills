@@ -61,6 +61,23 @@ f="${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/brain-signals}/st
 jq -r .case "$f" | sort | uniq -c    # warnings per case
 ```
 
+### Measuring it: `scripts/hook-cost.js`
+
+The one instrument behind every before/after claim about these hooks. It reads the `N` largest recent transcripts (plus their subagents) and reports two things:
+
+| Mode | What it counts |
+|---|---|
+| **observed** (always) | Hook `attachment` records: firings, characters sent to the model, characters shown only to the user, blocks, and `durationMs` p50/p90 per event. Per tool call: how many hook processes started, and the slowest one. |
+| **replay** (`--replay-decisions`, `--replay-hook FILE`) | The corpus's recorded inputs run through the code **at this checkout**: every turn's final reply through both detectors in `limbo-detect.js`, or every Bash call through a PostToolUse hook in a scratch `TMPDIR`. Run it on the old and the new ref to see the change. |
+
+```bash
+st=~/.local/state/brain-signals/hook-cost
+node scripts/hook-cost.js --top 20 --days 30 --save-corpus "$st/corpus.json" --replay-decisions   # baseline
+node scripts/hook-cost.js --corpus "$st/corpus.json" --replay-decisions --samples 20             # after, same corpus
+```
+
+`--save-corpus` freezes the file list and a cutoff time, so a transcript that keeps growing cannot move the baseline. Reports hold counts only; reply text prints only with `--samples`, to stdout, for hand-checking. `limbo-detect.js` is the detectors' one home: the Stop hook and the instrument both require it.
+
 ### Block mode: the check behind it
 
 Before `open-question` became a block (2026-12-04), its 8 logged hits were checked against their transcripts. 4 transcripts were gone. Of the other 4, all ended by asking for a typed reply: two plain offers ("say the word if…", "want any part in more depth?"), one request to approve a prompt, and one question relayed for the user to answer. The last two are the shapes a block now costs a turn on. Keep counting with the log above.
