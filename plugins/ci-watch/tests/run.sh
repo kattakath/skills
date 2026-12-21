@@ -233,6 +233,13 @@ check "hook: stdout stays empty" "$OUT" ""
 hk "git push" "$S"
 check "hook: same sha again is deduped" "$RC" 0
 check "hook: dedupe lists runs only once" "$(calls "$RL")" 1
+# Markers are swept once older than 2 h: a stale one goes, a fresh one (this watch's) stays.
+fx hsweep; runs 1 "11:nix-ci:completed:success"; mkdir -p "$F/out"
+: >"$F/out/watched-o--r-stale"; touch -t 202001010000 "$F/out/watched-o--r-stale"; : >"$F/out/watched-o--r-fresh"
+hk "git push origin HEAD:main" "$S"
+check "hook: a watched push sweeps markers older than 2 h" "$(test -e "$F/out/watched-o--r-stale" && echo kept || echo swept)" swept
+check "hook: a fresh marker survives the sweep" "$(test -e "$F/out/watched-o--r-fresh" && echo kept || echo swept)" kept
+check "hook: this push's own marker survives its watch (re-push dedupe)" "$(test -e "$F/out/watched-o--r-$S" && echo kept || echo swept)" kept
 
 fx hgreen; runs 1 "11:nix-ci:completed:success" "12:publish:completed:success"; hk "git -C $F/sub push" "$S"
 check "hook: green wakes (exit 2)" "$RC" 2

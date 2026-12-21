@@ -151,6 +151,32 @@ const QUOTA_TEXT = /rate limit|abuse detection/i;
 /** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const cacheDir = () => path.join(reportDir(), "cache");
+
+// A `watched-*` marker dedupes the hooks one push fires AND a re-push of the same sha (an
+// "Everything up-to-date" push must not wake twice), so it outlives its watch on purpose.
+// Older than this it guards nothing: the worst-case watch is about 52 min. Nothing removed
+// them before 1.8.0 — measured 2026-12-21: 906 markers on one machine.
+const MARKER_TTL_MS = 2 * 60 * 60 * 1000;
+
+// Remove `watched-*` markers older than the TTL, on every watched push. Best effort: any
+// error leaves the file in place.
+function sweepMarkers() {
+  try {
+    const dir = reportDir();
+    const cut = Date.now() - MARKER_TTL_MS;
+    for (const n of fs.readdirSync(dir)) {
+      if (!n.startsWith("watched-")) continue;
+      const f = path.join(dir, n);
+      try {
+        if (fs.statSync(f).mtimeMs < cut) fs.unlinkSync(f);
+      } catch {
+        // raced with another sweeper, or unreadable: leave it
+      }
+    }
+  } catch {
+    // no dir yet
+  }
+}
 const rateFile = () => path.join(cacheDir(), "rate-github.json");
 
 /** Write a file whole or not at all (tmp + rename), so a concurrent reader never sees half. @param {string} file @param {unknown} data */
@@ -1057,6 +1083,7 @@ function hook() {
     } catch {
       // An unwritable dir only costs the dedupe; the watch still runs.
     }
+    sweepMarkers();
     try {
       fs.closeSync(fs.openSync(path.join(reportDir(), `watched-${t.repo.replace(/\//g, "--")}-${t.sha}`), "wx"));
     } catch (e) {
