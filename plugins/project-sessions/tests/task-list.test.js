@@ -51,7 +51,7 @@ const LEDGER = "/w/.claude/plans/2026-01-01-ledger.md";
 // ── conduct.md: the one source ────────────────────────────────────────────────────
 
 test("conduct.md carries every section a hook or the launch prompt reads", () => {
-  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session"]) {
+  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session", "coordinator"]) {
     assert.ok(tl.section(k).length > 40, k);
   }
   assert.throws(() => tl.section("no-such-section"));
@@ -243,13 +243,13 @@ test("#3 hook: kill switch, stop_hook_active and block mode", () => {
 
 // ── #4 SessionStart, #5 PreCompact ────────────────────────────────────────────────
 
-test("#4: SessionStart emits the core section", () => {
+test("#4: SessionStart emits the core section, plus coordinator outside a project session", () => {
   for (const source of ["startup", "resume", "compact"]) {
-    assert.strictEqual(ctx(hook("start", { session_id: sid(), source, cwd: TMP })), `project-sessions: ${tl.section("core")}`);
+    assert.strictEqual(ctx(hook("start", { session_id: sid(), source, cwd: TMP })), `project-sessions: ${tl.section("core")} ${tl.section("coordinator")}`);
   }
 });
 
-test("#4: in THIS repo's project session (precise name check) it adds the project-session section", () => {
+test("#4: in THIS repo's project session (precise name check) it adds project-session, elsewhere coordinator", () => {
   const repo = path.join(TMP, "repo");
   fs.mkdirSync(repo, { recursive: true });
   execFileSync("git", ["init", "-q", repo]);
@@ -259,16 +259,17 @@ test("#4: in THIS repo's project session (precise name check) it adds the projec
   const row = (s, name, kind = "background") => ({ sessionId: s, kind, name, cwd: repo, state: "working" });
   const mine = sid();
   const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")}`;
+  const coord = `project-sessions: ${tl.section("core")} ${tl.section("coordinator")}`;
   fs.writeFileSync(agents, JSON.stringify([row(mine, "github.com:acme/widget")]));
   assert.strictEqual(ctx(hook("start", { session_id: mine, source: "compact", cwd: repo }, env)), both, "own row, own name");
   const adhoc = sid();
   fs.writeFileSync(agents, JSON.stringify([row(adhoc, "some-other-job")]));
-  assert.strictEqual(ctx(hook("start", { session_id: adhoc, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "ad-hoc --bg job");
+  assert.strictEqual(ctx(hook("start", { session_id: adhoc, source: "startup", cwd: repo }, env)), coord, "ad-hoc --bg job");
   const inter = sid();
   fs.writeFileSync(agents, JSON.stringify([row(inter, "github.com:acme/widget", "interactive")]));
-  assert.strictEqual(ctx(hook("start", { session_id: inter, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "interactive row");
+  assert.strictEqual(ctx(hook("start", { session_id: inter, source: "startup", cwd: repo }, env)), coord, "interactive row");
   fs.writeFileSync(agents, "not json");
-  assert.strictEqual(ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, env)), `project-sessions: ${tl.section("core")}`, "agents fails: core only");
+  assert.strictEqual(ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, env)), coord, "agents fails: coordinator, never project-session");
 });
 
 test("#5: PreCompact prints the precompact section as plain stdout", () => {

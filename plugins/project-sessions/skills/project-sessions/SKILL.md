@@ -33,7 +33,8 @@ Do **not** run `ensure` yourself then.
    no task or progress field, and the `~/.claude/tasks` files have no documented format.
    A successful send is not a read receipt, so never wait on a progress line. Relay lines as
    they arrive, and wait only for the final report.
-3. Keep only coordination here: the user's decisions, cross-repo order, relaying results.
+3. Keep only coordination here: cross-repo order and relaying results. Who asks which
+   decision is in [`conduct.md`](../../conduct.md), section `coordinator`.
 4. Relay its reply to the user. If none comes, say so: a session in another permission
    mode holds the message for approval, and nothing here can see a session's mode.
 

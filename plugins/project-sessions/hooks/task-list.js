@@ -19,8 +19,9 @@
  *               PROJECT_SESSIONS_TASK_LIST_STOP=0 turns it off; =block makes it continue
  *               the turn with `decision: "block"` instead (not the default: switching to
  *               block is the operator's call, after the replay's false-warn count).
- *   start       SessionStart (startup|resume|compact). The `core` section as context, and
- *               the per-session markers cleared on `compact`.
+ *   start       SessionStart (startup|resume|compact). The `core` section as context, plus
+ *               `project-session` in this repo's project session and `coordinator` in any
+ *               other top-level session; the per-session markers cleared on `compact`.
  *   precompact  PreCompact. The `precompact` section on stdout, which Claude Code uses as
  *               instructions for the compaction summary.
  *
@@ -298,9 +299,11 @@ function run(event, input) {
     case "start": {
       let text = section("core");
       if (input.source === "compact") rearm(sid);
-      // In THIS repo's project session, the progress-line duty too: the launch prompt carries
-      // it only from creation, and a compaction summarizes it away.
-      if (isProjectSession(input)) text += ` ${section("project-session")}`;
+      // In THIS repo's project session, the progress-line and ask-here duty too: the launch
+      // prompt carries it only from creation, and a compaction summarizes it away. Every
+      // other top-level session may coordinate project sessions, so it gets the
+      // `coordinator` section: the executing session asks, the coordinator never re-asks.
+      text += ` ${section(isProjectSession(input) ? "project-session" : "coordinator")}`;
       context("SessionStart", `project-sessions: ${text}`);
       return;
     }

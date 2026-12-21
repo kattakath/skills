@@ -169,7 +169,7 @@ call: it runs on every prompt, write and stop.
 | UserPromptSubmit | the prompt is ≤ 200 chars, does not start with `<`, and names the task list or panel | `task-list-ask` |
 | PostToolUse (Write\|Edit\|MultiEdit\|Bash) | a write to `*ledger*`, `.claude/plans/*` or `FIRST-MESSAGE*` (for Bash: a `>`, `>>` or `tee [-a]` target); once per session, re-armed by compaction; not in plan mode | `plan-file` |
 | Stop | this turn wrote such a file and no `TaskCreate`/`TaskUpdate`/`TodoWrite` since the last compaction; once per session; not in plan mode | `stop-warn`, as a `systemMessage` (**warn only**) |
-| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core`, plus `project-session` when `project-session role` says the caller is THIS repo's project session |
+| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core`, plus `project-session` when `project-session role` says the caller is THIS repo's project session, else `coordinator` (the executing session asks its own decisions; the coordinator never re-asks them) |
 | PreCompact | always; stdout becomes compaction instructions | `precompact` |
 
 - **Stop is warn-only.** `PROJECT_SESSIONS_TASK_LIST_STOP=0` turns it off; `=block` continues
