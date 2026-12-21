@@ -13,7 +13,7 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
 
 | Piece | Event | What it does |
 |---|---|---|
-| `bin/opera-bookmarks` → `lib/cli.mjs` | on PATH while the plugin is enabled | `roots ls tree find mkdir add mv rm dedupe export mode doctor config version`, `--json` on all; exit 0 ok / 1 failure / 3 write needs live Opera / 64 usage |
+| `scripts/opera-bookmarks` → `lib/cli.mjs` | `${CLAUDE_PLUGIN_ROOT}/scripts/opera-bookmarks`; on the fleet nix-config puts it on PATH | `roots ls tree find mkdir add mv rm dedupe export mode doctor config version`, `--json` on all; exit 0 ok / 1 failure / 3 write needs live Opera / 64 usage |
 | `skills/opera-bookmarks` | — | verbs, exit-code actions, the four recipes (`references/recipes.md`) |
 | `skills/doctor` | `/opera-bookmarks:doctor` | runs `opera-bookmarks doctor`: Node, settings, CDP bind and exposure, live Opera, roots, sync, audit |
 | `scripts/guard.js pre` | `PreToolUse` (Bash, Write/Edit/MultiEdit/NotebookEdit, `mcp__.*`) | denies the shapes below; exit 2, reason on stderr |
@@ -97,7 +97,7 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 
 | What | Path (under `plugins/opera-bookmarks/`) |
 |---|---|
-| CLI entry | `lib/cli.mjs` (run `node lib/cli.mjs`, Node 22+); `bin/opera-bookmarks` is the PATH launcher |
+| CLI entry | `lib/cli.mjs` (run `node lib/cli.mjs`, Node 22+); `scripts/opera-bookmarks` is the PATH launcher |
 | Settings loader | `lib/config.js` |
 | Settings schema | `config.schema.json`: JSON Schema 2020-12; each leaf has `type`, `default`, `description`, `x-env` (and `minimum`/`maximum` for integers). Nested objects map to nested options |
 | Version | `.claude-plugin/plugin.json` `.version` (also `opera-bookmarks version`) |
@@ -133,9 +133,9 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
   caller.
 - **The sync signal is inferred** from `sync_metadata` in the Bookmarks file, not measured
   against Opera's sync service.
-- **`bin/` on PATH** keeps the plugin off claude.ai and Cowork (ci-watch's reason for avoiding
-  `bin/`). It is accepted here: Opera on macOS is a desktop-only target, and project-sessions
-  ships `bin/` the same way.
+- **No `bin/`** (since 2.0.0, 2026-12-21): claude.ai's marketplace sync SKIPS any plugin with a
+  top-level `bin/` ("claude.ai-hosted plugins may not ship bin/ executables"), measured on the
+  2026-12-21 sync. The launcher lives in `scripts/`, as in ci-watch.
 
 ## Install
 
@@ -143,8 +143,8 @@ reads `../config.schema.json` and `../.claude-plugin/plugin.json` relative to `l
 /plugin install opera-bookmarks --marketplace kattakath/skills
 ```
 
-- **Without Nix:** enabling the plugin puts `bin/opera-bookmarks` on PATH. It needs Node 22+
-  first on PATH. Configure through the settings file or env above.
+- **Without Nix:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/opera-bookmarks"` (the plugin no longer
+  puts a `bin/` on PATH). It needs Node 22+ first on PATH. Configure through the settings file or env above.
 - **On the fleet (nix-config):** add `"opera-bookmarks@kattakath"` to `operatorIds` in
   `modules/home/claude-plugins.nix` and run `activate`. nix-config sets
   `OPERA_BOOKMARKS_NODE` to a Nix `nodejs_22`, and derives its module options from

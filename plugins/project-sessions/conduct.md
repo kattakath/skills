@@ -3,7 +3,7 @@
 The ONE home of the rule "keep the native Claude Code task list live", and of every line the
 project-sessions hooks emit about it. `hooks/task-list.js` reads the sections below by their
 `## <key>` heading and emits each body as one line. `skills/project-sessions/SKILL.md`,
-`commands/ps.md` and `bin/project-session`'s launch prompt point here instead of restating it.
+`commands/ps.md` and `scripts/project-session`'s launch prompt point here instead of restating it.
 `tests/task-list.test.js` fails when a section's text turns up anywhere else in the repo.
 
 Scope: every top-level session (interactive, a named project session, an ad-hoc background

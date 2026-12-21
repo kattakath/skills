@@ -174,7 +174,7 @@ run_claude() { # root args...
 # Runs `ghostty-split --cwd <root> -- claude`, a split below his focused Ghostty pane, and
 # exits 6 so the caller retries once he has accepted. Returns (falls back to today's message)
 # when any condition fails:
-#   - bin/ghostty-split is missing, or it exits non-zero (3: Ghostty not running, no window, or
+#   - scripts/ghostty-split is missing, or it exits non-zero (3: Ghostty not running, no window, or
 #     no osascript, i.e. not macOS)
 #   - CI is set, or there is no sign of an operator at a terminal: neither a TTY on stdin nor
 #     TERM_PROGRAM=ghostty. Claude Code's Bash tool and the hooks run without a TTY even when he

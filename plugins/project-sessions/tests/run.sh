@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Case suite for bin/project-session and hooks/session-start. No real `claude` runs:
+# Case suite for scripts/project-session and hooks/session-start. No real `claude` runs:
 # tests/fixtures/claude is first on PATH and logs every call, and every case that could
 # reach `claude` asserts the log, so a PATH slip cannot start a real session unnoticed.
 #
@@ -21,7 +21,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-PS="$HERE/../bin/project-session"
+PS="$HERE/../scripts/project-session"
 HOOK="$HERE/../hooks/session-start"
 PTU="$HERE/../hooks/pre-tool-use"
 UPS="$HERE/../hooks/user-prompt-submit"
@@ -261,7 +261,7 @@ check "split: CI set: never a split" "$RC:$(splits)" "1:0"
 run split TERM_PROGRAM=Apple_Terminal
 check "split: no TTY and not Ghostty: never a split" "$RC:$(splits)" "1:0"
 rm -f "$T/split.log"; rm -rf "$T/state/project-sessions/"*.trust-split
-# With no override, ensure reaches THIS plugin's bin/ghostty-split (no cross-repo dependency):
+# With no override, ensure reaches THIS plugin's scripts/ghostty-split (no cross-repo dependency):
 # a stub osascript sees the line `claude` and the repo as the cwd.
 mkdir -p "$T/osa"
 printf '#!/usr/bin/env bash\nshift\ncat >/dev/null\nprintf "%%s\\n" "$@" >"%s/osa.argv"\necho TERM-ID-9\n' "$T" >"$T/osa/osascript"
@@ -274,7 +274,7 @@ run "$PS" --help
 check "--help: stdout, exit 0, lists exit 6" "$RC:$(printf '%s' "$OUT" | grep -c '6 untrusted folder')" "0:1"
 rm -rf "$T/state/project-sessions/"*.trust-split
 
-# bin/ghostty-split's own cases (ported from nix-config), counted into this suite.
+# scripts/ghostty-split's own cases (ported from nix-config), counted into this suite.
 gs_out=$(bash "$HERE/ghostty-split-cases.sh")
 gs_rc=$?
 printf '%s\n' "$gs_out" | grep '^FAIL' || true
@@ -578,7 +578,7 @@ ptu() { # command mode -> OUT ERR RC
 }
 amended() { printf '%s' "$OUT" | jq -r .hookSpecificOutput.updatedInput.command; }
 # shellcheck disable=SC2016 # literal ${CLAUDE_PLUGIN_ROOT}, as the skill writes it
-P='"${CLAUDE_PLUGIN_ROOT}/bin/project-session"'
+P='"${CLAUDE_PLUGIN_ROOT}/scripts/project-session"'
 ptu "$P ensure" bypassPermissions
 check "mode hook: adds the caller's mode" "$RC:$(amended)" "0:$P ensure --permission-mode bypassPermissions"
 check "mode hook: no permissionDecision, so the normal flow decides" \
@@ -588,8 +588,8 @@ check "mode hook: other tool_input fields survive" \
 check "mode hook: event name" "$(printf '%s' "$OUT" | jq -r .hookSpecificOutput.hookEventName)" "PreToolUse"
 ptu "cd /x && $P ensure /x --prompt 'a b' && echo ok" acceptEdits
 check "mode hook: flag goes right after ensure, the rest kept" "$(amended)" "cd /x && $P ensure --permission-mode acceptEdits /x --prompt 'a b' && echo ok"
-ptu "/p/bin/project-session ensure" default
-check "mode hook: Manual arrives as default, passed verbatim" "$(amended)" "/p/bin/project-session ensure --permission-mode default"
+ptu "/p/scripts/project-session ensure" default
+check "mode hook: Manual arrives as default, passed verbatim" "$(amended)" "/p/scripts/project-session ensure --permission-mode default"
 for c in "$P ensure --permission-mode auto" "$P status" "git commit -m 'make project-session ensure faster'" \
   "grep -n 'project-session ensure' README.md" "echo hi" \
   "cat >f <<'X'

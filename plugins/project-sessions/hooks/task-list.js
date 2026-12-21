@@ -120,14 +120,14 @@ function isTaskListAsk(prompt) {
 /**
  * P0's precise check, at SessionStart only (one `claude agents` call, as the existing
  * session-start hook already pays): is this THIS repo's named project session?
- * `bin/project-session role` answers `project <name>`; anything else, an error or the 3 s
+ * `scripts/project-session role` answers `project <name>`; anything else, an error or the 3 s
  * bound -> false.
  * @param {any} input
  */
 function isProjectSession(input) {
   if (typeof input.session_id !== "string" || !input.session_id) return false;
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-  const bin = path.join(__dirname, "..", "bin", "project-session");
+  const bin = path.join(__dirname, "..", "scripts", "project-session");
   const r = require("child_process").spawnSync(bin, ["role", cwd, "--session", input.session_id], {
     encoding: "utf8",
     timeout: 3000,

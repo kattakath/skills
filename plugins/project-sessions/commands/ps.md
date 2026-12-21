@@ -12,7 +12,7 @@ $ARGUMENTS
 The user typed `/ps`, so the handover is decided. Do **not** start the task in this session.
 
 1. **Find the name.** Use the session the project-sessions context line names. If there is
-   no line, run `"${CLAUDE_PLUGIN_ROOT}/bin/project-session" ensure` and use the name it
+   no line, run `"${CLAUDE_PLUGIN_ROOT}/scripts/project-session" ensure` and use the name it
    prints. If it fails, report its reason and stop.
 2. **Send it** with **SendMessage**, `to: "<name>"` (the bare name). Write it so it stands
    alone: the task above verbatim, then the repo root, what done means, and "reply to me
