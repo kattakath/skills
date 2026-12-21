@@ -73,7 +73,7 @@ first advisory. The full entries live in `references/catalogue.md`. Marker under
 every time.
 
 **Measured (1.1.0, 2026-12-21)**, replayed over one frozen set of 20 transcripts plus their
-536 subagent transcripts (37,440 Bash calls) with `brain-signals`' `hook-cost.js`:
+536 subagent transcripts (37,440 Bash calls) with the brain-signals plugin's `hook-cost.js`:
 
 | | 1.0.3 | 1.1.0 |
 |---|---|---|
