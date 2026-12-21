@@ -66,6 +66,9 @@ const path = require("path");
 /** @typedef {{ type?: string, isMeta?: boolean, isSidechain?: boolean, toolUseResult?: any, message?: { content?: unknown } }} Entry */
 /** @typedef {"open-question" | "silent-wait"} Case */
 
+// The detectors and turn helpers live in ONE place, shared with the hook-cost instrument.
+const { normalize, isOpenQuestion, blocks, userText, currentTurnBlocks, finalTextFrom, askedAfterText } = require("./limbo-detect.js");
+
 const TAIL_BYTES = 1024 * 1024; // transcripts reach 80+ MB; the current turn is at the end
 const TERMINAL = /^(?:completed|failed|killed|stopped|cancell?ed|error)$/i;
 const IDLE = /^paused$/i;
@@ -75,10 +78,6 @@ const DAEMON = /\[daemon\]/i;
 const WAIT =
   /\b(?:wait(?:ing)?|watch(?:ing|er)?|background|I'll report|I will report|resume|notif(?:y|ied|ications?)|still (?:running|working|building|going)|in (?:flight|progress)|(?:when|once) it (?:finishes|lands|completes|is done|returns))\b|⏳/i;
 
-// Prose offers that hand a decision back as free text. Checked on the last paragraph.
-const OFFER =
-  /\b(?:let me know|want me to|should I|shall I|say the word|tell me if|would you like|do you want)\b/i;
-
 /** @param {string} s @returns {any} */
 function safeParse(s) {
   try {
@@ -86,40 +85,6 @@ function safeParse(s) {
   } catch {
     return undefined;
   }
-}
-
-// Typographic apostrophes and quotes folded to ASCII, so `I’ll report` matches the same
-// regex as `I'll report` — models emit both.
-/** @param {unknown} text */
-function normalize(text) {
-  return String(text || "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
-}
-
-// A markdown thematic break (`---`, `***`, `___`): layout, not a paragraph of prose.
-const RULE = /^(?:[-*_][ \t]*){3,}$/;
-
-// The last paragraph of prose. Code is removed — fenced blocks AND inline spans, because
-// a regex or a shell glob ending in `?` is not a question — and a trailing thematic break
-// is skipped, so `Want me to?` followed by `---` is still the paragraph that is read.
-// Trailing emphasis/brackets/quotes are stripped later so `**Proceed?**` still reads.
-/** @param {string | undefined} text */
-function lastParagraph(text) {
-  const prose = normalize(text)
-    .replace(/```[\s\S]*?(?:```|$)/g, "")
-    .replace(/`[^`\n]*`/g, "CODE");
-  const paras = prose
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p && !RULE.test(p));
-  return paras.length ? paras[paras.length - 1] : "";
-}
-
-/** @param {string | undefined} text */
-function isOpenQuestion(text) {
-  const p = lastParagraph(text);
-  if (!p) return false;
-  const end = p.replace(/[\s*_)\]"'`’”]+$/u, "");
-  return end.endsWith("?") || OFFER.test(p);
 }
 
 // ── transcript tail ──────────────────────────────────────────────────────────────
@@ -146,72 +111,6 @@ function readTail(file) {
   } finally {
     fs.closeSync(fd);
   }
-}
-
-/** @param {Entry | undefined} entry @returns {Block[]} */
-function blocks(entry) {
-  const c = entry && entry.message && entry.message.content;
-  if (Array.isArray(c)) return c;
-  if (typeof c === "string") return [{ type: "text", text: c }];
-  return [];
-}
-
-/** @param {Entry} entry */
-function userText(entry) {
-  return blocks(entry)
-    .filter((b) => b && b.type === "text" && typeof b.text === "string")
-    .map((b) => b.text)
-    .join("\n");
-}
-
-// A user entry that STARTS a turn: a prompt, a task-notification or a peer message —
-// anything but a tool result or a meta/system injection.
-/** @param {Entry | undefined} entry */
-function startsTurn(entry) {
-  if (!entry || entry.type !== "user" || entry.isMeta === true) return false;
-  return !blocks(entry).some((b) => b && b.type === "tool_result");
-}
-
-// Assistant content blocks of the current (last) turn, in order.
-/** @param {Entry[]} entries @returns {Block[]} */
-function currentTurnBlocks(entries) {
-  let start = 0;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (startsTurn(entries[i])) {
-      start = i + 1;
-      break;
-    }
-  }
-  const out = [];
-  for (const e of entries.slice(start)) {
-    if (e.type === "assistant" && e.isSidechain !== true) out.push(...blocks(e));
-  }
-  return out;
-}
-
-/** @param {Block[]} turn @returns {string} */
-function finalTextFrom(turn) {
-  for (let i = turn.length - 1; i >= 0; i--) {
-    const b = turn[i];
-    if (b && b.type === "text" && typeof b.text === "string" && b.text.trim()) return b.text;
-  }
-  return "";
-}
-
-// True when an AskUserQuestion call came after the turn's last text block (or the
-// turn has no text at all and asked one).
-/** @param {Block[]} turn */
-function askedAfterText(turn) {
-  let lastText = -1;
-  for (let i = 0; i < turn.length; i++) {
-    const b = turn[i];
-    if (b && b.type === "text" && typeof b.text === "string" && b.text.trim()) lastText = i;
-  }
-  for (let i = lastText + 1; i < turn.length; i++) {
-    const b = turn[i];
-    if (b && b.type === "tool_use" && b.name === "AskUserQuestion") return true;
-  }
-  return false;
 }
 
 /** @param {string} s @param {string} name */

@@ -19,6 +19,8 @@
     "plugins/nix-flake-kit/scripts/nix-home-path-lint.js",
     "plugins/brain-signals/scripts/stop-limbo.js",
     "plugins/brain-signals/scripts/mermaid-hint.js",
+    "plugins/brain-signals/scripts/limbo-detect.js",
+    "plugins/brain-signals/scripts/hook-cost.js",
     "plugins/ci-watch/scripts/ci-watch.js",
     "plugins/ci-watch/scripts/poll-guard.js",
     "plugins/tool-habits/scripts/edit-habit.js",
