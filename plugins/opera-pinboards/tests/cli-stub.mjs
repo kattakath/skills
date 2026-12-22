@@ -447,7 +447,12 @@ const READY = { ready: "complete", n: 3, loaded: 3, pending: 0, broken: 0, marke
 const beta = /** @type {any} */ (boards.get("bbbb-2222"));
 stored.set("thumbs/old-beta.png", OLD);
 beta.details.img = { thumb: "thumbs/old-beta.png" };
-const steps = () => cdpStub.calls.filter((c) => c.method === "Runtime.evaluate").map((c) => (String(c.params.expression).match(/^\/\*opb:(\w+)\*\//) || [])[1]);
+// The capture is a CDP call (Page.captureScreenshot), listed here as the "snap" step.
+const steps = () =>
+  cdpStub.calls
+    .filter((c) => c.method === "Runtime.evaluate" || c.method === "Page.captureScreenshot")
+    .map((c) => (c.method === "Page.captureScreenshot" ? "snap" : (String(c.params.expression).match(/^\/\*opb:(\w+)\*\//) || [])[1]));
+const shotClip = () => cdpStub.calls.filter((c) => c.method === "Page.captureScreenshot").at(-1)?.params?.clip;
 const leakFree = (/** @type {any} */ x) => !`${x.stdout}${x.stderr}`.includes(`${APP}/edit/`);
 
 r = await run(["thumbs", "refresh", "Beta board"], { OPERA_CDP_URL: "http://127.0.0.1:9" });
@@ -472,7 +477,12 @@ check(seq.slice(-3).join() === "snap,analyse,clear" && String(cdpStub.calls[clea
 check(navAt >= 0 && navAt < clearAt && cdpStub.calls[navAt].params.url === `${APP}/robots.txt`, "the tab LEAVES the app (same-origin robots.txt) before the clear, so the app cannot queue its own capture again");
 check(cdpStub.open.size === 0 && cdpStub.calls.some((c) => c.method === "Target.closeTarget"), "its own target is closed");
 check(leakFree(r) && !/eyJ/.test(r.stdout), "no edit URL or token printed");
-check(!cdpStub.calls.some((c) => c.method === "Emulation.setFocusEmulationEnabled") && row.focusEmulation === false, "no focus emulation when the snapshot answers");
+{
+  const c = shotClip();
+  check(c && c.x === 0 && c.y === 0 && c.width === 1452 && Math.abs(c.height - (1452 * 341) / 582) < 1e-6 && Math.abs(c.width * c.scale * 2 - 964) < 1e-6 && row.rails === 0, "no rails (pre-v17, Dense/Spacious): the full width, top-anchored 582:341, scaled to 964 px wide at DPR 2; no crop");
+  check(row.captured.bytes === NEW.length && row.topRow?.mean === 200 && row.viewport?.dpr === 2, "the row carries the bytes, the top-row luminance and the viewport");
+  check(seq.indexOf("layout") >= 0 && seq.indexOf("layout") < seq.indexOf("snap"), "the layout (and --pb-bar) is read before the capture");
+}
 
 // --apply: the app's own writes (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}),
 // then Opera's local record in a background app tab. The image host serves the old bytes for
@@ -578,16 +588,38 @@ scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, navigations: 2 };
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
 check(r.code === 0 && r.json?.[0]?.captured, "the page navigates while loading (context destroyed): keeps waiting, then captures");
 
-scene = { states: [READY], snap: [null, dataUrl(png(1280, 800, 3))], distinct: 40 };
+// v17: the side rails (--pb-bar) are cut off, the width read from the page
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, bar: 48, scrollY: 0 } };
 cdpStub.calls.length = 0;
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
-check(r.code === 0 && r.json?.[0]?.focusEmulation === true && cdpStub.calls.some((c) => c.method === "Emulation.setFocusEmulationEnabled" && c.params.enabled === true), "no snapshot at first: retried once with focus emulation, and says so");
+{
+  const c = shotClip();
+  const w = 1452 - 96;
+  check(r.code === 0 && r.json?.[0]?.rails === 48 && c?.x === 48 && c.y === 0 && c.width === w && Math.abs(c.height - (w * 341) / 582) < 1e-6 && Math.abs(c.width * c.scale * 2 - 964) < 1e-6, "rails present: 48 px cut each side, top-anchored 582:341 of the wall, still 964 px wide");
+  check(/var\(--pb-bar/.test(String(cdpStub.calls.find((x) => String(x.params?.expression).startsWith("/*opb:layout*/"))?.params.expression)) && /main\.default-layout/.test(String(cdpStub.calls.find((x) => String(x.params?.expression).startsWith("/*opb:layout*/"))?.params.expression)), "the rail width is the browser's resolved var(--pb-bar), Default layout only (no hard-coded 48)");
+}
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1600, vh: 500, dpr: 1, bar: 48, scrollY: 0 } };
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+{
+  const c = shotClip();
+  check(r.code === 0 && c?.height === 500 && Math.abs(c.width - (500 * 582) / 341) < 1e-6 && Math.abs(c.x - (1600 - c.width) / 2) < 1e-6 && c.y === 0, "a window too short for 582:341: the full height and a centred width, still top-anchored");
+}
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 80, vh: 600, dpr: 1, bar: 48, scrollY: 0 } };
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(r.code === 0 && shotClip()?.x === 0 && r.json?.[0]?.rails === 0, "rails wider than half the window are ignored: no crop");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, bar: 0, scrollY: 300 } };
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(r.code === 0 && shotClip()?.y === 300, "the clip is in document coordinates: a scrolled page still captures the top of what is shown");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, look: { w: 582, h: 341 } };
+posts = log.length;
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /is 582x341, not the 964x565/.test(r.stderr) && !log.slice(posts).some((l) => l.method !== "GET"), "a capture of the wrong size is refused: exit 1, nothing uploaded");
 
 scene = { states: [READY], snap: [null], distinct: 40 };
 cdpStub.calls.length = 0;
 posts = log.length;
 r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
-check(r.code === 1 && /no image in a background tab/.test(r.stderr) && cdpStub.open.size === 0 && !log.slice(posts).some((l) => l.method !== "GET"), "no snapshot even with focus emulation: exit 1, nothing uploaded, target closed");
+check(r.code === 1 && /returned no image in the background tab/.test(r.stderr) && cdpStub.open.size === 0 && !log.slice(posts).some((l) => l.method !== "GET"), "no image from the capture: exit 1, nothing uploaded, target closed");
 
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 4))], distinct: 1 };
 posts = log.length;
