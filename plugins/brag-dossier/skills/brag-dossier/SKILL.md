@@ -10,7 +10,7 @@ A discovery usually lives in a transcript nobody will reread. This skill turns i
 structured document that people can learn from and that **other agents can safely derive
 content from** — posts, articles, slides, videos — because every claim in it is tagged and
 traced to a record. It does the part nobody else does: the fact-grounded source. Channel
-formatting is inherited (see § 6).
+formats come after (§ 6): LinkedIn through this plugin's `linkedin-nugget` skill.
 
 The name joins two ideas: a **brag document**, the practice of keeping a record of what you
 did and why it mattered so others can see it (Julia Evans, "Get your work recognized: write a
@@ -105,14 +105,17 @@ true. On a repo where same-repo PRs auto-merge
 (`github-release-gate`), a ready PR ships the moment CI passes; publishing a public
 document is the author's call. Human gate: they mark it ready.
 
-## 6. Derivatives — inherit, don't build
+## 6. Derivatives — adapt what exists, keep the human gate
 
-The dossier's content kit (§ 16 of the structure) is the hand-off. For the channel work,
-use an existing skill before writing one (search the map and the indexes as
-`capability-broker` does); candidates seen 2026-09: `claude-blog`'s `blog-repurpose`
-(skills.sh, 2.2K installs), `linkedin-poster` and `social-banner` in the community
-marketplace, `content-repurposing` skills on skills.sh. Vet each by the usual bar before
-adopting it through the harness.
+The dossier's content kit (§ 16 of the structure) is the hand-off.
+
+- **LinkedIn:** this plugin's `linkedin-nugget` skill turns FACTS into a 700–1,000 character
+  post, traced line by line, as a Google Doc the operator posts by hand. It adapts
+  sergebulaev/linkedin-skills' hook and approval patterns. The rejected options (the whole
+  upstream bundle, `blog-repurpose`, `linkedin-poster`) are recorded in its
+  `references/format-evidence.md`.
+- **Other channels:** use an existing skill before writing one (search as `capability-broker`
+  does), vet it by the usual bar, and keep the human posting gate.
 
 ## First run (measured, 2026-09-23)
 

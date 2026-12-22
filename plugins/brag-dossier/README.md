@@ -28,6 +28,25 @@ checks every number, date, link, tag and diagram against FACTS.
 | `assets/BRIEF.template.md` | The spec: the discovery as one testable claim, audiences in priority order, the author's framing constraints |
 | `assets/FACTS.template.md` | Setting, chronological log **with the dead ends**, change ledger, verified research, distilled lessons |
 | `assets/dossier-workflow.js` | The pipeline — parallel writers, per-section fact-checkers, one assembler, one critic, one fixer |
+| `skills/linkedin-nugget/` | The LinkedIn adapter: FACTS → a 700–1,000 character post with every line traced, checked by `scripts/nugget_check.py`, delivered as a Google Doc. **No posting tool**: you post it by hand |
+
+## The LinkedIn nugget (`brag-dossier:linkedin-nugget`)
+
+One idea from the dossier, in a fixed shape: a hook of 140 characters or less, a setup line,
+three `→` lines, the trap, THE RULE, the limit and one honest miss.
+
+- **A script, not a prompt, enforces the format**: length, hook, structure, at most 2 declared
+  technical terms, no error codes, 0–3 hashtags, a link only in the credit line, and a Fact
+  Trace row for every line.
+- **The evidence and the rejected formats** (carousel, poll, link-card-only, essay) are in
+  `references/format-evidence.md`. Every figure was re-fetched on 2026-12-22, and anything that
+  didn't verify is marked unverified. Weakest assumption: the vendor data predates LinkedIn's
+  2026 ranking rebuild.
+- **Adapted from** [sergebulaev/linkedin-skills](https://github.com/sergebulaev/linkedin-skills)
+  (MIT) at `5fee38c`: hooks on different ideas, the hook micro-rules, and the approval card.
+  Publishing and author memory were dropped. Attribution and the MIT notice are in
+  `references/upstream.md` and `references/UPSTREAM-LICENSE`.
+- **Requires** `house-style` for the native Google Doc.
 
 ## First run, measured 2026-09-23
 

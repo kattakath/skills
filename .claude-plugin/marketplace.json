@@ -110,7 +110,7 @@
     },
     {
       "name": "brag-dossier",
-      "description": "Turn a session's discovery into one organized, fact-checked source document: a BRIEF from the vague intent, a FACTS sheet from the records, then parallel section writers, adversarial fact-check, assembly and a completeness critic. Built for agents to derive posts, articles and slides from.",
+      "description": "Turn a session's discovery into one organized, fact-checked source document: a BRIEF from the vague intent, a FACTS sheet from the records, then parallel section writers, adversarial fact-check, assembly and a completeness critic. Built for agents to derive posts, articles and slides from. Its linkedin-nugget skill derives a short LinkedIn post, traced line by line to FACTS and checked by script, as a Google Doc the operator posts by hand.",
       "author": {
         "name": "Ismail Kattakath"
       },
@@ -121,7 +121,9 @@
         "fact-check",
         "multi-agent",
         "brag-doc",
-        "case-study"
+        "case-study",
+        "linkedin",
+        "plain-language"
       ],
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/brag-dossier",
       "license": "MIT",
