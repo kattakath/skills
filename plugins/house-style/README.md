@@ -57,6 +57,12 @@ keeping a copy.
 
   A Doc that shipped with broken diagrams had been drawn to the terminal's 80 columns with
   no check at all, which is why the gate exists.
+- **One route, one check** (2026-12-22): this plugin is the single home of the Doc
+  procedure. `doc_md.py --prepare` → `drive_create_file` → `doc_style.py` → `doc_check.py`
+  on the HTML export, and `doc_replace.py` revises by create → verify → relink → retire.
+  The check and the revise script came from agentic-jobseek (`doc-render-check.py`,
+  `doc-replace.py`), where an old Doc had twice been trashed before its replacement existed
+  and the Markdown read had reported defects the Doc did not have.
 - **Code-block styling** (2026-12-22): `docs_read_doc` and `docs_update_doc` both work on a
   Doc the connector made. `doc_style.py` builds the one batch (JetBrains Mono 400 and
   `lineSpacing` 100 on every code block, guarded by the read's `requiredRevisionId`); the

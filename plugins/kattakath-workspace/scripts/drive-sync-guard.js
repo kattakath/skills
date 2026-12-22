@@ -43,7 +43,8 @@ const ALLOWED_MD = [
 ];
 const ROUTE =
   "A human-read document in Drive is a native Google Doc: Kattakath Workspace drive_create_file with textContent " +
-  "(the Markdown) and contentMimeType text/markdown. Never a .docx, never a loose .md in the Drive folder.";
+  "(the Markdown) and contentMimeType text/markdown. Never a .docx, never a loose .md in the Drive folder. " +
+  "The whole route (prepare, create, style, check, revise) is the house-style skill, section 2a.";
 
 /** @param {string} p */
 const strip = (p) => p.replace(/^["']|["']$/g, "");

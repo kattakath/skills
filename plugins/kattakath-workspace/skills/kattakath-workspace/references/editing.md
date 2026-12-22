@@ -29,7 +29,8 @@ SKILL.md is the only guard: say what will change and get a yes.
 | Write cells | `sheets_get_values` → `sheets_update_values`, or `sheets_update_formulas` (C16) |
 | Rows/columns, tabs, formats | `sheets_insert_dimension`; `sheets_update_spreadsheet` (batchUpdate requests) (C16) |
 | Edit a deck | `slides_read_presentation` → `slides_update_presentation` (C16) |
-| Edit a Doc | `docs_read_doc` for positions → `docs_update_doc` (C17) |
+| Edit a Doc | `docs_read_doc` for positions → `docs_update_doc` (C17). A Doc just made from Markdown: style its code blocks by `house-style` § 2a (`doc_style.py` builds the batch), not by hand |
+| Revise a Doc made from Markdown | a new Doc, then create → verify → relink → retire: `house-style` § 2a (`doc_replace.py`) |
 
 ## Docs: suggest by default
 
@@ -38,6 +39,10 @@ rejects each change. Edit directly only when the user asks for it; the prompt th
 "edits directly, not as suggestions". Pass `writeControl.requiredRevisionId` (the revision
 from the read, or from the last `docs_update_doc` reply) so a Doc changed in between
 rejects the write.
+
+**One exception:** house-style's code-block styling of a Doc the session has just created
+edits directly. Nobody else has seen that Doc yet, so a suggestion would only be extra clicks.
+It still passes `requiredRevisionId`.
 
 ## Still refused
 

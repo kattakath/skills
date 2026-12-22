@@ -36,7 +36,8 @@ const BYTES_OK = /^(application\/pdf|image\/[a-z0-9.+-]+)$/i;
 const DOC_NAME = /\.(md|markdown|docx?|odt|rtf)$/i;
 const ROUTE =
   "Make the Doc natively: drive_create_file with title, textContent (the Markdown; house-style's doc_md.py prepares it) " +
-  "and contentMimeType text/markdown, conversion left on. Never a .docx, never a base64 document upload.";
+  "and contentMimeType text/markdown, conversion left on. Never a .docx, never a base64 document upload. " +
+  "The whole route (prepare, create, style, check, revise) is the house-style skill, section 2a.";
 
 /** @param {Record<string, unknown>} args @param {string} name */
 function top(args, name) {

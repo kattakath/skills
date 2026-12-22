@@ -195,5 +195,76 @@ bare = json.dumps(json.loads((FIX / "read-doc.json").read_text(encoding="utf-8")
 r2 = subprocess.run([sys.executable, "-I", str(STYLE_PY), "-"], input=bare, capture_output=True, text=True)
 check(r2.returncode == 0 and json.loads(r2.stdout)["requests"] == reqs, "doc_style: a bare documents.get (no connector wrapper) reads the same, from stdin")
 
+# ---- doc_md: angle-bracket lint, --prepare, --meta ---------------------------------------
+from doc_md import angle_tokens, check as md_check  # noqa: E402
+check(angle_tokens("Tailor <company> now") == ["company"], "doc_md: a <word> outside code is caught")
+check(angle_tokens("see <https://example.invalid> or <a@example.invalid>, `<x>`\n```text\n<y>\n```\n") == [],
+      "doc_md: autolinks, code spans and fences pass")
+check(any("<company> is dropped" in r for r in md_check("# Title\n\nTailor <company> now.\n")), "doc_md --check: refuses a <word> the import drops")
+SCRIPTS = SKILL / "scripts"
+with tempfile.TemporaryDirectory() as d:
+    src = pathlib.Path(d) / "report.md"
+    src.write_text("# platform migration plan\n\nBody text.\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_md.py"), "--prepare", str(src)], capture_output=True, text=True, timeout=120)
+    out = pathlib.Path(d) / "report.doc.md"
+    check(r.returncode == 0 and out.is_file() and out.read_text(encoding="utf-8").startswith("# Platform Migration Plan")
+          and "send " + str(out) + " verbatim" in r.stdout, "doc_md --prepare: writes .doc.md, checks it, names the file to send")
+    cfg = pathlib.Path(d) / "config.json"
+    cfg.write_text(json.dumps({"identity": {"owner": "a@example.invalid"}, "docs_parent": "FOLDER-ID-EXAMPLE"}), encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_md.py"), "--meta", "--config", str(cfg), str(out)], capture_output=True, text=True)
+    check(r.returncode == 0 and json.loads(r.stdout) == {"title": "Platform Migration Plan", "parent": "FOLDER-ID-EXAMPLE"},
+          "doc_md --meta: the title is the # Title text; the parent comes from docs_parent")
+    cfg.write_text(json.dumps({"identity": {}}), encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_md.py"), "--meta", "--config", str(cfg), str(out)], capture_output=True, text=True)
+    check(r.returncode == 0 and json.loads(r.stdout)["parent"] is None, "doc_md --meta: no docs_parent, parent null (My Drive root)")
+
+# ---- doc_check: the post-create render check on the HTML export ----------------------------
+import base64  # noqa: E402
+GOOD = '<html><body><h1>Title</h1><p><span style="font-weight:700">Bold</span> text</p><p><span style="font-family:&quot;JetBrains Mono&quot;">## a comment</span></p></body></html>'
+def export(body, title="Example Doc"):
+    return json.dumps({"title": title, "content": base64.b64encode(body.encode("utf-8")).decode()})
+def doc_check(files, source=None):
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for i, (name, body) in enumerate(files):
+            p = pathlib.Path(d) / name
+            p.write_text(body, encoding="utf-8")
+            paths.append(str(p))
+        args = (["--source", str(pathlib.Path(d) / source[0])] if source else []) + paths
+        if source:
+            (pathlib.Path(d) / source[0]).write_text(source[1], encoding="utf-8")
+        return subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_check.py"), *args], capture_output=True, text=True)
+r = doc_check([("e.json", export(GOOD))])
+check(r.returncode == 0 and "PASS  Example Doc  (1 bold spans)" in r.stdout, "doc_check: a clean export passes; a # in a code font is not a heading")
+r = doc_check([("e.html", "<p>**not bold**</p>")])
+check(r.returncode == 1 and "literal **bold**" in r.stdout, "doc_check: literal ** fails (raw .html input)")
+r = doc_check([("e.json", export("<p>CafÃ©</p>"))])
+check(r.returncode == 1 and "mojibake" in r.stdout, "doc_check: mojibake fails")
+r = doc_check([("e.json", export("<p>Tailor  now</p>"))], source=("s.md", "# T\n\nTailor <company> now\n"))
+check(r.returncode == 1 and "dropped <...> text: <company>" in r.stdout, "doc_check --source: a dropped <word> fails")
+r = doc_check([("e.json", "{not json")])
+check(r.returncode == 1 and "fails closed" in r.stdout, "doc_check: an unreadable export fails closed")
+
+# ---- doc_replace: create -> verify -> relink -> retire --------------------------------------
+OLD, NEW = "OLD" + "o" * 25, "NEW" + "n" * 25
+def replace(pointer_text, body, write=True):
+    with tempfile.TemporaryDirectory() as d:
+        ptr = pathlib.Path(d) / "pointers.md"
+        ptr.write_text(pointer_text, encoding="utf-8")
+        exp = pathlib.Path(d) / "e.json"
+        exp.write_text(export(body), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_replace.py"), str(ptr), "report", OLD, NEW, str(exp)] + (["--write"] if write else []),
+                           capture_output=True, text=True)
+        return r, ptr.read_text(encoding="utf-8")
+r, after = replace(f"# Pointers\n\n- report: {OLD}\n", "<p>**raw**</p>")
+check(r.returncode == 1 and "RETIRE" not in r.stdout and OLD in after, "doc_replace: a failing export refuses; the old Doc stays linked, no RETIRE")
+r, after = replace(f"- report: {OLD}\n- Report: {OLD}\n", GOOD)
+check(r.returncode == 1 and "2 \"- report: \" lines" in r.stdout, "doc_replace: two pointer lines refuse")
+r, after = replace(f"- report: {OLD}\n", GOOD, write=False)
+check(r.returncode == 0 and "would relink" in r.stdout and OLD in after and "RETIRE" not in r.stdout, "doc_replace: dry run changes nothing")
+r, after = replace(f"# Pointers\n\n- report: {OLD}\n\n## Log\n\n- earlier\n\n## Next\n", GOOD)
+check(r.returncode == 0 and r.stdout.strip().endswith(f"RETIRE {OLD}") and f"- report: {NEW}" in after
+      and after.index("replaced by " + NEW) < after.index("## Next"), "doc_replace --write: relinks, logs under ## Log, then prints RETIRE")
+
 print(f"{n - fail}/{n} house-style gate cases pass")
 sys.exit(1 if fail else 0)

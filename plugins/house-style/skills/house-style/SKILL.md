@@ -39,12 +39,19 @@ an empty header row, directly under the title:
 
 **NEVER build a .docx and NEVER upload one** (operator ruling, 2026-11-28: "ALWAYS it should
 directly use Google Docs connector provided by Kattakath Workspace. NEVER docx files"). The Doc
-is created natively from the Markdown:
+is created natively from the Markdown. **This section is the one home of the Doc route**;
+other plugins and repos point here.
+
+**The route, in order:** prepare → create → style → check. A revision adds relink → retire.
 
 ```bash
-python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PDF
-python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix what it lists
+python3 -I scripts/doc_md.py --prepare report.md   # writes report.doc.md, then runs the gate's check
+python3 -I scripts/doc_md.py --meta report.doc.md  # {"title", "parent"} for drive_create_file
 ```
+
+`--prepare` is `doc_md.py report.md > report.doc.md` followed by `doc_md.py --check
+report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` exits 1 with
+`- reason` lines.
 
 - **Draw the diagram with brain-signals' `diagram` command**, for the surface it goes on:
   `node <brain-signals diagram skill>/scripts/diagram.js --surface doc` (or `pdf`). It
@@ -58,7 +65,10 @@ python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix 
     one level, one `# Title`, fenced blocks with a language, **diagram lines at most the
     spec's doc width, 78 columns**);
   - uses in fences only printable ASCII and the spec's glyphs (`─│┌┐└┘├┤┬┴┼▼▲►◄→←`), and no
-    `+---+` ASCII art.
+    `+---+` ASCII art;
+  - has no `<word>` outside code: Drive's import reads it as HTML and **drops** it ("Tailor
+    \<company\>" became "Tailor ", measured 2026-11-29). Write `[placeholder]` or a code span.
+    Autolinks (`<https://…>`) pass.
 
   **The limits live in ONE place:** brain-signals' `skills/diagram/diagram-spec.json`
   (`surfaces.doc.max_cols`, `glyphs`). house-style keeps no copy: `common.diagram_spec()`
@@ -79,8 +89,13 @@ python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix 
   code-block language chip and the Markdown cannot remove it.
 
 - **Create it with the `kattakath-workspace` plugin's `drive_create_file`, and only that
-  connector:** `title`, `textContent` (the prepared Markdown) and `contentMimeType`
-  `text/markdown`. Leave `disableConversionToGoogleType` unset.
+  connector:** `title`, `textContent` (the prepared Markdown, byte for byte) and
+  `contentMimeType` `text/markdown`. Leave `disableConversionToGoogleType` unset.
+  - **Title:** the `# Title` text, nothing added: no date, no suffix (operator, 2026-12-22).
+    `--meta` prints it.
+  - **Folder (`parentId`):** the caller's folder if it names one; else the identity config's
+    optional `docs_parent` (`--meta` prints it, or `null`); with neither, leave it out and the
+    Doc lands in My Drive's root. No folder id belongs in a repo.
   - **Measured 2026-11-28:** Drive returns `mimeType: application/vnd.google-apps.document`,
     owned by the Workspace account. Headings, tables (including the details block), the
     fenced diagram and bullets round-trip: the Doc's own Markdown export
@@ -101,10 +116,40 @@ python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix 
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
   - The script makes no Google call itself, and a second run is a harmless restyle.
-- **Check the content** with that Markdown export, and look at the first page. Check the
-  rendered result, never the API reply.
+- **Check the render: ONE check, on the HTML export.** `drive_download_file_content` with
+  `exportMimeType` `text/html`; save the reply as `export.json`, then:
+
+  ```bash
+  python3 -I scripts/doc_check.py --source report.doc.md export.json
+  ```
+
+  It fails on literal Markdown (`**`, a leading `#`, a `|---|` rule), mojibake, escaped
+  markup, and any `<word>` of the source the import dropped. Text in a code font is skipped.
+  **Never check with `drive_read_file_content`**: its Markdown view escapes markup and
+  mis-decodes emoji, so it reports defects the Doc does not have. Then look at the first page.
 - **Never leave a human-read `.md` file in Drive.** The Markdown is an import source; the Doc
   is the deliverable.
+
+### Revising a Doc: create → verify → relink → retire
+
+A Doc cannot be re-imported in place, so a revision is a **new** Doc. The old one is
+retired **last**: twice in one session an old Doc was trashed before its replacement existed
+(2026-11-29).
+
+1. **Create** the new Doc by the whole route above (prepare, create, style), and save its
+   HTML export.
+2. **Verify and relink** with `scripts/doc_replace.py`. The caller keeps a Markdown pointer
+   file with one `- <key>: <doc-id>` line per Doc it tracks:
+
+   ```bash
+   python3 -I scripts/doc_replace.py pointers.md report OLD_ID NEW_ID export.json          # dry run
+   python3 -I scripts/doc_replace.py pointers.md report OLD_ID NEW_ID export.json --write
+   ```
+
+   It runs `doc_check.py` on the export, requires exactly one `- report:` line naming the
+   old id, rewrites it to the new id and logs the swap under `## Log`. It prints
+   `RETIRE <old-id>` **only after** all of that; any refusal leaves the old Doc live.
+3. **Retire** the old Doc (`drive_trash_file`) only on that `RETIRE` line.
 
 ### What the Doc does NOT get
 
@@ -148,7 +193,7 @@ operator's system configuration generates. `pdf.py` prints the config it used an
 set. Without a config no author is set.
 
 ```json
-{"identity": {"author": "Full Name", "owner": "account@example.com"}}
+{"identity": {"author": "Full Name", "owner": "account@example.com"}, "docs_parent": "<optional Drive folder id>"}
 ```
 
 ## What is fixed, and where
@@ -166,7 +211,8 @@ set. Without a config no author is set.
 ## Limits
 
 - **A Google Doc is a new document each time.** Drive cannot replace an existing Doc's content
-  from Markdown, so the link changes. Say so. `docs_update_doc` (write-guard C17, which asks
+  from Markdown, so the link changes. Say so, and revise by create → verify → relink →
+  retire (2a). `docs_update_doc` (write-guard C17, which asks
   every time) edits a Doc in place: the styling step uses it.
 - **PDF/UA-1 is strict.** Typst refuses a document that skips a heading level (`##` straight to
   `####`). Fix the Markdown. `--no-ua` writes a tagged PDF without the claim, as a last resort.
