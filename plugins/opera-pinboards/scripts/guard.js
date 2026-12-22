@@ -10,8 +10,6 @@
  *           python / any script segment, an MCP tool input, or a written script holding it.
  *     (iii) ad-hoc CDP pinboard code: CDP (a DevTools WebSocket, Runtime.evaluate,
  *           Input.dispatch…) aimed at Pinboards, or any read of the app's `user_token`.
- *     (iv)  listing the `pinboard` bookmark root (`opera-bookmarks ls|tree|export pinboard`):
- *           its URLs carry the board tokens. `opera-pinboards boards` prints ids and names.
  *   A search or read (grep, rg, git, cat with no redirect, …) passes, and so do edits to this
  *   plugin's own source and to .md files.
  *
@@ -252,13 +250,6 @@ function pre(input, cfg) {
     // (ii) + (iii)
     const what = name === CLI || readOnly ? null : adHoc(text, hosts);
     if (what) return `${what}. Use \`${CLI}\` verbs (${VERBS}); see the opera-pinboards skill.`;
-
-    // (iv) the pinboard bookmark root prints edit URLs, and each carries a board token
-    if (name === "opera-bookmarks") {
-      const pos = args.filter((a) => !a.startsWith("-"));
-      if (["ls", "tree", "export", "find"].includes(pos[0] || "") && (pos.includes("pinboard") || args.includes("pinboard")))
-        return `\`opera-bookmarks ${pos[0]} pinboard\` prints each board's edit URL, which carries its token. Use \`${CLI} boards\` (ids and names only).`;
-    }
 
     // (i) file writes into this plugin's state
     /** @type {string[]} */

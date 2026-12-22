@@ -41,8 +41,10 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 
 - **One source for boards.** Each board is a bookmark under Opera's `pinboard` root whose URL
   is `<app>/edit/<board id>/<board token>`; that bookmark is also the board's sidebar entry.
-  The CLI reads it with `opera-bookmarks ls pinboard --json` (no CDP needed). There is no
-  token file; tokens live only in the CLI's memory.
+  The CLI reads it with `opera-bookmarks ls pinboard --json --unmasked` (no CDP needed;
+  opera-bookmarks 2.1+ masks the token as `<token>` in every other run, and its guard
+  denies `--unmasked` on an agent's command line). There is no token file; tokens live only
+  in the CLI's memory.
 - **Tokens are never printed.** Two redactors, by path:
   - **Data** (stdout, backups): every token the CLI knows (each board's, the user's) is
     replaced literally. Nothing else is touched, so a pin whose own data only LOOKS like a
@@ -76,7 +78,6 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | i | writing this plugin's backups or audit log (Write/Edit, or a Bash redirect, cp/mv/rm/tee/…, `sed -i`) | the CLI writes them; reading stays allowed |
 | ii | a raw call to the Pinboards API host (`pinboard.opera-api.com`, plus `api.base`'s host): curl, wget, node/python, `sh -c`, an MCP tool input, a script written to disk | `opera-pinboards` verbs |
 | iii | ad-hoc CDP pinboard code (a DevTools WebSocket, `Runtime.evaluate`, `Input.dispatch…`, `/json/new`… aimed at Pinboards) and any read of the app's `user_token` | `opera-pinboards` verbs |
-| iv | `opera-bookmarks ls\|tree\|export\|find pinboard`: those URLs carry the board tokens | `opera-pinboards boards` (ids and names only) |
 
 - A search or read (grep, rg, git, cat with no redirect) passes, and so do this plugin's own
   source and `.md` files.
@@ -164,10 +165,6 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 - **A deleted board's sidebar bookmark reappeared once** under the `pinboard` root after the
   live test moved it to Trash (1 of 3 runs; a second `rm` held). The cause is unmeasured;
   Opera's own Pinboards sync re-adding it is a guess.
-- **Rule iv is partial.** It catches `ls|tree|export|find` naming the `pinboard` root, but
-  `opera-bookmarks find <text>`, a bare `tree` or `export`, or `ls <the root's numeric id>`
-  print the same token-bearing URLs and pass. The full fix belongs in opera-bookmarks
-  (masking pinboard edit-URL tokens in its own output).
 - **The guard is a habit layer**: a script run by path is not opened unless the guard saw it
   being written.
 - **No undocumented API is stable.** If a call starts failing, `doctor` and the live test are

@@ -23,12 +23,9 @@ deny	iii: Input.dispatchMouseEvent on a pinboard	Write	{"file_path":"/tmp/x.mjs"
 deny	iii: MCP user_token	mcp__plugin_page-tools_playwright__browser_evaluate	{"function":"() => JSON.parse(localStorage.user_token).token","url":"https://pinboard.opera.com/"}
 allow	iii: CDP with no pinboard	Bash	{"command":"node probe.mjs ws://127.0.0.1:9222/devtools/browser/x https://site.example.invalid/"}
 allow	iii: opening the app in a browser tool	mcp__plugin_page-tools_playwright__browser_navigate	{"url":"https://pinboard.opera.com/"}
-# (iv) the token-bearing bookmark root
-deny	iv: opera-bookmarks ls pinboard	Bash	{"command":"opera-bookmarks ls pinboard --json"}
-deny	iv: tree pinboard	Bash	{"command":"opera-bookmarks tree pinboard"}
-deny	iv: under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks export pinboard"}
-allow	iv: ls another root	Bash	{"command":"opera-bookmarks ls bar --json"}
-allow	iv: add to the pinboard root	Bash	{"command":"opera-bookmarks add pinboard x https://app.example.invalid/"}
+# opera-bookmarks masks board tokens itself (its own guard denies --unmasked): listing passes
+allow	opera-bookmarks ls pinboard	Bash	{"command":"opera-bookmarks ls pinboard --json"}
+allow	tree pinboard under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks tree pinboard"}
 # (i) the plugin's own state
 deny	i: redirect into a backup	Bash	{"command":"echo '{}' > \"$XDG_STATE_HOME/opera-pinboards/backups/x.json\""}
 deny	i: rm the audit log	Bash	{"command":"rm \"$XDG_STATE_HOME/opera-pinboards/audit.jsonl\""}

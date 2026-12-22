@@ -199,7 +199,7 @@ function bookmarksCli(args) {
 
 /** Boards from the `pinboard` bookmark root. Tokens go to TOKENS, never into the result. */
 function listBoards() {
-  const r = bookmarksCli(["ls", "pinboard", "--json"]);
+  const r = bookmarksCli(["ls", "pinboard", "--json", "--unmasked"]);
   if (r.status !== 0) throw new Error(`${V["bookmarks.cli"]} ls pinboard --json exited ${r.status}: ${r.stderr.trim().split("\n")[0] || ""}`);
   let nodes;
   try {

@@ -15,6 +15,8 @@
  *           appeared in a --json output earlier in this session; `dedupe --apply` unless a
  *           bare `dedupe <same folder, same spelling> --json` ran earlier in this session;
  *           `rm`/`mv` with ids that are not literal digits ($(…), $VAR) or fed by xargs.
+ *     (iv)  `opera-bookmarks … --unmasked`: it prints Pinboards board tokens, which every
+ *           other run masks; the flag is for in-process callers (opera-pinboards) only.
  *   guard.js post  PostToolUse (Bash). Records the ids of an `opera-bookmarks … --json` run
  *           (alone on its command line) per session, for (iii): from the JSON, or, when it
  *           was piped through a filter, every whole number printed. Silent; never blocks.
@@ -299,6 +301,10 @@ function pre(input, cfg) {
     if (name === CLI) {
       const { verb, pos, flags } = cliArgs(args);
       const limit = cfg["guard.previewThreshold"];
+      // (iv) --unmasked prints Pinboards board tokens; it exists for in-process callers
+      // (opera-pinboards), never for a command an agent runs and reads.
+      if (flags.has("--unmasked"))
+        return `\`${CLI} --unmasked\` prints Pinboards board tokens. Drop the flag (output masks them as <token>); for boards and pins use \`opera-pinboards\`.`;
       // Ids built at run time ($(…), $VAR, globs, xargs) hide how many there are: rm and mv
       // take literal ids only, so the count the threshold sees is the count that runs.
       if ((verb === "rm" || verb === "mv") && pos.some((id) => !/^\d+$/.test(id)))

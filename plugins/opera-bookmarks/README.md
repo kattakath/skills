@@ -26,6 +26,11 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
 - **`mkdir` and `add` are idempotent**: an existing folder of that title, or bookmark of that
   URL, in the parent is returned (`exists`) instead of a duplicate.
 - **`export` writes to stdout only.**
+- **Pinboards board tokens are masked in every output.** A board's bookmark URL is
+  `https://pinboard.opera.com/edit/<id>/<token>`, and the token writes to the board. `ls`,
+  `tree`, `find` and `export` (JSON, text and HTML) print it as `…/edit/<id>/<token>`; any
+  other host is untouched. `--unmasked` prints the raw URL for an in-process caller
+  (`opera-pinboards` reads its boards that way); the guard denies it on an agent's command line.
 - **Roots come from the Bookmarks file's root KEYS** (`custom_root.speedDial`, …), never from
   localized titles. Preferences' `speeddial.bookmarks_folder_guid` resolves to no node at all
   (measured in nix-config), so it is not used.
@@ -50,6 +55,7 @@ it has one home. This repo stays Nix-agnostic; nix-config packages it from this 
 | i | writing Opera's `Bookmarks` / `Bookmarks.bak` (Write/Edit, or a Bash redirect, cp/mv/rm/tee/…, `sed -i`), or this plugin's own session state and audit log | `opera-bookmarks` verbs; reading the file stays allowed |
 | ii | ad-hoc `chrome.bookmarks` / CDP-bookmark code in a Bash segment, an MCP tool input (`evaluate_script`, `browser_evaluate`, …) or a script written to disk | `opera-bookmarks` verbs. A grep, git or read of the text passes, and so do this plugin's own source and `.md` files |
 | iii | `rm` of more ids than `guard.previewThreshold` (5) unless every id appeared in a `--json` output earlier in the session; `dedupe --apply` without a `dedupe <same folder> --json` preview; `rm`/`mv` with non-literal ids (`$(…)`, `$VAR`, xargs) | preview with `--json`, then pass the ids literally |
+| iv | `opera-bookmarks … --unmasked`: it prints Pinboards board tokens | drop the flag (output masks them); `opera-pinboards` for boards and pins |
 
 - Golden cases: `tests/fixtures/guard-cases.tsv` plus recorder and settings cases in
   `tests/guard-cases.js`, through the real hook entry. The suite prints its own pass count.
