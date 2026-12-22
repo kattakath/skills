@@ -744,29 +744,31 @@ const MARKER = String(V["thumbs.marker"] || "");
 const THUMB_W = 964;
 const THUMB_H = Math.round((THUMB_W * 341) / 582);
 
+const HIDE = String(V["thumbs.hide"] || "").trim();
+
 /**
- * The page area to capture, in CSS px: the wall between v17's side rails (`bar` each side;
- * 0 = no rails, no crop), top-anchored at the 582:341 aspect; if the window is too short for
- * that, the full height and a centred width. `scale` makes the output THUMB_W wide.
- * @param {{vw: number, vh: number, dpr: number, bar: number}} l
+ * The page area to capture, in CSS px: the full width, top-anchored at the 582:341 aspect;
+ * if the window is too short for that, the full height and a centred width. `scale` makes
+ * the output THUMB_W wide. (1.6.0 cut v17's 48 px side rails off; v17.1 has none, and its
+ * wall is full-bleed, so a crop would cut cards: hide overlays with thumbs.hide instead.)
+ * @param {{vw: number, vh: number, dpr: number}} l
  */
 function thumbClip(l) {
-  const bar = l.bar > 0 && l.bar * 2 < l.vw ? l.bar : 0;
-  let width = l.vw - 2 * bar;
+  let width = l.vw;
   let height = (width * 341) / 582;
-  let x = bar;
+  let x = 0;
   if (height > l.vh) {
     height = l.vh;
     width = (height * 582) / 341;
     x = (l.vw - width) / 2;
   }
   // Page.captureScreenshot's output is clip.width x scale x devicePixelRatio (measured).
-  return { x, y: 0, width, height, scale: THUMB_W / (width * (l.dpr || 1)), rails: bar };
+  return { x, y: 0, width, height, scale: THUMB_W / (width * (l.dpr || 1)) };
 }
 
 /**
  * Run `fn` with a session on a BACKGROUND target at `url` that this process creates and
- * always closes. It never activates a tab and never changes the page's CSS.
+ * always closes. It never activates a tab. (Only thumbs.hide adds a style, to this tab.)
  * @template T @param {any} ep @param {string} url
  * @param {(ev: (expr: string, awaitPromise?: boolean) => Promise<any>, cdp: Cdp, sessionId: string) => Promise<T>} fn
  * @returns {Promise<T>}
@@ -807,16 +809,16 @@ async function evPoll(ev, expr) {
 
 /**
  * A screenshot of the board's edit page (<app>/edit/<id>/<token>, built here and never
- * printed) in our background tab (Page.captureScreenshot, THUMB_W x THUMB_H PNG, v17's side
- * rails cut off: thumbClip), but only once the page is ready, which the app's own 1 s
- * debounced capture does not wait for:
+ * printed) in our background tab (Page.captureScreenshot, THUMB_W x THUMB_H PNG, full width,
+ * top-anchored: thumbClip; thumbs.hide's elements hidden), but only once the page is ready,
+ * which the app's own 1 s debounced capture does not wait for:
  * - every <img> that intersects the viewport (what the snapshot shows) complete with
  *   naturalWidth > 0, at least one of them, and thumbs.marker set on <html> when
  *   configured, all stable for 3 readings. The page virtualises its pin list (measured live:
  *   16 of a board's 220 pin images were in the DOM), so a count of pins is not a target,
  *   and nothing is scrolled;
  * - measured in the page (16x16 grid; <= 2 colours is blank), plus the luminance of the
- *   output's top row (mean, sd), which excludes the rails because they are cut off.
+ *   output's top row (mean, sd), with thumbs.hide's elements already hidden.
  * Then the app's own cache `thumb.<id>` is removed in this tab, so our visit leaves no
  * half-loaded capture behind for the overview to upload later.
  * @param {any} ep @param {{id: string}} b @param {string} token @param {number} want
@@ -848,15 +850,18 @@ function captureBoard(ep, b, token, want) {
       await sleep(SETTLE_MS / 3);
     }
     await sleep(SETTLE_MS); // past the app's own 1 s debounced capture
-    // Where the wall is: v17's side rails (--pb-bar, Default layout only) are cut off. The
-    // width is resolved by the browser (a hidden probe inside <main>, removed at once), so a
-    // rem or calc() value works too. No Default layout, or no --pb-bar: no crop.
-    const lay = await ev(`/*opb:layout*/(() => { const main = document.querySelector("main.default-layout"); let bar = 0;
-      if (main) { const d = document.createElement("div"); d.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;width:var(--pb-bar,0px)";
-        main.appendChild(d); bar = d.getBoundingClientRect().width; d.remove(); }
-      return { vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, bar, scrollY }; })()`);
+    // thumbs.hide: leave the named elements (e.g. a user stylesheet's floating buttons) out of
+    // the picture, with visibility:hidden so nothing moves. Our own tab only; it is left
+    // (robots.txt) and closed right after. No full-width crop: the wall is the whole width.
+    let hidden = 0;
+    if (HIDE) {
+      hidden = await ev(`/*opb:hide*/(() => { const sel = ${JSON.stringify(HIDE)}; const n = document.querySelectorAll(sel).length;
+        const s = document.createElement("style"); s.textContent = sel + "{visibility:hidden !important}"; document.head.appendChild(s); return n; })()`);
+      await sleep(150); // one frame past any transition
+    }
+    const lay = await ev(`/*opb:layout*/({ vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, scrollY })`);
     if (!lay?.vw) throw new Error("could not read the board page's size");
-    const { rails, ...clip } = thumbClip(lay);
+    const clip = thumbClip(lay);
     const shot = await cdp.send("Page.captureScreenshot", { format: "png", clip: { ...clip, y: clip.y + Number(lay.scrollY || 0) } }, sessionId);
     if (!shot?.data) throw new Error("Page.captureScreenshot returned no image in the background tab");
     const dataUrl = `data:image/png;base64,${shot.data}`;
@@ -882,7 +887,7 @@ function captureBoard(ep, b, token, want) {
     if (await ev(`/*opb:clear*/(() => { localStorage.removeItem(${key}); return localStorage.getItem(${key}) !== null; })()`))
       throw new Error("could not clear the app's own pending thumbnail (thumb.<id>)");
     const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
-    return { buf, dataUrl, distinct: Number(look?.distinct ?? 0), images: st.loaded, rails, topRow: look?.top ?? null, viewport: { w: lay.vw, h: lay.vh, dpr: lay.dpr } };
+    return { buf, dataUrl, distinct: Number(look?.distinct ?? 0), images: st.loaded, hidden, topRow: look?.top ?? null, viewport: { w: lay.vw, h: lay.vh, dpr: lay.dpr } };
   });
 }
 
@@ -1045,7 +1050,7 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       }
       const cap = await captureBoard(ep, b, tokenOf(b), want);
       const info = imageInfo(cap.buf);
-      Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, rails: cap.rails, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images });
+      Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, hidden: cap.hidden, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images });
       if (!info.kind) throw new Error("the snapshot is not PNG or JPEG");
       if (cap.distinct <= 2) throw new Error(`the snapshot is blank (${cap.distinct} colour(s) on a 16x16 grid); nothing uploaded`);
       if (!opt.apply) {
@@ -1098,7 +1103,7 @@ function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record
       ? `${r.board}\t${r.name}\tskipped: ${r.skipped}`
       : r.error && !r.captured
         ? `${r.board}\t${r.name}\tFAILED: ${r.error}`
-        : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.rails ? ` (rails ${r.rails} px cut)` : ""}` +
+        : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.hidden ? ` (${r.hidden} hidden)` : ""}` +
           (r.verified
             ? `\tafter ${short(r.after)}\tverified`
             : r.error

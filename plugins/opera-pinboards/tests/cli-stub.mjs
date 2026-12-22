@@ -479,9 +479,10 @@ check(cdpStub.open.size === 0 && cdpStub.calls.some((c) => c.method === "Target.
 check(leakFree(r) && !/eyJ/.test(r.stdout), "no edit URL or token printed");
 {
   const c = shotClip();
-  check(c && c.x === 0 && c.y === 0 && c.width === 1452 && Math.abs(c.height - (1452 * 341) / 582) < 1e-6 && Math.abs(c.width * c.scale * 2 - 964) < 1e-6 && row.rails === 0, "no rails (pre-v17, Dense/Spacious): the full width, top-anchored 582:341, scaled to 964 px wide at DPR 2; no crop");
+  check(c && c.x === 0 && c.y === 0 && c.width === 1452 && Math.abs(c.height - (1452 * 341) / 582) < 1e-6 && Math.abs(c.width * c.scale * 2 - 964) < 1e-6 && !row.hidden, "the full width, top-anchored 582:341, scaled to 964 px wide at DPR 2; no crop; nothing hidden by default");
   check(row.captured.bytes === NEW.length && row.topRow?.mean === 200 && row.viewport?.dpr === 2, "the row carries the bytes, the top-row luminance and the viewport");
-  check(seq.indexOf("layout") >= 0 && seq.indexOf("layout") < seq.indexOf("snap"), "the layout (and --pb-bar) is read before the capture");
+  check(seq.indexOf("layout") >= 0 && seq.indexOf("layout") < seq.indexOf("snap"), "the layout is read before the capture");
+  check(!steps().includes("hide"), "thumbs.hide unset: no style added to the page");
 }
 
 // --apply: the app's own writes (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}),
@@ -588,25 +589,29 @@ scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, navigations: 2 };
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
 check(r.code === 0 && r.json?.[0]?.captured, "the page navigates while loading (context destroyed): keeps waiting, then captures");
 
-// v17: the side rails (--pb-bar) are cut off, the width read from the page
-scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, bar: 48, scrollY: 0 } };
+// v17.1: a full-bleed wall (no side rails): never cropped; floating buttons are HIDDEN instead
+// (thumbs.hide, visibility:hidden in our own tab, so nothing moves)
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40 };
 cdpStub.calls.length = 0;
-r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+r = await run(["thumbs", "refresh", "Beta board", "--json"], { OPERA_PINBOARDS_THUMB_HIDE: ".fab-back, .fab-layout" });
 {
   const c = shotClip();
-  const w = 1452 - 96;
-  check(r.code === 0 && r.json?.[0]?.rails === 48 && c?.x === 48 && c.y === 0 && c.width === w && Math.abs(c.height - (w * 341) / 582) < 1e-6 && Math.abs(c.width * c.scale * 2 - 964) < 1e-6, "rails present: 48 px cut each side, top-anchored 582:341 of the wall, still 964 px wide");
-  check(/var\(--pb-bar/.test(String(cdpStub.calls.find((x) => String(x.params?.expression).startsWith("/*opb:layout*/"))?.params.expression)) && /main\.default-layout/.test(String(cdpStub.calls.find((x) => String(x.params?.expression).startsWith("/*opb:layout*/"))?.params.expression)), "the rail width is the browser's resolved var(--pb-bar), Default layout only (no hard-coded 48)");
+  const hide = String(cdpStub.calls.find((x) => String(x.params?.expression).startsWith("/*opb:hide*/"))?.params.expression);
+  const order = steps();
+  check(r.code === 0 && r.json?.[0]?.hidden === 2 && c?.x === 0 && c.width === 1452, "thumbs.hide: the named elements are hidden (count reported); the capture stays full width");
+  check(hide.includes('".fab-back, .fab-layout"') && /visibility:hidden !important/.test(hide) && !/display:\s*none/.test(hide), "thumbs.hide uses visibility:hidden (no layout change), the selector passed as a JSON string");
+  check(order.indexOf("hide") >= 0 && order.indexOf("hide") < order.indexOf("snap"), "hidden before the capture");
 }
-scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1600, vh: 500, dpr: 1, bar: 48, scrollY: 0 } };
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, throwOn: "hide" };
+posts = log.length;
+r = await run(["thumbs", "refresh", "Beta board", "--apply"], { OPERA_PINBOARDS_THUMB_HIDE: "not a [selector" });
+check(r.code === 1 && /hide failed/.test(r.stderr) && !log.slice(posts).some((l) => l.method !== "GET") && cdpStub.open.size === 0, "an invalid thumbs.hide selector fails the capture: exit 1, nothing uploaded, target closed");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1600, vh: 500, dpr: 1, scrollY: 0 } };
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
 {
   const c = shotClip();
   check(r.code === 0 && c?.height === 500 && Math.abs(c.width - (500 * 582) / 341) < 1e-6 && Math.abs(c.x - (1600 - c.width) / 2) < 1e-6 && c.y === 0, "a window too short for 582:341: the full height and a centred width, still top-anchored");
 }
-scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 80, vh: 600, dpr: 1, bar: 48, scrollY: 0 } };
-r = await run(["thumbs", "refresh", "Beta board", "--json"]);
-check(r.code === 0 && shotClip()?.x === 0 && r.json?.[0]?.rails === 0, "rails wider than half the window are ignored: no crop");
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, bar: 0, scrollY: 300 } };
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
 check(r.code === 0 && shotClip()?.y === 300, "the clip is in document coordinates: a scrolled page still captures the top of what is shown");
