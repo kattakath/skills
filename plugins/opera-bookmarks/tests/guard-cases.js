@@ -63,6 +63,15 @@ run("post", { session_id: "s3", tool_name: "Bash", tool_input: { command: "opera
 expect("post: dedupe bar --apply after its preview", "allow", run("pre", { session_id: "s3", tool_name: "Bash", tool_input: { command: "opera-bookmarks dedupe bar --apply" } }));
 run("post", { session_id: "s6", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls 21 --json | jq -r '[.[].id] | join(\" \")'" }, tool_response: { stdout: "31 32 33 34 35 36\n" } });
 expect("post: ids shown through jq count as previewed", "allow", run("pre", { session_id: "s6", ...rm6 }));
+// A lone id is itself valid JSON (a number, or a "string" from jq without -r): the scalar
+// must still count as shown, not be walked for `.id` fields and dropped.
+const rm6b = { tool_name: "Bash", tool_input: { command: "opera-bookmarks rm 31 32 33 34 35 1001" } };
+run("post", { session_id: "s8", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls 21 --json | jq -r '.[].id'" }, tool_response: { stdout: "31\n32\n33\n34\n35\n" } });
+run("post", { session_id: "s8", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls 21 --json | jq -r '.[] | select(.id==\"1001\") | .id'" }, tool_response: { stdout: "1001\n" } });
+expect("post: a single bare id printed alone counts as previewed", "allow", run("pre", { session_id: "s8", ...rm6b }));
+run("post", { session_id: "s9", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls 21 --json | jq -r '.[].id'" }, tool_response: { stdout: "31\n32\n33\n34\n35\n" } });
+run("post", { session_id: "s9", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls 21 --json | jq '.[5].id'" }, tool_response: { stdout: "\"1001\"\n" } });
+expect("post: a single quoted id printed alone counts as previewed", "allow", run("pre", { session_id: "s9", ...rm6b }));
 run("post", { session_id: "s7", tool_name: "Bash", tool_input: { command: "opera-bookmarks dedupe bar --json | jq .extras" }, tool_response: { stdout: "1\n" } });
 expect("post: a jq-summarised dedupe preview does not unlock --apply", "deny", run("pre", { session_id: "s7", tool_name: "Bash", tool_input: { command: "opera-bookmarks dedupe bar --apply" } }));
 expect("post: non-JSON stdout is silent", "allow", run("post", { session_id: "s4", tool_name: "Bash", tool_input: { command: "opera-bookmarks ls bar --json" }, tool_response: { stdout: "oops" } }));

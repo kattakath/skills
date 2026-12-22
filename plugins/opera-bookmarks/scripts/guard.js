@@ -336,6 +336,9 @@ function post(input) {
   } catch {
     /* piped through jq or similar: fall back to the id-shaped tokens below */
   }
+  // A lone id (`jq -r '… | .id'` printing `1001`, or `"1001"` without -r) is valid JSON too,
+  // but a scalar has no `.id` to walk: treat it as filtered text, or the id is dropped.
+  if (data === null || typeof data !== "object") data = null;
   /** @type {Set<string>} */
   const ids = new Set();
   // Not JSON (e.g. `ls 21 --json | jq -r '.[].id'`): every whole number the agent was shown
