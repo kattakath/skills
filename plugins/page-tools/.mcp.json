@@ -5,6 +5,9 @@
     },
     "chrome-devtools": {
       "command": "chrome-devtools-cft-mcp"
+    },
+    "opera": {
+      "command": "opera-devtools-mcp"
     }
   }
 }

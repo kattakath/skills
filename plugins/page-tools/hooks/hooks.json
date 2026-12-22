@@ -1,0 +1,16 @@
+{
+  "description": "page-tools: the opera rail never takes focus (new_page must be background, select_page never bringToFront).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_page-tools_opera__(new_page|select_page)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/opera-focus-guard.js\""
+          }
+        ]
+      }
+    ]
+  }
+}
