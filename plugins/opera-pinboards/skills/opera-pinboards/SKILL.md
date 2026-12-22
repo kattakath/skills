@@ -41,7 +41,8 @@ Writes are expected work, not an exception: every write snapshots the board firs
 | `restore <backup-file> [--apply]` | put a backup back | preview, then `--apply`; never deletes |
 | `shuffle <board>\|--all [--apply] [--seed N] [--no-thumbs]` | random pin order within each section, then a thumbnail refresh | preview, then `--apply` (backup first; prints the seed and backup); undo with `restore <backup> --apply` |
 | `thumbs refresh <board>\|--all [--apply]` | re-take a stale board thumbnail; prints the image hash before and captured | preview, then `--apply` per board; **needs live Opera** (exit 3); set `thumbs.marker` when a user stylesheet must be applied first |
-| `thumbs verify <board>\|--all` | is the uploaded thumbnail served yet (CDN, up to 10 min) | read-only; exit 1 while pending |
+| `thumbs verify <board>\|--all` | is the uploaded thumbnail served yet (CDN, up to 10 min); `OVERWRITTEN` means another upload replaced it | read-only; exit 1 unless verified |
+| `thumbs pending` / `thumbs clear-pending` | list / remove the app's queued captures (`thumb.*`), which the next All Pinboards visit would upload | needs live Opera; run `clear-pending` after anything that opens board edit pages |
 | `doctor` / `config` / `version` | health, settings, version | read-only |
 
 ## Exit codes and what to do

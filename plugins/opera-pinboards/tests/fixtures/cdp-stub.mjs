@@ -11,6 +11,8 @@ import { createHash } from "node:crypto";
  *   throwOn?: string,         // a step whose evaluate reports an exception
  *   navigations?: number,     // state polls that fail as a navigation would (context destroyed)
  *   local?: any,              // the saveRemotePinboard step's answer; default {saved, readBack: true}
+ *   queued?: string[],        // board ids with an app capture queued (thumb.<id>); mutated
+ *   sticky?: string[],        // ids whose thumb.<id> comes back after a removal (an app still writing)
  *   onLocal?: (args: any) => void, // the {id, token, thumb} that step was given
  * }} Scene
  */
@@ -28,6 +30,8 @@ export function attachCdp(server, scene) {
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     const sc = scene();
     let si = 0;
+    /** @type {Map<string, string>} last Page.navigate url per session */
+    const nav = new Map();
     let pi = 0;
     let buf = Buffer.alloc(0);
     const send = (/** @type {unknown} */ obj) => {
@@ -51,6 +55,9 @@ export function attachCdp(server, scene) {
           return ok({ success: true });
         case "Emulation.setFocusEmulationEnabled":
           return ok({});
+        case "Page.navigate":
+          nav.set(m.sessionId, m.params.url);
+          return ok({ frameId: "F" });
         case "Runtime.evaluate": {
           const step = (String(m.params.expression).match(/^\/\*opb:(\w+)\*\//) || [])[1] || "";
           if (sc.throwOn === step) return ok({ result: { type: "object" }, exceptionDetails: { text: "boom", exception: { description: `Error: ${step} failed` } } });
@@ -63,6 +70,16 @@ export function attachCdp(server, scene) {
           if (step === "snap") return v(sc.snap[Math.min(pi++, sc.snap.length - 1)]);
           if (step === "analyse") return v({ w: 0, h: 0, distinct: sc.distinct });
           if (step === "loaded") return v("complete");
+          if (step === "where") return v(/location\.href/.test(String(m.params.expression)) ? `${nav.get(m.sessionId) ?? ""}|complete` : "complete");
+          if (step === "cache") {
+            const x = String(m.params.expression);
+            const q = (sc.queued ||= []);
+            const one = x.match(/removeItem\("thumb\.([^"]+)"\)/);
+            if (one) sc.queued = q.filter((id) => id !== one[1] || (sc.sticky || []).includes(id));
+            const ids = [...(sc.queued || [])];
+            if (/for \(const k of keys\(\)\) localStorage\.removeItem/.test(x)) sc.queued = (sc.queued || []).filter((id) => (sc.sticky || []).includes(id));
+            return v({ ids, left: (sc.queued || []).length, api: true });
+          }
           if (step === "local") {
             const a = String(m.params.expression).match(/const a = (\{.*?\});/);
             sc.onLocal?.(a ? JSON.parse(a[1]) : null);

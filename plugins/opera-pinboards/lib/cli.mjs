@@ -100,6 +100,8 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   thumbs refresh <board>|--all [--apply]  re-capture the board thumbnail in a background tab
                                           (needs live Opera); preview until --apply
   thumbs verify <board>|--all             does the image CDN serve the last upload yet?
+  thumbs pending                          app captures waiting for the next overview visit
+  thumbs clear-pending                    remove them all (ids printed); idempotent
   shuffle <board>|--all [--apply] [--seed N] [--no-thumbs]
                                           random pin order (pos.x within each section);
                                           preview until --apply, then thumbs refresh
@@ -788,7 +790,7 @@ function captureBoard(ep, b, token, want) {
         const r = i.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; });
       return { ready: document.readyState, n: a.length, loaded: a.filter((i) => i.complete && i.naturalWidth > 0).length,
         broken: a.filter((i) => i.complete && !i.naturalWidth).length, pending: a.filter((i) => !i.complete).length,
-        marker: !m || getComputedStyle(document.documentElement).getPropertyValue(m).trim() !== "",
+        marker: !m || (!!document.documentElement && getComputedStyle(document.documentElement).getPropertyValue(m).trim() !== ""),
         edit: location.pathname.split("/")[1] === "edit",
         snap: !!(window.opr && opr.pinboardPrivate && opr.pinboardPrivate.getSnapshot) }; })()`;
     let stable = 0;
@@ -832,7 +834,13 @@ function captureBoard(ep, b, token, want) {
       im.onerror = () => res(null); im.src = ${JSON.stringify(dataUrl)}; })`,
       true,
     );
-    await ev(`/*opb:clear*/localStorage.removeItem(${JSON.stringify(`thumb.${b.id}`)})`);
+    // Leave the app BEFORE clearing: its own capture (1 s after the board state settles, no
+    // image wait) writes thumb.<id> again for as long as the page lives, and the next All
+    // Pinboards visit uploads it over ours. A same-origin page that runs no app code is safe.
+    await leaveApp(ev, cdp, sessionId);
+    const key = JSON.stringify(`thumb.${b.id}`);
+    if (await ev(`/*opb:clear*/(() => { localStorage.removeItem(${key}); return localStorage.getItem(${key}) !== null; })()`))
+      throw new Error("could not clear the app's own pending thumbnail (thumb.<id>)");
     const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
     return { buf, dataUrl, focusEmulation, distinct: Number(look?.distinct ?? 0), images: st.loaded };
   });
@@ -841,16 +849,17 @@ function captureBoard(ep, b, token, want) {
 /**
  * Opera's own record of the board, which its "All Pinboards" page shows: after PATCH /boards
  * the app's facade calls opr.pinboardPrivate.saveRemotePinboard({id, token, name, thumb}),
- * name undefined when only the image changes. This makes the same call in a background app
- * tab, then reads the record back (getRemotePinboard). The token stays inside the page script.
- * Why not let the overview upload a cached thumb.<id> itself: measured live, it uploaded in
- * 1 of 4 runs and made no API call at all in the other 3.
+ * name undefined when only the image changes. This makes the same call in a background tab
+ * on the app's origin that runs NO app code (robots.txt; the API is there, measured), then
+ * reads the record back (getRemotePinboard). The token stays inside the page script. Not the
+ * overview: loading it uploads every queued `thumb.*`, other boards' half-loaded app
+ * captures included (left by any visit to their edit pages).
  * @param {any} ep @param {string} id @param {string} token @param {string} thumb
  */
 function saveLocalRecord(ep, id, token, thumb) {
-  return inBackground(ep, `${APP}/`, async (ev) => {
+  return inBackground(ep, NEUTRAL(), async (ev) => {
     for (let t = Date.now(); (await evPoll(ev, "/*opb:loaded*/document.readyState")) !== "complete"; ) {
-      if (Date.now() - t > THUMB_WAIT_MS) throw new Error(`the app page did not load in ${THUMB_WAIT_MS / 1000} s`);
+      if (Date.now() - t > THUMB_WAIT_MS) throw new Error(`${NEUTRAL()} did not load in ${THUMB_WAIT_MS / 1000} s`);
       await sleep(SETTLE_MS / 3);
     }
     return ev(
@@ -870,7 +879,9 @@ const short = (/** @type {any} */ i) => (i?.sha256 ? `${i.sha256.slice(0, 12)} $
 
 /** thumbs refresh <board>|--all [--apply] */
 async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
-  if (pos[0] !== "refresh" && pos[0] !== "verify") throw new UsageError("thumbs needs: refresh <board>|--all [--apply], or verify <board>|--all");
+  if (pos[0] === "pending" && pos.length === 1 && !opt.all) return thumbsPending(boards, emit, false);
+  if (pos[0] === "clear-pending" && pos.length === 1 && !opt.all) return thumbsPending(boards, emit, true);
+  if (pos[0] !== "refresh" && pos[0] !== "verify") throw new UsageError("thumbs needs: refresh <board>|--all [--apply], verify <board>|--all, pending, or clear-pending");
   const rest = pos.slice(1);
   if (opt.all ? rest.length : rest.length !== 1) throw new UsageError(`thumbs ${pos[0]} takes <board> or --all`);
   const targets = opt.all ? boards : [resolveBoard(boards, rest[0])];
@@ -918,7 +929,14 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       if (!row.local?.saved || row.local.readBack === false)
         throw new Error(`uploaded, but Opera's own record was not updated (${row.local?.why || "it reads back a different thumb"}); its All Pinboards page may show the old one`);
       row.uploaded = true;
-      recordCapture(b.id, info.sha256);
+      recordCapture(b.id, info.sha256, row.before?.sha256);
+      // Nothing of ours may stay queued for the next overview visit to upload over this.
+      const left = await appCache(ep);
+      if (left.ids.includes(b.id)) {
+        const again = await appCache(ep, b.id);
+        if (again.ids.includes(b.id)) throw new Error("uploaded, but the app's own pending thumbnail for this board could not be cleared; the next All Pinboards visit may overwrite the upload");
+      }
+      row.otherPending = left.ids.filter((x) => x !== b.id).length;
       // The image host is a CDN (Akamai, measured: a 10 min TTL, a cache key without the
       // query string), so the served bytes may stay old for up to CDN_TTL_MS. One read now;
       // `thumbs verify` checks again later.
@@ -958,6 +976,57 @@ function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record
   emit(`${rows.map(line).join("\n")}${opt.apply ? "" : "\npreview only: --apply uploads"}`, rows);
 }
 
+/** A page on the app's origin that runs no app code: its localStorage, without the app. */
+const NEUTRAL = () => `${APP}/robots.txt`;
+
+/** Navigate a tab of ours to NEUTRAL and wait until it is there. @param {(e: string) => Promise<any>} ev @param {Cdp} cdp @param {string} sessionId */
+async function leaveApp(ev, cdp, sessionId) {
+  await cdp.send("Page.navigate", { url: NEUTRAL() }, sessionId);
+  for (let t = Date.now(); (await evPoll(ev, "/*opb:where*/location.href + '|' + document.readyState")) !== `${NEUTRAL()}|complete`; ) {
+    if (Date.now() - t > THUMB_WAIT_MS) throw new Error("the tab did not leave the app page");
+    await sleep(SETTLE_MS / 3);
+  }
+}
+
+/**
+ * The app's pending thumbnails: the ids of every `thumb.<id>` key (never a value), read on
+ * NEUTRAL so no app code runs (the overview would upload them). Also whether Opera's
+ * pinboard API exists there. With `clear`, removes thumb.<clear> first; with `all`, removes
+ * every thumb.* key (returning the ids it removed, and how many are left: 0 expected).
+ * @param {any} ep @param {string | null} clear @param {boolean} all @returns {Promise<{ids: string[], api: boolean, left: number}>}
+ */
+function appCache(ep, clear = null, all = false) {
+  return inBackground(ep, NEUTRAL(), async (ev) => {
+    for (let t = Date.now(); (await evPoll(ev, "/*opb:where*/document.readyState")) !== "complete"; ) {
+      if (Date.now() - t > THUMB_WAIT_MS) throw new Error(`${NEUTRAL()} did not load`);
+      await sleep(SETTLE_MS / 3);
+    }
+    return ev(
+      `/*opb:cache*/(() => { ${clear ? `localStorage.removeItem(${JSON.stringify(`thumb.${clear}`)});` : ""}
+        const keys = () => Object.keys(localStorage).filter((k) => k.startsWith("thumb."));
+        const ids = keys().map((k) => k.slice(6));
+        ${all ? "for (const k of keys()) localStorage.removeItem(k);" : ""}
+        return { ids, left: keys().length,
+          api: !!(globalThis.opr && opr.pinboardPrivate && opr.pinboardPrivate.saveRemotePinboard) }; })()`,
+    );
+  });
+}
+
+/**
+ * thumbs pending / clear-pending: the app captures waiting for the next overview visit to
+ * upload them (ids only), and with `clear` removes them all. Idempotent; read on NEUTRAL.
+ */
+async function thumbsPending(/** @type {Board[]} */ boards, /** @type {Function} */ emit, /** @type {boolean} */ clear) {
+  const ep = await cdpVersion();
+  if (!ep || ep.notOpera) throw new NeedsLive(`thumbs ${clear ? "clear-pending" : "pending"} works on the app's storage in the running Opera: ${hasOperaCdp() ? "re-run it under `opera-cdp exec --`" : liveRemedy()}`);
+  const c = await appCache(ep, null, clear);
+  if (clear) audit = { verb: "thumbs clear-pending", board: "*", ids: c.ids, counts: { cleared: c.ids.length } };
+  const names = new Map(boards.map((b) => [b.id, b.name]));
+  const list = c.ids.map((id) => `${id}\t${names.get(id) ?? "(not a listed board)"}`).join("\n");
+  emit(`${clear ? `cleared ${c.ids.length}` : `${c.ids.length} pending`} app thumbnail(s)${c.ids.length ? ":" : ""}\n${list}`.trimEnd(), clear ? { cleared: c.ids, left: c.left } : { pending: c.ids, api: c.api });
+  return clear && c.left ? 1 : 0;
+}
+
 /** The image CDN's cache lifetime (Akamai, measured 2026-12-22: `10m` in its cache key). */
 const CDN_TTL_MS = 10 * 60 * 1000;
 /** board id -> {sha256, at}: the last capture `thumbs refresh --apply` uploaded. No token. */
@@ -969,9 +1038,9 @@ function readCaptures() {
     return {};
   }
 }
-function recordCapture(/** @type {string} */ id, /** @type {string} */ sha256) {
+function recordCapture(/** @type {string} */ id, /** @type {string} */ sha256, /** @type {string | undefined} */ before) {
   const all = readCaptures();
-  all[id] = { sha256, at: new Date().toISOString() };
+  all[id] = { sha256, before: before || null, at: new Date().toISOString() };
   mkdirSync(dirname(capturesFile()), { recursive: true, mode: 0o700 });
   writeFileSync(capturesFile(), JSON.stringify(all, null, 1), { mode: 0o600 });
 }
@@ -989,10 +1058,23 @@ async function thumbsVerify(/** @type {Board[]} */ targets, /** @type {Record<st
     }
     const age = Date.now() - Date.parse(c.at);
     const served = await serverThumb((await getBoard(b.id)).details).catch((e) => ({ error: redact(e.message) }));
-    const state = served?.sha256 === c.sha256 ? "verified" : age < CDN_TTL_MS + 60000 ? "pending" : "stale";
+    const state =
+      served?.sha256 === c.sha256
+        ? "verified"
+        : served?.sha256 && c.before && served.sha256 !== c.before
+          ? "overwritten"
+          : age < CDN_TTL_MS + 60000
+            ? "pending"
+            : "stale";
     rows.push({ board: b.id, name: b.name, uploaded: c.sha256, uploadedAt: c.at, served, state });
   }
-  const say = { verified: "verified", pending: "pending (inside the CDN's cache lifetime)", stale: "STALE: the CDN still serves another image well past its cache lifetime", unknown: "unknown" };
+  const say = {
+    verified: "verified",
+    pending: "pending (inside the CDN's cache lifetime)",
+    overwritten: "OVERWRITTEN by another upload (neither ours nor the one before it): likely the app's own capture from a later edit-page visit, uploaded by an All Pinboards visit; `thumbs pending` lists queued ones",
+    stale: "STALE: the CDN still serves the old image well past its cache lifetime",
+    unknown: "unknown",
+  };
   emit(
     rows.map((r) => `${r.board}\t${r.name}\t${r.error ? `FAILED: ${r.error}` : `uploaded ${String(r.uploaded).slice(0, 12)}\tserved ${short(r.served)}\t${say[/** @type {keyof typeof say} */ (r.state)]}`}`).join("\n") || "no uploads recorded",
     rows,
