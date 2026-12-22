@@ -303,7 +303,9 @@ const RULES = [
       };
       // The one carve-out (operator, 2026-11-29, for agentic-jobseek's unattended weekly run):
       // drive_create_file stays silent when EVERY parent is a string that EXACTLY equals an id in
-      // $KATTAKATH_WS_TRUSTED_PARENTS (comma-separated; nix-config's launchd job sets it). Unset or
+      // $KATTAKATH_WS_TRUSTED_PARENTS (comma-separated; the caller's own run environment sets it,
+      // e.g. agentic-jobseek's weekly-strategy.sh, which exports it and fails preflight if unset;
+      // the launchd agent that starts that run passes no environment). Unset or
       // empty means no carve-out; one untrusted or non-string parent still asks. native-doc-guard
       // still denies a .docx or base64 document whatever the folder.
       const trusted = new Set(String(process.env.KATTAKATH_WS_TRUSTED_PARENTS || '').split(',').map((s) => s.trim()).filter(Boolean));

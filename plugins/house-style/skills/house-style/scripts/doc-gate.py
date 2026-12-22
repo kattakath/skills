@@ -2,8 +2,10 @@
 """doc-gate: a PreToolUse hook on `drive_create_file` that DENIES a native Google Doc whose
 Markdown is not ready: it runs doc_md.py's check on `textContent` (first line `# Title`,
 prepared by doc_md.py, markdownlint-cli2 under doc.markdownlint-cli2.jsonc, measured diagram
-glyphs only). It acts only when contentMimeType is text/markdown; every other call is left to
-kattakath-workspace's native-doc-guard, which owns the route (never a .docx).
+glyphs only) when contentMimeType is text/markdown. It also DENIES textContent that would become
+a Doc by another door (text/plain, text/html or no type, conversion on), so every Doc made from
+text passes the check. Bytes and Office types are left to kattakath-workspace's native-doc-guard,
+which owns the never-a-.docx rule.
 
 Why a DENY and never an ask: an ask is approved silently under bypassPermissions (precedent:
 kattakath-workspace's native-doc-guard.js). Contract (nix-dev-toolkit's cli-contract): one
@@ -15,8 +17,10 @@ from typing import NoReturn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-HOW = ("Prepare it: write the Markdown, run `python3 scripts/doc_md.py in.md > in.doc.md` (house-style skill), "
-       "fix what `doc_md.py --check in.doc.md` lists, and send that file's text as textContent.")
+HOW = ("Prepare it: write the Markdown, run `python3 -I scripts/doc_md.py --prepare in.md` (house-style skill, "
+       "section 2a), fix what it lists, and send in.doc.md's text as textContent with contentMimeType text/markdown.")
+# Content types whose textContent Drive converts to a Google Doc (CSV/TSV convert to a Sheet).
+DOC_DOORS = {"", "text/plain", "text/html", "application/vnd.google-apps.document", "application/rtf", "text/rtf"}
 
 
 def deny(reason) -> NoReturn:
@@ -44,9 +48,17 @@ def main():
     except Exception as e:  # noqa: BLE001 - any unreadable input is refused
         deny(f"unreadable hook input ({e.__class__.__name__}): refused (fail closed)")
     ctype = str(top(args, "contentmimetype") or top(args, "mimetype") or "").split(";")[0].strip().lower()
-    if ctype != "text/markdown":
-        return  # not a Markdown import: nothing to check here
     text = top(args, "textcontent")
+    keep = top(args, "disableconversiontogoogletype")
+    converted = not (keep is True or str(keep).lower() == "true")
+    if ctype != "text/markdown":
+        # Text Drive turns into a Google DOC by another door: plain text or HTML (or no type at
+        # all) with conversion on. Its Markdown would render literally (a "#", "**"), so the
+        # only door to a Doc is prepared text/markdown. CSV/TSV become a Sheet: not a Doc.
+        if converted and isinstance(text, str) and text.strip() and ctype in DOC_DOORS:
+            deny(f"textContent sent as {ctype or '(no content type)'} becomes a Google Doc without the Markdown "
+                 "import, so it skips the house style and the gate. Send it as text/markdown. " + HOW)
+        return  # not a Doc from text: nothing to check here
     if not isinstance(text, str) or not text.strip():
         deny("text/markdown without a readable textContent: refused (fail closed). " + HOW)
     try:
