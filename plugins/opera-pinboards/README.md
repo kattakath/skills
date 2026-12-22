@@ -1,0 +1,184 @@
+# opera-pinboards
+
+Opera **Pinboards** through one deterministic CLI, plus a guard that keeps agents on its verbs.
+Pinboards have no documented API and no off-the-shelf tool; every search hit for "pinboard"
+is Pinboard.in, an unrelated service. This CLI replaces one-off scripts with fixed, idempotent
+verbs that back a board up before every write and never print a token.
+
+Modelled on [`opera-bookmarks`](../opera-bookmarks): the same launcher, settings loader,
+schema-generated settings table, guard shape, exit codes and test layout. It depends on that
+plugin at run time (`dependencies` in `plugin.json`), because board ids and tokens are read
+from Opera's `pinboard` bookmark root through `opera-bookmarks`.
+
+## What it ships
+
+| Piece | Event | What it does |
+|---|---|---|
+| `scripts/opera-pinboards` → `lib/cli.mjs` | `${CLAUDE_PLUGIN_ROOT}/scripts/opera-pinboards`; a packager may put it on PATH | the verbs below, `--json` on all; exit 0 ok / 1 failure / 3 needs live Opera / 64 usage |
+| `skills/opera-pinboards` | — | verbs, exit-code actions, recipes |
+| `skills/doctor` | `/opera-pinboards:doctor` | runs `opera-pinboards doctor` |
+| `scripts/guard.js pre` | `PreToolUse` (Bash, Write/Edit/MultiEdit/NotebookEdit, `mcp__.*`) | denies the shapes below; exit 2, reason on stderr |
+| `config.schema.json` + `lib/config.js` | — | the ONE settings schema and its loader (CLI, guard, doctor) |
+
+## Verbs
+
+| Verb | Does | Writes? |
+|---|---|---|
+| `boards` | every board: id, name, pin count, layout | no |
+| `ls <board>` | pins in reading order: `id  section.order  href  link.title  img|-  [headline]` | no |
+| `export <board>` | the board as JSON (details + items) to stdout | no |
+| `create <name>` | a new board AND its sidebar bookmark (`opera-bookmarks add pinboard …`); idempotent by exact name | yes; needs live Opera |
+| `add <board> <url> [--title T] [--thumb URL] [--referer R] [--section N]` | one pin in the ORGANIC shape; idempotent by `link.href`; re-running retries only a failed thumbnail | yes |
+| `rm <board> <pin-id>…` | delete pins; every id must be on the board | yes |
+| `normalize <board>\|--all [--apply]` | move each headline into `link.title` and drop it; preview until `--apply` | with `--apply` |
+| `layout <board> default\|dense\|spacious` | set the layout; verified on a fresh GET | yes |
+| `restore <backup-file> [--apply]` | put a backup's pins and theme back; never deletes a pin; preview until `--apply` | with `--apply` |
+| `doctor` / `config` / `version` | health, settings, version | no |
+
+`<board>` is a board id or its exact name (a unique case-insensitive match also works).
+
+## Safe by default
+
+- **One source for boards.** Each board is a bookmark under Opera's `pinboard` root whose URL
+  is `<app>/edit/<board id>/<board token>`; that bookmark is also the board's sidebar entry.
+  The CLI reads it with `opera-bookmarks ls pinboard --json` (no CDP needed). There is no
+  token file; tokens live only in the CLI's memory.
+- **Tokens are never printed.** Every byte to stdout, stderr, the audit log or a backup goes
+  through one redactor (known tokens literally, plus any JWT, edit-URL token or Bearer value).
+  The thumbnail upload to S3 carries no Authorization header. The offline suite asserts this
+  on every run, error paths included.
+- **Every write backs the board up first** to `backups.dir`
+  (`$XDG_STATE_HOME/opera-pinboards/backups`, dir 0700, files 0600): `{format, version,
+  verb, takenAt, board:{id,name}, details, items}`, no token. `restore` reads it.
+- **Idempotent writes:** `add` returns an existing pin with the same `link.href`; `create`
+  returns an existing board of that name; `layout` with the current value writes nothing.
+- **Previews before bulk:** `normalize` and `restore` change nothing without `--apply`.
+- **`create` never orphans a board.** It checks for live Opera before the POST (the board
+  token exists only in the POST's answer), and if the bookmark add fails afterwards it
+  deletes the new board again.
+- **The ORGANIC pin shape** is what Opera's own "add to Pinboard" makes, and what the
+  operator requires: no headline (`title`), the page title in `link.title`. `add` writes that
+  shape (`--title`, else the URL's host); `normalize` converts older pins. A pin with a
+  headline but no link keeps it: the headline is its content, with nowhere to move it.
+- **Thumbnails:** fetched with `Accept: image/jpeg,image/png;q=0.9,image/*;q=0.5` (and
+  `--referer` when the host needs one), typed by magic bytes, and anything not JPEG or PNG is
+  converted to JPEG by `thumbs.convert` (macOS `sips` by default) before upload.
+
+## What the guard blocks
+
+| Rule | Blocks | Instead |
+|---|---|---|
+| i | writing this plugin's backups or audit log (Write/Edit, or a Bash redirect, cp/mv/rm/tee/…, `sed -i`) | the CLI writes them; reading stays allowed |
+| ii | a raw call to the Pinboards API host (`pinboard.opera-api.com`, plus `api.base`'s host): curl, wget, node/python, `sh -c`, an MCP tool input, a script written to disk | `opera-pinboards` verbs |
+| iii | ad-hoc CDP pinboard code (a DevTools WebSocket, `Runtime.evaluate`, `Input.dispatch…`, `/json/new`… aimed at Pinboards) and any read of the app's `user_token` | `opera-pinboards` verbs |
+| iv | `opera-bookmarks ls\|tree\|export\|find pinboard`: those URLs carry the board tokens | `opera-pinboards boards` (ids and names only) |
+
+- A search or read (grep, rg, git, cat with no redirect) passes, and so do this plugin's own
+  source and `.md` files.
+- Golden cases: `tests/fixtures/guard-cases.tsv` plus settings cases in `tests/guard-cases.js`,
+  through the real hook entry.
+- The shell splitter is a copy of opera-bookmarks' guard: a plugin installs as its own
+  subtree and cannot require a sibling's file.
+
+## The service, and how each fact is known
+
+| Fact | Source |
+|---|---|
+| `GET /boards/<id>?reactions` is public and returns `{details:{id,name,product,theme,img}, items}`; no `groups` key | **measured** here (5 boards, 2026-12-22) |
+| `details.theme` is a JSON **string** `{layout, color, background}` | **measured** here (all 5 boards); the CLI also accepts an object, as relayed |
+| items carry `id`, `pos.{x,y}`, `link.{href,title}`, `img.src`; organic pins have no `title` | **measured** here (no headline on any pin of the 5 boards) |
+| `POST /boards {name, product}` with the USER token returns `{id, token}`; the user token is `.token` of `localStorage.user_token` on the app, and the whole JSON is a 401 | relayed by the requesting session; the call itself also **read from the app's bundle** |
+| `PATCH /boards {theme}` (theme a string, `console.assert`ed by the app) and `DELETE /boards`, both with the board token | **read from the app's bundle** (`main.*.js`) |
+| `POST /items`, `PATCH /items` (full shape), `DELETE /items/<id>`, `POST /images/<itemId> {extension}` → presigned S3 POST, `img.src = fields.Key` | **read from the app's bundle**; PATCH full-shape and "an omitted title deletes the headline" relayed as measured |
+| the image upload takes JPEG and PNG only (AVIF and WebP got a 400) | relayed as measured |
+| layout through `PATCH /boards {theme}` persists | opt-in live test (`tests/live.mjs`) |
+
+## Settings
+
+<!-- settings:begin (generated by scripts/settings-doc.js from config.schema.json; do not edit) -->
+File: `$XDG_CONFIG_HOME/opera-pinboards/config.json` (JSON, nested by the dots in the key). Each env variable beats the file.
+
+| Setting | Type | Default | Env | What it does |
+|---|---|---|---|---|
+| `api.base` | string | `"https://pinboard.opera-api.com/v1"` | `OPERA_PINBOARDS_API` | API base URL. Change it only to point the CLI at a test server. |
+| `api.app` | string | `"https://pinboard.opera.com"` | `OPERA_PINBOARDS_APP` | The Pinboards web app origin: board edit URLs live under it, and `create` reads the signed-in user's token from its localStorage. |
+| `api.timeoutMs` | integer 1000–600000 | `60000` | `OPERA_PINBOARDS_HTTP_TIMEOUT_MS` | Longest wait, in milliseconds, for one HTTP request (API, thumbnail or upload). |
+| `bookmarks.cli` | string | `"opera-bookmarks"` | `OPERA_PINBOARDS_BOOKMARKS_CLI` | Command that runs opera-bookmarks (name on PATH, or a path). |
+| `cdp.port` | integer 1–65535 | `9222` | `OPERA_CDP_PORT` | Port Opera listens on (--remote-debugging-port). |
+| `cdp.url` | string | `""` | `OPERA_CDP_URL` | Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, it overrides cdp.port. |
+| `cdp.timeoutMs` | integer 100–600000 | `30000` | `OPERA_PINBOARDS_CDP_TIMEOUT_MS` | Longest wait, in milliseconds, for Opera to answer one CDP call. |
+| `thumbs.convert` | string | `"sips"` | `OPERA_PINBOARDS_CONVERT` | Converter for other formats (WebP, AVIF, …) to JPEG, run as `<convert> -s format jpeg <in> --out <out>` (macOS sips's arguments). `none` = no conversion: such a thumbnail fails with a clear error. |
+| `backups.dir` | string | `""` | `OPERA_PINBOARDS_BACKUP_DIR` | Backup directory (mode 0700, files 0600). Empty = $XDG_STATE_HOME/opera-pinboards/backups (~/.local/state when unset). |
+| `guard.enable` | boolean | `true` | `OPERA_PINBOARDS_GUARD_ENABLE` | Run the guard. Off = every tool call passes it. |
+| `audit.enable` | boolean | `true` | `OPERA_PINBOARDS_AUDIT_ENABLE` | Append to the audit log on every write. |
+| `audit.path` | string | `""` | `OPERA_PINBOARDS_AUDIT_PATH` | Audit log file. Empty = $XDG_STATE_HOME/opera-pinboards/audit.jsonl (~/.local/state when unset). |
+<!-- settings:end -->
+
+- **One schema:** `config.schema.json` is the only place a knob, type, default or env name is
+  written; this table is generated from it, and CI fails if it drifts.
+- **`OPERA_PINBOARDS_USER_TOKEN`** (not a setting: a secret) skips the CDP read of the user
+  token in `create`. The offline suite uses it; nothing else needs it.
+
+## For packagers (nix-config and others)
+
+Keep the directory whole: the CLI reads `../config.schema.json` and
+`../.claude-plugin/plugin.json` relative to `lib/`.
+
+| What | Path (under `plugins/opera-pinboards/`) |
+|---|---|
+| CLI entry | `lib/cli.mjs` (Node 22+); `scripts/opera-pinboards` is the PATH launcher |
+| Settings loader / schema | `lib/config.js` / `config.schema.json` (each leaf: `type`, `default`, `description`, `x-env`) |
+| Version | `.claude-plugin/plugin.json` `.version` (also `opera-pinboards version`) |
+| Tests | `tests/run.sh` (offline; live is opt-in) |
+
+- **`OPERA_PINBOARDS_NODE`** pins the runtime, like `OPERA_BOOKMARKS_NODE`.
+- **Config file:** `$XDG_CONFIG_HOME/opera-pinboards/config.json`. **Audit log:**
+  `$XDG_STATE_HOME/opera-pinboards/audit.jsonl`, one line per write:
+  `{ts, verb, board, ids, counts, exit}`, never a name, URL or token.
+- **`opera-bookmarks` must be reachable** as `bookmarks.cli` (default: on PATH).
+
+## Look first
+
+| Option | Why it lost |
+|---|---|
+| Pinboard.in clients | a different service with the same name |
+| The app's own UI | not scriptable; layout persisted only on real input events (relayed) |
+| Ad-hoc scripts against the API | what this replaces: no backups, tokens in files and argv, drift between copies |
+| A token file next to the scripts | a second copy of a secret the bookmarks already hold |
+
+## Known gaps (declared)
+
+- **`create` passes the new edit URL to `opera-bookmarks add` as an argument**, so the board
+  token is in that child's argv for its lifetime (visible to the same user's `ps`). The
+  opera-bookmarks CLI takes the URL only as an argument.
+- **`restore` cannot keep a deleted pin's id**: it comes back as a new item with the old
+  `img.src` key.
+- **The guard is a habit layer**: a script run by path is not opened unless the guard saw it
+  being written.
+- **No undocumented API is stable.** If a call starts failing, `doctor` and the live test are
+  the first checks.
+
+## Install
+
+```
+/plugin install opera-pinboards --marketplace kattakath/skills
+```
+
+- It pulls in `opera-bookmarks` (a declared dependency). Without a packager, run
+  `"${CLAUDE_PLUGIN_ROOT}/scripts/opera-pinboards"` with Node 22+ first on PATH, or set
+  `OPERA_PINBOARDS_NODE`.
+
+## Requirements
+
+- **Node.js 22+** (global `fetch`, `FormData`, `WebSocket`; no npm dependencies).
+- **opera-bookmarks** (this marketplace) for board discovery and `create`'s bookmark.
+- **Opera with CDP** on `cdp.port` (127.0.0.1) for `create` only; on the fleet, run it under
+  `opera-cdp exec -- opera-pinboards create <name>`.
+- **macOS `sips`** (or another converter in `thumbs.convert`) for WebP/AVIF thumbnails.
+
+## Tests
+
+`bash plugins/opera-pinboards/tests/run.sh` runs every suite; its header lists them, and each
+prints its own pass count. The live suite runs only with `OPERA_PINBOARDS_LIVE=1`, under a
+CDP lease, and creates and deletes one throwaway board. CI runs the offline suites in
+`validate.yml` ("opera-pinboards cases") on Node 22.

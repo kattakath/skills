@@ -111,6 +111,13 @@
       "note": "One CLI over Opera's own chrome.bookmarks API via CDP; the guard keeps agents off ad-hoc CDP scripts and the Bookmarks file. File-mode suite walked here; live writes were walked in nix-config on a throwaway profile."
     },
     {
+      "goal": "Add, remove, restore or restyle the pins on Opera's Pinboards",
+      "steps": [
+        "opera-pinboards"
+      ],
+      "note": "One CLI over the undocumented Pinboards API; board ids and tokens come only from the pinboard bookmarks (via opera-bookmarks) and are never printed. Every write backs the board up first. Offline stub-API suite in CI; the live suite is opt-in and uses one throwaway board."
+    },
+    {
       "goal": "Drive the operator's real Chrome from an agent other than Claude, or debug a page in a throwaway Chrome",
       "steps": [
         "page-tools"
