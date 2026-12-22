@@ -97,6 +97,12 @@
           "default": "",
           "description": "`thumbs refresh`: a CSS custom property (e.g. `--my-style`) that a user stylesheet sets on <html>. The capture waits until it is set, so the board thumbnail shows the styled page. Empty: no wait.",
           "x-env": "OPERA_PINBOARDS_THUMB_MARKER"
+        },
+        "hide": {
+          "type": "string",
+          "default": "",
+          "description": "`thumbs refresh`: a CSS selector list for elements to leave out of the capture (e.g. floating buttons a user stylesheet adds), hidden with visibility:hidden in OUR background tab only, so nothing moves. Empty: nothing hidden. An invalid selector fails the capture.",
+          "x-env": "OPERA_PINBOARDS_THUMB_HIDE"
         }
       }
     },
