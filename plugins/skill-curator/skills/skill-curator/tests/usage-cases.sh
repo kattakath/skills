@@ -38,7 +38,9 @@ state() { printf '%s' "$out" | python3 -c "import json,sys;print({e['name']:e['s
 fail=0
 expect() { got=$(state "$1"); if [ "$got" = "$2" ]; then echo "ok   $1 = $2"; else echo "FAIL $1: want $2, got $got"; fail=1; fi; }
 expect rag active                   # model Skill call 6 days ago
-expect brain-signals stale          # user /brain-signals:tldr 21 days ago
+expect totp stale                   # user /totp:totp 21 days ago (brain-signals, the old
+                                    # case, is a dependency of house-style now: exempt)
+expect brain-signals exempt         # house-style's plugin.json depends on it
 expect llmstxt archive-candidate    # last use 42 days ago
 expect android-phone archive-candidate  # never used across a 77-day window, old enough
 expect harvest pinned
