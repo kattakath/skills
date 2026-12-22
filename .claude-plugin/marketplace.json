@@ -653,7 +653,7 @@
     },
     {
       "name": "page-tools",
-      "description": "Two browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing.",
+      "description": "Three browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing; and chrome-devtools-mcp attaches to the operator's own Opera, background-only, with a guard that denies focus-stealing calls.",
       "author": {
         "name": "Ismail Kattakath"
       },
@@ -662,6 +662,7 @@
         "playwright",
         "chrome-devtools",
         "chrome",
+        "opera",
         "browser",
         "mcp"
       ],

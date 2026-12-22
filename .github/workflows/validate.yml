@@ -486,6 +486,9 @@ jobs:
       - name: opera-pinboards cases
         run: bash plugins/opera-pinboards/tests/run.sh
 
+      - name: page-tools opera guard cases
+        run: bash plugins/page-tools/tests/opera-focus-guard.sh
+
       # canon-review's deterministic half: the state, the stable capped body, the window.
       - name: canon-review cases
         run: bash plugins/canon-review/skills/canon-review/tests/run.sh

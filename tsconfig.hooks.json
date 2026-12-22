@@ -28,6 +28,7 @@
     "plugins/tool-habits/scripts/edit-habit.js",
     "plugins/totp/scripts/totp-guard.js",
     "plugins/opera-bookmarks/scripts/guard.js",
+    "plugins/page-tools/scripts/opera-focus-guard.js",
     "plugins/opera-bookmarks/lib/config.js",
     "plugins/opera-pinboards/scripts/guard.js",
     "plugins/opera-pinboards/lib/config.js",

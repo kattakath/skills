@@ -1,8 +1,8 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "page-tools",
-  "version": "3.0.1",
-  "description": "Two browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing.",
+  "version": "3.1.0",
+  "description": "Three browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing; and chrome-devtools-mcp attaches to the operator's own Opera, background-only, with a guard that denies focus-stealing calls.",
   "author": {
     "name": "Ismail Kattakath"
   },
@@ -13,6 +13,7 @@
     "playwright",
     "chrome-devtools",
     "chrome",
+    "opera",
     "browser",
     "mcp"
   ]
