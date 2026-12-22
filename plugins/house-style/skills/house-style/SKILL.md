@@ -91,8 +91,10 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
 - **Create it with the `kattakath-workspace` plugin's `drive_create_file`, and only that
   connector:** `title`, `textContent` (the prepared Markdown, byte for byte) and
   `contentMimeType` `text/markdown`. Leave `disableConversionToGoogleType` unset.
-  - **Title:** the `# Title` text, nothing added: no date, no suffix (operator, 2026-12-22).
-    `--meta` prints it.
+  - **Title:** by default the `# Title` text, nothing added: no date, no suffix (operator,
+    2026-12-22). `--meta` prints it. **A caller's own title rule wins**: no gate compares the
+    title with line 1. Example: agentic-jobseek's cover letters are titled "Cover Letter —
+    \<Company\> \<Role\>" while line 1 is a `# <Name>` letterhead (operator ruling in that repo).
   - **Folder (`parentId`):** the caller's folder if it names one; else the identity config's
     optional `docs_parent` (`--meta` prints it, or `null`); with neither, leave it out and the
     Doc lands in My Drive's root. No folder id belongs in a repo.
