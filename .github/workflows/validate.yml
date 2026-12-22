@@ -294,6 +294,16 @@ jobs:
       - name: nix-flake-kit hook cases
         run: node --test plugins/nix-flake-kit/tests/*.test.js
 
+      # house-style's Doc gate (PreToolUse on drive_create_file): prepared docs pass, an
+      # unprepared title / an over-wide diagram / an unmeasured glyph / +---+ art are denied,
+      # and unreadable input or a missing linter fail closed. markdownlint-cli2 is the exact
+      # devDependency `npm ci` installed above (package.json), the same version nixpkgs ships
+      # to the operator's machine, so the gate and CI judge alike.
+      - name: house-style Doc gate cases
+        env:
+          HOUSE_STYLE_MARKDOWNLINT: ${{ github.workspace }}/node_modules/.bin/markdownlint-cli2
+        run: python3 plugins/house-style/tests/gate_test.py
+
       - name: mac-app-send guard cases
         run: bash plugins/mac-app-send/tests/guard-cases.sh
 

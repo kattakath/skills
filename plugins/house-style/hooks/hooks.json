@@ -1,0 +1,22 @@
+{
+  "description": "house-style doc-gate: deny a native Google Doc (drive_create_file, text/markdown) whose Markdown doc_md.py --check refuses: not prepared, a diagram wider than the measured Doc width, an unmeasured glyph, or markdownlint-cli2 findings.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.+__drive_create_file$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/skills/house-style/scripts/doc-gate.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "house-style: checking the Doc's Markdown"
+          }
+        ]
+      }
+    ]
+  }
+}
