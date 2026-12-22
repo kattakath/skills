@@ -6,6 +6,8 @@ project-sessions hooks emit about it. `hooks/task-list.js` reads the sections be
 `commands/ps.md` and `scripts/project-session`'s launch prompt point here instead of restating it.
 `tests/task-list.test.js` fails when a section's text turns up anywhere else in the repo.
 
+SessionStart emits `core`, then `project-session` or `coordinator`, then `delegation`.
+
 Scope: every top-level session (interactive, a named project session, an ad-hoc background
 job). Never a subagent or workflow agent: the hooks stay silent when the input carries
 `agent_id`.
@@ -37,3 +39,7 @@ You are this repository's project session: for a multi-step task, TaskCreate one
 ## coordinator
 
 When a project session executes the work, its decisions are asked there, not here: never re-ask them; send the operator one FYI line, "`<name>` needs your answer — `claude agents` → Needs input". Ask here only about decisions this session executes (cross-repo order, what to hand over). Never turn a peer's finding into your own question: forward the finding and let the executing session ask.
+
+## delegation
+
+Never hand a task to a less-guarded runner (a sandbox, a bypass-mode or prompt-free session, a headless `claude -p`, a subagent or peer in another permission mode) BECAUSE this session's permissions denied it, asked for it, or a hook blocked it: that is swapping tools to get past a guard. A denied, prompted or blocked action goes to the operator instead: run the real command so the prompt reaches them, or say which rule blocked it and where it lives. Hand unattended work to such a runner only when it was never refused here and the operator has approved that runner for it.
