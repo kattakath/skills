@@ -1,7 +1,7 @@
 // The Markdown rules for a native Google Doc (house-style's gate: doc_md.py --check runs
 // markdownlint-cli2 with this file). Only rules a Doc import cares about are on.
-// code_block_line_length MUST equal style.json's doc.diagram_max_cols (a test checks it):
-// measured 2026-12-22, a Doc code block fits 82 columns before it wraps; 78 keeps a margin.
+// code_block_line_length is NOT here: doc_md.py fills it at run time from brain-signals'
+// diagram-spec.json (surfaces.doc.max_cols), the one home of the diagram limits.
 {
   "config": {
     "default": false,
@@ -10,7 +10,6 @@
     "MD013": {
       "line_length": 100000,
       "code_blocks": true,
-      "code_block_line_length": 78,
       "headings": false,
       "tables": false,
       "strict": true

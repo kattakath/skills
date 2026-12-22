@@ -6,6 +6,7 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 |---|---|
 | Output style `brain-signals:Brain Signals` | The shape itself. Select it with `/config`, or with `"outputStyle": "brain-signals:Brain Signals"` in settings. |
 | `/explain`, `/compare`, `/map`, `/zoom`, `/why`, `/tldr`, `/diagram` | The same shape, one command per kind of question. |
+| `skills/diagram/diagram-spec.json` + `scripts/diagram.js` | **The fleet's one diagram spec** (mermaid-ascii flags, the 17 measured glyphs, max columns per surface: terminal 80, Google Doc 78, PDF 97) and the command that renders with it and fails on width, a glyph outside the set, or a **corrupted label**. house-style's Doc gate reads its limits from this file at run time. |
 | `cartographer` agent | A read-only architecture explainer that draws ASCII diagrams. |
 | `/task` | Goal-locked execution: an approved contract, a frozen todo list, and a parking lot for anything off-plan. |
 | Stop hook `stop-limbo` | Catches a turn that ends in limbo: **blocks** a decision left open in prose until it becomes AskUserQuestion options; **logs** silent waits. |
@@ -21,6 +22,9 @@ The style's rules are accessibility rules backed by published standards and meas
 ### Two traps the files guard against
 
 - **Diagram width.** Measure with `LC_ALL=C.UTF-8 wc -mL` (the last number is the width). Measured 2026-11-07 on a 10-column diagram: BSD (macOS) `wc -L` reports **30**, because it counts bytes. GNU `wc -L` reports **9** without a UTF-8 locale.
+- **Label corruption.** mermaid-ascii can draw a back edge THROUGH a box: on `A-->B, A-->C,
+  B-->D, C-->D, D-->A` the label "output" came out as "outpu├" (measured 2026-12-22), while
+  every border closed and the width passed. `diagram.js` requires every label intact.
 - **Plugin agent names.** `/map` forks into `cartographer`, which this plugin registers as `brain-signals:cartographer`. With a bare `agent: cartographer`, the 1.1.2 skill ran on `general-purpose` instead, and nothing reported an error.
 
 `tests/shape-cases.sh` pins both traps. It also pins the frontmatter keys Claude Code honours, which matters because it ignores an unknown key silently.

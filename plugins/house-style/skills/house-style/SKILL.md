@@ -46,26 +46,32 @@ python3 scripts/doc_md.py report.md > report.doc.md   # Title Case, as in the PD
 python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix what it lists
 ```
 
+- **Draw the diagram with brain-signals' `diagram` command**, for the surface it goes on:
+  `node <brain-signals diagram skill>/scripts/diagram.js --surface doc` (or `pdf`). It
+  renders with the fixed mermaid-ascii flags and fails on width, glyphs or a corrupted label.
 - **A gate enforces this.** This plugin's `PreToolUse` hook (`scripts/doc-gate.py`) runs
   `doc_md.py --check` on every `drive_create_file` with `contentMimeType` `text/markdown` and
   **denies** the call with the reasons (a deny, not an ask: an ask passes silently under
   bypass). It passes only Markdown that:
   - starts with the `# Title` line and is already `doc_md.py`'s output;
   - passes `markdownlint-cli2` under `doc.markdownlint-cli2.jsonc` (ATX headings that step up
-    one level, one `# Title`, fenced blocks with a language, **diagram lines at most
-    `style.json`'s `doc.diagram_max_cols` = 78 columns**);
-  - uses in fences only printable ASCII and `doc.diagram_glyphs` (`─│┌┐└┘├┤┬┴┼▼▲►◄→←`), and
-    no `+---+` ASCII art.
+    one level, one `# Title`, fenced blocks with a language, **diagram lines at most the
+    spec's doc width, 78 columns**);
+  - uses in fences only printable ASCII and the spec's glyphs (`─│┌┐└┘├┤┬┴┼▼▲►◄→←`), and no
+    `+---+` ASCII art.
 
-  Without `markdownlint-cli2` (PATH, a Nix profile, or `$HOUSE_STYLE_MARKDOWNLINT`) it fails
-  closed. Draw a Doc's diagrams to 78 columns, not the terminal's 80.
+  **The limits live in ONE place:** brain-signals' `skills/diagram/diagram-spec.json`
+  (`surfaces.doc.max_cols`, `glyphs`). house-style keeps no copy: `common.diagram_spec()`
+  reads it live from `$HOUSE_STYLE_DIAGRAM_SPEC`, the repo sibling, or brain-signals'
+  `installPath` in `installed_plugins.json`. That is why house-style depends on
+  brain-signals. The gate fails closed without the spec or without `markdownlint-cli2` (PATH,
+  a Nix profile, or `$HOUSE_STYLE_MARKDOWNLINT`).
 - **Where 78 comes from (calibration, 2026-12-22):** a test Doc of column rulers and every
   glyph, exported as PDF (`drive_download_file_content`, `exportMimeType application/pdf`) and
   read with pdfminer (as `font_probe.py` does). A code block is Roboto Mono (7.201 pt advance)
   and fits **82 columns**; 84 wrap. The box glyphs fall back to Courier New **at the same 7.201
   advance**, so the borders line up (two fonts, one width). 78 keeps a 4-column margin. Repeat
-  the calibration if Google changes the code-block font, then change `style.json` and the
-  config together (a test checks that they agree).
+  the calibration if Google changes the code-block font, then change the spec.
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
   language (none, `text`, `plaintext`, `console` and `mermaid` were tried): it is Docs'
   code-block language chip and the Markdown cannot remove it.

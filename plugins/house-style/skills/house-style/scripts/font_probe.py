@@ -8,9 +8,9 @@ import sys, collections
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTChar
 
-from common import STYLE
+from common import diagram_spec
 
-BOX = set(STYLE["doc"]["diagram_glyphs"])  # the measured set the Doc gate allows
+BOX = set(diagram_spec()["glyphs"])  # brain-signals' measured set, which the Doc gate allows
 for n, page in enumerate(extract_pages(sys.argv[1]), 1):
     fonts = collections.defaultdict(lambda: collections.defaultdict(set))
     stack = [page]

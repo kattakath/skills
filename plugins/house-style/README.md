@@ -50,7 +50,7 @@ keeping a copy.
   | Measure | Value |
   |---|---|
   | Font | Roboto Mono, 7.201 pt advance |
-  | Columns before a wrap | **82** fit, 84 wrap → `diagram_max_cols` **78** (4-column margin) |
+  | Columns before a wrap | **82** fit, 84 wrap → the doc width **78** (4-column margin), kept in brain-signals' `diagram-spec.json` |
   | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all fall back to Courier New **at the same 7.201 advance**: aligned |
   | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console` and `mermaid` alike, so Markdown cannot remove it |
 
@@ -84,7 +84,8 @@ keeping a copy.
 
 ## Requirements
 
-- **Doc:** Python 3, `markdownlint-cli2` (the gate fails closed without it; CI pins the
+- **Doc:** the `brain-signals` plugin (a declared dependency: its `diagram-spec.json` holds
+  the diagram limits the gate reads live; no spec, no Doc), Python 3, `markdownlint-cli2` (the gate fails closed without it; CI pins the
   version nixpkgs ships) and the `kattakath-workspace` plugin's connector. Its hook refuses the
   other Google connectors' writes: one upload through the claude.ai Google Drive connector
   landed in a different account (2026-11-28).

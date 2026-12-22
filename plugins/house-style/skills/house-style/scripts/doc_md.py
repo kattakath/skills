@@ -13,16 +13,15 @@ the same way:
   - it is already prepared (doc_md(x) == x);
   - markdownlint-cli2 finds nothing under doc.markdownlint-cli2.jsonc (diagram width, headings,
     fences). Without markdownlint-cli2 the check FAILS CLOSED and names the missing tool;
-  - every fenced block uses only printable ASCII plus style.json's doc.diagram_glyphs, and no
+  - every fenced block uses only printable ASCII plus the diagram spec's glyphs, and no
     +---+ ASCII-art corners.
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile
+import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
-from common import SKILL, STYLE, title_case_markdown
+from common import SKILL, diagram_spec, title_case_markdown
 
-DOC = STYLE["doc"]
 LINT_CONFIG = SKILL / "doc.markdownlint-cli2.jsonc"
-GLYPHS = set(DOC["diagram_glyphs"])
+JSONC_COMMENT = re.compile(r'(?m)^\s*//.*$|\s//[^"\n]*$')
 ASCII_ART = re.compile(r"\+[-=]{2,}|[-=]{2,}\+")
 
 
@@ -71,21 +70,30 @@ def check(text):
             p = prepared.split("\n")
             first = next((i for i, (a, b) in enumerate(zip(lines, p), 1) if a != b), min(len(lines), len(p)))
             reasons.append(f"line {first}: not prepared; run doc_md.py on it first (Title Case, bold lead-ins as headings) and send its output")
+    try:
+        spec = diagram_spec()
+    except RuntimeError as e:
+        return reasons + [f"{e}: the check fails closed"]
+    glyphs, max_cols = spec["glyphs"], spec["surfaces"]["doc"]["max_cols"]
     bad = {}
     for n, l in fences(lines):
         for ch in l:
-            if not (" " <= ch <= "~") and ch not in GLYPHS:
+            if not (" " <= ch <= "~") and ch not in glyphs:
                 bad.setdefault(ch, n)
         if ASCII_ART.search(l):
-            reasons.append(f"line {n}: +---+ ASCII-art corners in a fence; draw boxes with {DOC['diagram_glyphs']}")
+            reasons.append(f"line {n}: +---+ ASCII-art corners in a fence; draw boxes with {glyphs}")
     for ch, n in bad.items():
-        reasons.append(f"line {n}: {ch!r} (U+{ord(ch):04X}) in a fence is not a measured diagram glyph; use only ASCII and {DOC['diagram_glyphs']}")
+        reasons.append(f"line {n}: {ch!r} (U+{ord(ch):04X}) in a fence is not a measured diagram glyph; use only ASCII and {glyphs}")
     tool = markdownlint()
     if not tool:
         reasons.append("markdownlint-cli2 is not installed (not on PATH or in a Nix profile): the check fails closed")
     else:
+        config = json.loads(JSONC_COMMENT.sub("", LINT_CONFIG.read_text(encoding="utf-8")))
+        config["config"]["MD013"]["code_block_line_length"] = max_cols  # the spec's doc width
         with tempfile.TemporaryDirectory() as d:  # no repo config can join in
-            r = subprocess.run([tool, "--config", str(LINT_CONFIG), "-"], input=text, capture_output=True, text=True, cwd=d, timeout=30)
+            cfg = pathlib.Path(d) / LINT_CONFIG.name
+            cfg.write_text(json.dumps(config), encoding="utf-8")
+            r = subprocess.run([tool, "--config", str(cfg), "-"], input=text, capture_output=True, text=True, cwd=d, timeout=30)
         found = [f"line {m[1]}: {m[2]}" for m in (re.match(r"^stdin:(\S+) (?:error |warning )?(.*)$", l) for l in (r.stdout + r.stderr).splitlines()) if m]
         if r.returncode == 1 and found:
             reasons.extend(found)

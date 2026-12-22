@@ -14,6 +14,39 @@ import json, os, pathlib, re, sys
 SKILL = pathlib.Path(__file__).resolve().parent.parent
 PACKAGES = SKILL / "typst"  # a Typst package path: local/house-style/<version>/
 STYLE = json.load(open(next(PACKAGES.glob("local/house-style/*/style.json")), encoding="utf-8"))
+
+
+def diagram_spec():
+    """brain-signals' diagram-spec.json, THE home of the diagram limits (surface widths, glyph
+    set); house-style keeps no copy. Read live, first found wins:
+      1. $HOUSE_STYLE_DIAGRAM_SPEC (and only it, when set);
+      2. the repo sibling plugins/brain-signals/... (a checkout, CI);
+      3. brain-signals' installPath in Claude Code's installed_plugins.json (an install).
+    Raises RuntimeError naming where it looked; callers fail closed."""
+    rel = pathlib.Path("skills/diagram/diagram-spec.json")
+    env = os.environ.get("HOUSE_STYLE_DIAGRAM_SPEC")
+    if env:
+        tried = [pathlib.Path(env)]
+    else:
+        tried = [SKILL.parents[2] / "brain-signals" / rel]
+        reg = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "plugins" / "installed_plugins.json"
+        try:
+            for key, entries in json.load(open(reg, encoding="utf-8")).get("plugins", {}).items():
+                if key.split("@")[0] == "brain-signals":
+                    tried += [pathlib.Path(e["installPath"]) / rel for e in entries if e.get("installPath")]
+        except (OSError, ValueError, AttributeError):
+            pass
+    for p in tried:
+        try:
+            spec = json.load(open(p, encoding="utf-8"))
+            if isinstance(spec["surfaces"]["doc"]["max_cols"], int) and spec["glyphs"]:
+                return spec
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    raise RuntimeError("brain-signals' diagram-spec.json not found (is the brain-signals plugin installed?); looked in: "
+                       + ", ".join(str(p) for p in tried))
+
+
 IDENTITY = {}  # "author" -> the file's author property; "owner" -> the account expected to own a Google Doc
 
 

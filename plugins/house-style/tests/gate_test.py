@@ -6,7 +6,7 @@ doc_md.py --check and the one drift check (style.json vs the markdownlint config
 
 Needs markdownlint-cli2 on PATH (or $HOUSE_STYLE_MARKDOWNLINT); CI installs the pinned one.
 """
-import json, os, pathlib, re, subprocess, sys
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent / "skills" / "house-style"
@@ -14,8 +14,8 @@ GATE = SKILL / "scripts" / "doc-gate.py"
 DOC_MD = SKILL / "scripts" / "doc_md.py"
 FIX = HERE / "fixtures"
 sys.path.insert(0, str(SKILL / "scripts"))
-from common import STYLE  # noqa: E402
-from doc_md import prepare  # noqa: E402
+from common import STYLE, diagram_spec  # noqa: E402
+from doc_md import JSONC_COMMENT, prepare  # noqa: E402
 
 n = fail = 0
 
@@ -89,10 +89,40 @@ check(r.returncode == 1 and "ASCII-art" in r.stderr, "doc_md.py --check - reads 
 r = subprocess.run([sys.executable, str(DOC_MD), str(FIX / "deny-title.md")], capture_output=True, text=True, timeout=60)
 check(r.returncode == 0 and r.stdout.startswith("# Example Architecture Note"), "doc_md.py without --check still prepares (Title Case)")
 
-# drift: one number, two files (markdownlint cannot read style.json)
-cfg = json.loads(re.sub(r"(?m)^\s*//.*$|\s//[^\"\n]*$", "", (SKILL / "doc.markdownlint-cli2.jsonc").read_text(encoding="utf-8")))
-check(cfg["config"]["MD013"]["code_block_line_length"] == STYLE["doc"]["diagram_max_cols"], "doc.markdownlint-cli2.jsonc's code_block_line_length == style.json's doc.diagram_max_cols")
+# one source: the limits are read live from brain-signals' diagram-spec.json, never copied
+spec = diagram_spec()
+check(spec["surfaces"]["doc"]["max_cols"] == 78 and len(spec["glyphs"]) == 17, "the spec found is brain-signals' (doc 78, 17 glyphs)")
+cfg = json.loads(JSONC_COMMENT.sub("", (SKILL / "doc.markdownlint-cli2.jsonc").read_text(encoding="utf-8")))
+check("code_block_line_length" not in cfg["config"]["MD013"], "the lint config keeps no copy of the width")
 check(cfg["config"]["MD013"].get("strict") is True, "MD013 strict: a run of ─ with no space past the limit is still flagged")
+check("doc" not in STYLE, "style.json keeps no copy of the doc row")
+narrow = HERE / "fixtures" / ".narrow-spec.json"
+narrow.write_text(json.dumps({**spec, "surfaces": {**spec["surfaces"], "doc": {"max_cols": 77}}}), encoding="utf-8")
+try:
+    rc, denied, reason, _ = gate(doc(md("pass.md")), env={"HOUSE_STYLE_DIAGRAM_SPEC": str(narrow)})
+    check(denied and "Expected: 77; Actual: 78" in reason, "the gate reads the spec live: a 77-column spec denies the 78-column fixture")
+finally:
+    narrow.unlink()
+# the install layout: cache/<marketplace>/<plugin>/<version>, no repo sibling, found through
+# Claude Code's installed_plugins.json (as on a real machine)
+with tempfile.TemporaryDirectory() as t:
+    cache = pathlib.Path(t) / "plugins" / "cache" / "kattakath"
+    hs, bs = cache / "house-style" / "9.9.9", cache / "brain-signals" / "9.9.9"
+    shutil.copytree(HERE.parent, hs, ignore=shutil.ignore_patterns("tests", "fonts"))
+    shutil.copytree(HERE.parent.parent / "brain-signals" / "skills" / "diagram", bs / "skills" / "diagram")
+    (pathlib.Path(t) / "plugins" / "installed_plugins.json").write_text(json.dumps(
+        {"version": 2, "plugins": {"brain-signals@kattakath": [{"scope": "user", "installPath": str(bs), "version": "9.9.9"}]}}), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "HOUSE_STYLE_DIAGRAM_SPEC"}
+    payload = json.dumps({"tool_input": doc(md("deny-wide.md"))})
+    r = subprocess.run([sys.executable, str(hs / "skills" / "house-style" / "scripts" / "doc-gate.py")], input=payload,
+                       capture_output=True, text=True, env={**env, "CLAUDE_CONFIG_DIR": t}, timeout=60)
+    check("Expected: 78; Actual: 79" in r.stdout, "installed layout: the spec is found through installed_plugins.json")
+    r = subprocess.run([sys.executable, str(hs / "skills" / "house-style" / "scripts" / "doc-gate.py")], input=payload,
+                       capture_output=True, text=True, env={**env, "CLAUDE_CONFIG_DIR": str(pathlib.Path(t) / "none")}, timeout=60)
+    check("diagram-spec.json not found" in r.stdout, "installed layout without brain-signals: denied (fail closed)")
+
+rc, denied, reason, _ = gate(doc(md("pass.md")), env={"HOUSE_STYLE_DIAGRAM_SPEC": "/nonexistent/diagram-spec.json"})
+check(rc == 0 and denied and "diagram-spec.json not found" in reason, "no spec (brain-signals missing): denied (fail closed)")
 
 hooks = json.loads((HERE.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
 h = hooks["hooks"]["PreToolUse"][0]
