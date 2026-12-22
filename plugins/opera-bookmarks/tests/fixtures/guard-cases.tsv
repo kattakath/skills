@@ -27,6 +27,10 @@ allow	ii: docs mention it	Write	{"file_path":"/tmp/notes.md","content":"never ca
 allow	ii: plugin's own source	Edit	{"file_path":"/w/plugins/opera-bookmarks/lib/cli.mjs","old_string":"a","new_string":"chrome.bookmarks.getTree"}	-
 allow	ii: MCP without bookmarks	mcp__plugin_page-tools_chrome-devtools__evaluate_script	{"function":"() => document.title"}	-
 allow	ii: the CLI itself	Bash	{"command":"opera-bookmarks find example --json"}	-
+# (iv) --unmasked is for in-process callers only
+deny	iv: ls pinboard --unmasked	Bash	{"command":"opera-bookmarks ls pinboard --json --unmasked"}	-
+deny	iv: --unmasked under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks export --unmasked"}	-
+allow	iv: ls pinboard, masked	Bash	{"command":"opera-bookmarks ls pinboard --json"}	-
 # (iii) bulk rm and dedupe --apply need a preview
 allow	iii: rm of 5 ids, no preview	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15"}	-
 deny	iii: rm of 6 ids, no preview	Bash	{"command":"opera-bookmarks rm 11 12 13 14 15 16"}	-

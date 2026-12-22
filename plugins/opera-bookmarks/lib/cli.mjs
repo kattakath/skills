@@ -100,6 +100,17 @@ function writeAudit(exit) {
 class UsageError extends Error {}
 class NeedsLive extends Error {}
 
+// A Pinboards board bookmark is <https://pinboard.opera.com/edit/<board id>/<board token>>:
+// the URL carries the token that writes to the board. Every verb's output masks it
+// (…/edit/<id>/<token>), JSON, text and HTML alike. `--unmasked` prints the raw URL, for an
+// in-process caller (opera-pinboards reads its boards that way); the guard denies the flag
+// on an agent's own command line. The token charset is base64url plus dots (a JWT), so an
+// already-escaped `&lt;token&gt;` never matches again; other hosts are never touched.
+const UNMASKED = process.argv.includes("--unmasked");
+const PINBOARD_EDIT = /(https:\/\/pinboard\.opera\.com\/edit\/[^/\s"'<>&]+\/)[A-Za-z0-9._~%-]+/g;
+const mask = (/** @type {string} */ s) => (UNMASKED ? s : String(s).replace(PINBOARD_EDIT, "$1<token>"));
+const print = (/** @type {string} */ s) => console.log(mask(s));
+
 const USAGE = `usage: opera-bookmarks <command> [args] [--json]
   roots                                 root name -> id, child count
   ls <folder>                           children of a folder
@@ -119,6 +130,7 @@ Needs Node 22+ (global WebSocket); older Node exits 64 except doctor, config and
 <folder> is a root name (${Object.keys(ROOTS).join(", ")}) or a node id.
 Writes need Opera running with --remote-debugging-port=${PORT} (OPERA_CDP_PORT); without it
 every read comes from ${PROFILE}/Bookmarks. Settings: ${CONFIG_FILE} or env.
+Pinboards board tokens print masked (…/edit/<id>/<token>); --unmasked is for in-process callers.
 Exit: 0 ok, 1 failure, 3 write needs live Opera, 64 usage.`;
 
 // ---------------------------------------------------------------- the file ----------
@@ -365,7 +377,7 @@ function treeLines(n, depth, max, out) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function html(n, d = 1) {
   const pad = "    ".repeat(d);
-  if (n.url) return `${pad}<DT><A HREF="${esc(n.url)}">${esc(n.title)}</A>\n`;
+  if (n.url) return `${pad}<DT><A HREF="${esc(mask(n.url))}">${esc(n.title)}</A>\n`;
   return `${pad}<DT><H3>${esc(n.title)}</H3>\n${pad}<DL><p>\n${(n.children || []).map((c) => html(c, d + 1)).join("")}${pad}</DL><p>\n`;
 }
 
@@ -394,7 +406,7 @@ function parse(argv) {
   const opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--json" || a === "--apply") opt[a.slice(2)] = true;
+    if (a === "--json" || a === "--apply" || a === "--unmasked") opt[a.slice(2)] = true;
     else if (["--to", "--index", "--in", "--depth", "--format", "--root"].includes(a)) {
       if (argv[i + 1] === undefined) throw new UsageError(`${a} needs a value`);
       opt[a.slice(2)] = argv[++i];
@@ -411,7 +423,7 @@ async function main(argv) {
     return cmd ? 0 : 64;
   }
   const known = ["roots", "ls", "tree", "find", "mkdir", "add", "mv", "rm", "dedupe", "export", "mode", "doctor", "version", "config"];
-  const out0 = (json, human, obj) => console.log(json ? JSON.stringify(obj, null, 2) : human);
+  const out0 = (json, human, obj) => print(json ? JSON.stringify(obj, null, 2) : human);
   if (!known.includes(cmd)) throw new UsageError(`unknown command ${cmd}`);
   if (cmd === "version") {
     console.log(opt.json ? JSON.stringify({ version: VERSION }) : VERSION);
@@ -435,7 +447,7 @@ async function main(argv) {
     audit = { verb: cmd === "dedupe" ? "dedupe --apply" : cmd, ids: cmd === "rm" || cmd === "mv" ? [...pos] : [], counts: {} };
   const be = await backend();
   try {
-    const out = (human, json) => console.log(opt.json ? JSON.stringify(json, null, 2) : human);
+    const out = (human, json) => print(opt.json ? JSON.stringify(json, null, 2) : human);
     const tree = await be.tree();
     const byId = index(tree);
     const folderArg = pos[0] ?? opt.root;
@@ -481,7 +493,7 @@ async function main(argv) {
           process.stdout.write(
             `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${(f.id === "0" ? f.children : [f]).map((c) => html(c)).join("")}</DL><p>\n`,
           );
-        } else console.log(JSON.stringify(f, null, 2));
+        } else print(JSON.stringify(f, null, 2));
         return 0;
       }
       case "dedupe": {

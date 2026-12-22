@@ -32,8 +32,8 @@ done
 
 They are bookmark folders: `speeddial` holds dials and dial groups (sub-folders), `pinboard`
 and `unsynced-pinboard` hold boards. A board's bookmark is only its sidebar entry: its URL
-carries the board's token, and its pins live in the Pinboards service. Read and change
-boards and pins with `opera-pinboards` (its guard denies listing the `pinboard` root here).
+carries the board's token (every verb prints it masked as `<token>`), and its pins live in
+the Pinboards service. Read and change boards and pins with `opera-pinboards`.
 The same verbs apply to Speed Dial:
 
 ```sh
