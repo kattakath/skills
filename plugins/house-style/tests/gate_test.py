@@ -49,8 +49,13 @@ def doc(text, ctype="text/markdown"):
 rc, denied, reason, r = gate(doc(md("pass.md")))
 check(rc == 0 and not denied and r.stdout == "" and r.stderr == "", "pass: a prepared doc within the limits is allowed, silently")
 check(prepare(md("pass.md")) == md("pass.md"), "pass: the fixture is a fixed point of doc_md (prepared)")
-rc, denied, _, r = gate(doc("anything at all", "text/plain"))
-check(rc == 0 and not denied and r.stdout == "", "not text/markdown: left alone (native-doc-guard owns the route)")
+for ct in ("text/plain", "text/html", ""):
+    rc, denied, reason, r = gate(doc("# Title\n\nanything at all", ct))
+    check(rc == 0 and denied and "becomes a Google Doc without the Markdown import" in reason, f"text as {ct or '(no type)'}, converted: denied (another door to a Doc)")
+rc, denied, _, r = gate({**doc("plain notes", "text/plain"), "disableConversionToGoogleType": True})
+check(rc == 0 and not denied and r.stdout == "", "text/plain kept as a file (conversion off): left alone")
+rc, denied, _, r = gate(doc("a,b\n1,2\n", "text/csv"))
+check(rc == 0 and not denied and r.stdout == "", "text/csv (becomes a Sheet): left alone")
 rc, denied, _, r = gate({"title": "An empty Doc", "mimeType": "application/vnd.google-apps.document"})
 check(rc == 0 and not denied, "no content (an empty native Doc): left alone")
 

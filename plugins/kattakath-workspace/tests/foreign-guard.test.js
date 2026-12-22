@@ -75,7 +75,7 @@ test("the hooks.json matcher reaches foreign Google tools and skips ours", () =>
   for (const t of ["drive_create_file", "gmail_create_draft"]) assert.ok(!re.test(OURS + t), `matcher catches our ${t}`);
 });
 
-test("through the real hook entry: a deny is one stdout JSON; a read and garbage are silent", () => {
+test("through the real hook entry: a deny is one stdout JSON; a read is silent; garbage is denied (fail closed)", () => {
   const run = (input) => spawnSync("node", [GUARD], { input, encoding: "utf8" });
   const w = run(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: DRIVE + "create_file", tool_input: {} }));
   assert.equal(w.status, 0);
@@ -87,7 +87,9 @@ test("through the real hook entry: a deny is one stdout JSON; a read and garbage
   assert.equal(r.stdout, "");
   const g = run("not json");
   assert.equal(g.status, 0);
-  assert.equal(g.stdout, "");
+  const gd = JSON.parse(g.stdout).hookSpecificOutput;
+  assert.equal(gd.permissionDecision, "deny");
+  assert.match(gd.permissionDecisionReason, /fail closed/);
 });
 
 // ---- Claude Docs: a document store outside Google, allowed for employer projects only -----------

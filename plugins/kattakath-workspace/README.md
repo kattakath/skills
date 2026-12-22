@@ -67,7 +67,10 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
   unattended weekly run, where an ask is refused).
   - **When it applies:** only to `drive_create_file`, and only when EVERY parent is a string
     that exactly equals an id in `$KATTAKATH_WS_TRUSTED_PARENTS` (comma-separated).
-  - **Where the value lives:** nix-config's launchd job sets it, so no id is in this repo.
+  - **Where the value lives:** the caller's own run environment sets it (for example
+    agentic-jobseek's `weekly-strategy.sh`, which sources its own env file, exports it, and
+    fails preflight if it is unset), so no id is in this repo. The launchd agent that starts
+    that run passes no environment (verified in nix-config 62892d95).
   - **When it still asks:**
     - the variable is unset or empty;
     - any parent is untrusted, or there's a mix of trusted and untrusted;
@@ -75,6 +78,12 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
     - the call is a `drive_copy_file`.
   - **No effect on documents:** native-doc-guard (G1) still denies a .docx or base64 document
     in any folder.
+  - **Why `drive_copy_file` gets an ask, not a deny:** its schema has only `fileId`,
+    `parentId`, `title` and `pregeneratedId`, with **no `mimeType` or conversion field**. So a
+    copy cannot make a Doc, convert to a .docx, or upload bytes; it only duplicates a file that
+    already exists, with that file's type. A hook cannot see the source's type without a Drive
+    lookup, so a deny by type would be a guess. C10 asks on every copy, naming the file id
+    and the folder it lands in.
 - **Fails closed:** unreadable input, a missing or unknown `action`, unparseable arguments,
   or a tool with no rule → `ask`. It never emits `allow`, and always exits 0.
 - **Prompt text is sanitized** by `scripts/sanitize.js`, shared with the locator: no
@@ -175,7 +184,7 @@ sessions; local Claude Code can use this plugin's `.mcp.json`. Connect once, the
 `kattakath/nix-config` (`infra/cloudflare/mcp-portals.nix`): the operator's own portal, not
 one this plugin can stand up for another account.
 
-`KATTAKATH_WS_TRUSTED_PARENTS` (set by nix-config's launchd job) is the only folder carve-out in
+`KATTAKATH_WS_TRUSTED_PARENTS` (set by the caller's own run environment, e.g. agentic-jobseek's `weekly-strategy.sh`) is the only folder carve-out in
 the write guard (`scripts/write-guard.js`). Unset or empty, every create or copy into a folder
 asks.
 

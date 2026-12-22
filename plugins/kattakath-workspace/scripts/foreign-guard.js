@@ -104,25 +104,33 @@ function classify(toolName, ctx = {}) {
   );
 }
 
-function hook() {
-  let evt;
-  try {
-    evt = JSON.parse(fs.readFileSync(0, "utf8"));
-  } catch {
-    return;
-  }
-  const reason = classify(evt && evt.tool_name, { employer: () => isEmployer(evt && evt.cwd) });
-  if (!reason) return;
+/** @param {string} reason */
+function deny(reason) {
   process.stdout.write(
     JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n",
   );
 }
 
+function hook() {
+  let evt;
+  try {
+    evt = JSON.parse(fs.readFileSync(0, "utf8"));
+  } catch {
+    // Fail closed: the matcher reaches only other Google connectors and Claude Docs, so a deny
+    // here never blocks a Kattakath Workspace call.
+    deny("foreign-guard: unreadable hook input, refused (fail closed).");
+    return;
+  }
+  const reason = classify(evt && evt.tool_name, { employer: () => isEmployer(evt && evt.cwd) });
+  if (reason) deny(reason);
+}
+
 if (require.main === module) {
   try {
     hook();
-  } catch {
-    // An adapter bug must never block a call: no output, exit 0.
+  } catch (e) {
+    // Fail closed: a classifier bug denies the call rather than letting a foreign write through.
+    deny(`foreign-guard: the check failed (${e && e.name ? e.name : "error"}), refused (fail closed).`);
   }
   process.exit(0);
 }
