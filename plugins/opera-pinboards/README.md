@@ -33,7 +33,9 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | `normalize <board>\|--all [--apply]` | move each headline into `link.title` and drop it; preview until `--apply` | with `--apply` |
 | `layout <board> default\|dense\|spacious` | set the layout; verified on a fresh GET | yes |
 | `restore <backup-file> [--apply]` | put a backup's pins and theme back; never deletes a pin; preview until `--apply` | with `--apply` |
-| `thumbs refresh <board>\|--all [--apply]` | re-take the board's thumbnail (Opera's own snapshot of its page, in a BACKGROUND tab), upload it and verify by hash; preview until `--apply` | with `--apply`; needs live Opera |
+| `shuffle <board>\|--all [--apply] [--seed N] [--no-thumbs]` | a random pin order: within each section (`pos.y`), the section's own `pos.x` values dealt by Fisher–Yates (seeded PRNG; the seed is printed, so a preview's order is reproducible). Verified on a fresh GET (same pin set, every pin where planned, order changed), then `thumbs refresh` unless `--no-thumbs`. Undo: `restore <backup> --apply` | with `--apply`; needs live Opera unless `--no-thumbs` (checked before any write) |
+| `thumbs refresh <board>\|--all [--apply]` | re-take the board's thumbnail (Opera's own snapshot of its page, in a BACKGROUND tab) and upload it; preview until `--apply`. The image CDN may serve the old copy for up to 10 min | with `--apply`; needs live Opera |
+| `thumbs verify <board>\|--all` | does the CDN serve the last upload yet? `verified`, `pending` (inside the 10 min), or `STALE`; exit 1 unless all verified | no |
 | `doctor` / `config` / `version` | health, settings, version | no |
 
 `<board>` is a board id or its exact name (a unique case-insensitive match also works).
@@ -104,8 +106,8 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | a board's thumbnail is `opr.pinboardPrivate.getSnapshot({tabId, clearCache})` on the edit page, cached as `localStorage["thumb.<id>"]`; the overview uploads it (`POST /images {type:"thumb"}`, S3, `PATCH /boards {img:{thumb}}`) and then `saveRemotePinboard({id, token, name, thumb})` updates Opera's own record | **read from the app's bundle** (2026-12-22) |
 | `getSnapshot` answers in a BACKGROUND target with no focus emulation | **measured** on 2 boards (PNG 582x341, 102–105 colours on a 16x16 grid) |
 | the edit page virtualises its pins (16 of 220 pin images in the DOM) and navigates once while loading | **measured**; so `thumbs refresh` waits for the images IN VIEW, never scrolls, and treats a destroyed context as "not ready" |
-| letting the overview upload a cached capture is unreliable: 1 upload in 4 runs, the other 3 made no API call | **measured**; so `thumbs refresh --apply` makes the overview's writes itself (operator's choice, 2026-12-22) |
-| the thumbnail key is fixed per board (`images/<board>/thumb/image.png`), served straight from S3 with no CDN cache | **measured** (response headers). One direct upload left the object unchanged with no visible error (cause unmeasured; the S3 status was not yet recorded); the hash check caught it, and a re-run verified. `--json` now reports the S3 status |
+| letting the overview upload a cached capture did not show as uploaded in 3 of 4 runs, and those 3 made no API call the CLI could see | **measured** (part of that is the CDN below); so `thumbs refresh --apply` makes the overview's writes itself (operator's choice, 2026-12-22) |
+| the thumbnail key is fixed per board (`images/<board>/thumb/image.png`); the image host is **Akamai** (CNAME to edgekey.net) in front of that S3 bucket, with a **10 min TTL** and a cache key **without the query string** (the app's own `?no-cache=` does not bust it). It passes S3's `server` and `last-modified` through | **measured** with Akamai's debug headers (`TCP_HIT`, `10m`, true cache key) and a 30 s watch: an upload S3 answered 204 showed up 6.5 min later, byte-identical. So `thumbs refresh --apply` succeeds on S3 2xx + a fresh `img.thumb` + Opera's record read back, and `thumbs verify` checks the served bytes later (operator's choice) |
 
 ## Settings
 

@@ -214,7 +214,7 @@ function adHoc(text, hosts) {
   if ((CDP_WS.test(text) || CDP_CALL.test(text)) && /pinboard/i.test(text)) return "ad-hoc CDP pinboard code";
   return null;
 }
-const VERBS = "boards, ls, export, create, add, rm, normalize, layout, restore";
+const VERBS = "boards, ls, export, create, add, rm, normalize, layout, restore, shuffle, thumbs";
 
 /** @param {any} input @param {Record<string, any>} cfg @returns {string | null} */
 function pre(input, cfg) {
