@@ -37,7 +37,7 @@
 // Exit codes: 0 ok, 1 failure, 3 needs live Opera (CDP: `create`, `thumbs refresh`), 64 usage.
 import { appendFileSync, accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,13 +99,17 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   restore <backup-file> [--apply]         put a backup's pins and theme back; preview until --apply
   thumbs refresh <board>|--all [--apply]  re-capture the board thumbnail in a background tab
                                           (needs live Opera); preview until --apply
+  thumbs verify <board>|--all             does the image CDN serve the last upload yet?
+  shuffle <board>|--all [--apply] [--seed N] [--no-thumbs]
+                                          random pin order (pos.x within each section);
+                                          preview until --apply, then thumbs refresh
   doctor                                  read-only health check (exit 1 on any FAIL)
   config                                  resolved settings and where each came from
   version                                 the CLI version
 <board> is a board id or its exact name (as \`boards\` prints it).
 Boards come from \`${V["bookmarks.cli"]} ls pinboard --json\`. Settings: ${CONFIG_FILE} or env.
 Every write saves a backup to ${V["backups.dir"]} first.
-Exit: 0 ok, 1 failure, 3 needs live Opera (create, thumbs refresh), 64 usage.`;
+Exit: 0 ok, 1 failure, 3 needs live Opera (create, thumbs refresh, shuffle --apply), 64 usage.`;
 
 // ---------------------------------------------------------------- audit -------------
 /** @type {null | {verb: string, board: string, ids: string[], counts: Record<string, number|boolean>}} */
@@ -324,7 +328,8 @@ async function uploadThumb(/** @type {string} */ token, /** @type {string | null
   form.append("file", new Blob([t.buf], { type: ct }), `t.${t.kind}`);
   // redirect: manual, so an S3 redirect (wrong region) is a failure, not a silent re-POST.
   const r = await http(pre.url, { method: "POST", body: form, redirect: "manual" });
-  lastUpload = { host: new URL(pre.url).host, status: r.status, fields: Object.keys(pre.fields).sort().join(",") };
+  const ids = (/** @type {unknown} */ v) => String(v ?? "").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>");
+  lastUpload = { host: new URL(pre.url).host, path: ids(new URL(pre.url).pathname), bucket: ids(pre.fields.bucket), key: ids(pre.fields.Key), status: r.status, fields: Object.keys(pre.fields).sort().join(",") };
   if (!r.ok) throw new Error(`thumbnail upload: HTTP ${r.status}`);
   return String(pre.fields.Key);
 }
@@ -470,8 +475,8 @@ function parse(/** @type {string[]} */ argv) {
   const opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--json" || a === "--apply" || a === "--all") opt[a.slice(2)] = true;
-    else if (["--title", "--thumb", "--referer", "--section"].includes(a)) {
+    if (a === "--json" || a === "--apply" || a === "--all" || a === "--no-thumbs") opt[a.slice(2)] = true;
+    else if (["--title", "--thumb", "--referer", "--section", "--seed"].includes(a)) {
       if (argv[i + 1] === undefined) throw new UsageError(`${a} needs a value`);
       opt[a.slice(2)] = argv[++i];
     } else if (a.startsWith("--")) throw new UsageError(`unknown flag ${a}`);
@@ -487,7 +492,7 @@ async function main(/** @type {string[]} */ argv) {
     out(USAGE);
     return cmd ? 0 : 64;
   }
-  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "thumbs", "doctor", "config", "version"];
+  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "thumbs", "shuffle", "doctor", "config", "version"];
   if (!known.includes(cmd)) throw new UsageError(`unknown command ${cmd}`);
   const emit = (/** @type {string} */ human, /** @type {unknown} */ json) => out(opt.json ? JSON.stringify(json, null, 2) : human);
   if (cmd === "version") return emit(VERSION, { version: VERSION }), 0;
@@ -535,6 +540,8 @@ async function main(/** @type {string[]} */ argv) {
     }
     case "create":
       return create(boards, pos, emit);
+    case "shuffle":
+      return shuffle(boards, pos, opt, emit);
     case "thumbs":
       return thumbs(boards, pos, opt, emit);
     case "add": {
@@ -863,10 +870,11 @@ const short = (/** @type {any} */ i) => (i?.sha256 ? `${i.sha256.slice(0, 12)} $
 
 /** thumbs refresh <board>|--all [--apply] */
 async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
-  if (pos[0] !== "refresh") throw new UsageError("thumbs needs: refresh <board>|--all [--apply]");
+  if (pos[0] !== "refresh" && pos[0] !== "verify") throw new UsageError("thumbs needs: refresh <board>|--all [--apply], or verify <board>|--all");
   const rest = pos.slice(1);
-  if (opt.all ? rest.length : rest.length !== 1) throw new UsageError("thumbs refresh takes <board> or --all");
+  if (opt.all ? rest.length : rest.length !== 1) throw new UsageError(`thumbs ${pos[0]} takes <board> or --all`);
   const targets = opt.all ? boards : [resolveBoard(boards, rest[0])];
+  if (pos[0] === "verify") return thumbsVerify(targets, opt, emit);
   const ep = await cdpVersion();
   if (!ep || ep.notOpera)
     throw new NeedsLive(
@@ -905,20 +913,19 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       if (audit) audit.counts.uploaded = Number(audit.counts.uploaded) + 1;
       row.applied = true;
       row.local = await saveLocalRecord(ep, b.id, tokenOf(b), key).catch((e) => ({ saved: false, why: redact(e.message) }));
-      // The image host may serve the old bytes for a while (a fixed key, no cache headers):
-      // poll until the hash moves off the old one.
-      for (let i = 0; i < 10; i++) {
-        if (i) await sleep(SETTLE_MS + 500);
-        row.after = await serverThumb((await getBoard(b.id)).details).catch((e) => ({ error: redact(e.message) }));
-        if (row.after?.sha256 && row.after.sha256 !== row.before?.sha256) break;
-      }
-      if (!row.after?.sha256 || row.after.sha256 === row.before?.sha256)
-        throw new Error("PATCH /boards took the new thumbnail, but the image server still serves the old one");
-      row.matchesCapture = row.after.sha256 === info.sha256;
-      row.verified = true;
+      const fresh = await getBoard(b.id);
+      if (fresh.details?.img?.thumb !== key) throw new Error("the upload was accepted, but a fresh GET does not show the board's img.thumb");
       if (!row.local?.saved || row.local.readBack === false)
-        throw new Error(`the server serves the new thumbnail, but Opera's own record was not updated (${row.local?.why || "it reads back a different thumb"}); its All Pinboards page may show the old one`);
-      if (audit) audit.counts.verified = Number(audit.counts.verified) + 1;
+        throw new Error(`uploaded, but Opera's own record was not updated (${row.local?.why || "it reads back a different thumb"}); its All Pinboards page may show the old one`);
+      row.uploaded = true;
+      recordCapture(b.id, info.sha256);
+      // The image host is a CDN (Akamai, measured: a 10 min TTL, a cache key without the
+      // query string), so the served bytes may stay old for up to CDN_TTL_MS. One read now;
+      // `thumbs verify` checks again later.
+      row.after = await serverThumb(fresh.details).catch((e) => ({ error: redact(e.message) }));
+      row.verified = row.after?.sha256 === info.sha256;
+      row.cdnPending = !row.verified;
+      if (audit && row.verified) audit.counts.verified = Number(audit.counts.verified) + 1;
       rows.push(row);
     } catch (e) {
       rows.push({ ...row, error: redact(e.message) });
@@ -939,8 +946,58 @@ function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record
       : r.error && !r.captured
         ? `${r.board}\t${r.name}\tFAILED: ${r.error}`
         : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.focusEmulation ? " (focus emulation)" : ""}` +
-          (r.verified ? `\tafter ${short(r.after)}\tverified${r.matchesCapture ? "" : " (the app re-encoded it)"}` : r.error ? `\tFAILED: ${r.error}` : opt.apply ? "" : "\tpreview");
+          (r.verified
+            ? `\tafter ${short(r.after)}\tverified`
+            : r.error
+              ? `\tFAILED: ${r.error}`
+              : r.uploaded
+                ? `\tuploaded; the CDN serves the old copy for up to ${CDN_TTL_MS / 60000} min: \`thumbs verify ${r.board}\` later`
+                : opt.apply
+                  ? ""
+                  : "\tpreview");
   emit(`${rows.map(line).join("\n")}${opt.apply ? "" : "\npreview only: --apply uploads"}`, rows);
+}
+
+/** The image CDN's cache lifetime (Akamai, measured 2026-12-22: `10m` in its cache key). */
+const CDN_TTL_MS = 10 * 60 * 1000;
+/** board id -> {sha256, at}: the last capture `thumbs refresh --apply` uploaded. No token. */
+const capturesFile = () => join(dirname(V["backups.dir"]), "thumb-captures.json");
+function readCaptures() {
+  try {
+    return JSON.parse(readFileSync(capturesFile(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function recordCapture(/** @type {string} */ id, /** @type {string} */ sha256) {
+  const all = readCaptures();
+  all[id] = { sha256, at: new Date().toISOString() };
+  mkdirSync(dirname(capturesFile()), { recursive: true, mode: 0o700 });
+  writeFileSync(capturesFile(), JSON.stringify(all, null, 1), { mode: 0o600 });
+}
+
+/** thumbs verify: is the served thumbnail the last capture we uploaded? Read-only, no CDP. */
+async function thumbsVerify(/** @type {Board[]} */ targets, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  const caps = readCaptures();
+  /** @type {Record<string, any>[]} */
+  const rows = [];
+  for (const b of targets) {
+    const c = caps[b.id];
+    if (!c) {
+      if (!opt.all) rows.push({ board: b.id, name: b.name, state: "unknown", error: "no upload recorded by `thumbs refresh --apply` on this machine" });
+      continue;
+    }
+    const age = Date.now() - Date.parse(c.at);
+    const served = await serverThumb((await getBoard(b.id)).details).catch((e) => ({ error: redact(e.message) }));
+    const state = served?.sha256 === c.sha256 ? "verified" : age < CDN_TTL_MS + 60000 ? "pending" : "stale";
+    rows.push({ board: b.id, name: b.name, uploaded: c.sha256, uploadedAt: c.at, served, state });
+  }
+  const say = { verified: "verified", pending: "pending (inside the CDN's cache lifetime)", stale: "STALE: the CDN still serves another image well past its cache lifetime", unknown: "unknown" };
+  emit(
+    rows.map((r) => `${r.board}\t${r.name}\t${r.error ? `FAILED: ${r.error}` : `uploaded ${String(r.uploaded).slice(0, 12)}\tserved ${short(r.served)}\t${say[/** @type {keyof typeof say} */ (r.state)]}`}`).join("\n") || "no uploads recorded",
+    rows,
+  );
+  return rows.every((r) => r.state === "verified") ? 0 : 1;
 }
 
 /** create: idempotent by exact name; needs live Opera for the user token and the bookmark. */
@@ -982,6 +1039,136 @@ async function create(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
   audit.counts = { created: true };
   emit(`${id}\tcreated`, { id, name, created: true, bookmarkId });
   return 0;
+}
+
+// ---------------------------------------------------------------- shuffle -----------
+/** mulberry32: a small seeded PRNG, so `--seed N` gives the same order every time. */
+function rng(/** @type {number} */ seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The new pos of every pin: within each section (pos.y), the section's own pos.x values
+ * dealt out by Fisher–Yates. pos.y never changes, so a pin never leaves its section. A deal
+ * that leaves every pin in place is redrawn from the same stream (still deterministic).
+ * @param {any[]} items @param {number} seed @returns {Map<string, {x: number, y: number}>}
+ */
+function shufflePlan(items, seed) {
+  const next = rng(seed);
+  /** @type {Map<number, any[]>} */
+  const sections = new Map();
+  for (const i of [...items].sort(byPos)) {
+    const y = i.pos?.y ?? 0;
+    if (!sections.has(y)) sections.set(y, []);
+    /** @type {any[]} */ (sections.get(y)).push(i);
+  }
+  const movable = [...sections.values()].some((s) => new Set(s.map((i) => i.pos?.x ?? 0)).size > 1);
+  /** @type {Map<string, {x: number, y: number}>} */
+  const plan = new Map();
+  for (let tries = 0; tries < 100; tries++) {
+    plan.clear();
+    for (const [y, pins] of sections) {
+      const xs = pins.map((i) => i.pos?.x ?? 0);
+      for (let k = xs.length - 1; k > 0; k--) {
+        const j = Math.floor(next() * (k + 1));
+        [xs[k], xs[j]] = [xs[j], xs[k]];
+      }
+      pins.forEach((p, n) => plan.set(String(p.id), { x: xs[n], y }));
+    }
+    if (!movable || items.some((i) => plan.get(String(i.id))?.x !== (i.pos?.x ?? 0))) break;
+  }
+  return plan;
+}
+
+/** shuffle <board>|--all [--apply] [--seed N] [--no-thumbs] */
+async function shuffle(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  if (opt.all ? pos.length : pos.length !== 1) throw new UsageError("shuffle takes <board> or --all");
+  if (opt.seed !== undefined && !/^\d{1,10}$/.test(String(opt.seed))) throw new UsageError("--seed needs a whole number");
+  const targets = opt.all ? boards : [resolveBoard(boards, pos[0])];
+  const thumbsToo = opt.apply && !opt["no-thumbs"];
+  if (thumbsToo) {
+    // Fail before any write: the refresh after the shuffle needs the running Opera.
+    const ep = await cdpVersion();
+    if (!ep || ep.notOpera)
+      throw new NeedsLive(
+        `shuffle --apply refreshes the board thumbnail afterwards, which needs the running Opera over CDP: ${hasOperaCdp() ? "re-run it under a lease: `opera-cdp exec -- opera-pinboards shuffle …`" : liveRemedy()}; or pass --no-thumbs`,
+      );
+  }
+  /** @type {Record<string, any>[]} */
+  const rows = [];
+  for (const b of targets) {
+    const seed = opt.seed !== undefined ? Number(opt.seed) % 4294967296 : randomInt(2 ** 32);
+    /** @type {Record<string, any>} */
+    const row = { board: b.id, name: b.name, seed, pins: 0, moved: 0, applied: false };
+    try {
+      const d = await getBoard(b.id);
+      const plan = shufflePlan(d.items, seed);
+      const changed = d.items.filter((i) => plan.get(String(i.id))?.x !== (i.pos?.x ?? 0));
+      Object.assign(row, { pins: d.items.length, moved: changed.length, sections: new Set(d.items.map((i) => i.pos?.y ?? 0)).size });
+      if (!opt.apply || !changed.length) {
+        rows.push(row);
+        continue;
+      }
+      audit ||= { verb: "shuffle --apply", board: opt.all ? "*" : b.id, ids: [], counts: { moved: 0 } };
+      row.backup = backup(b, d, "shuffle");
+      const token = tokenOf(b);
+      // restore's batching: full item shape, only pos changed.
+      const patched = changed.map((i) => ({ ...full(i), pos: { ...i.pos, ...plan.get(String(i.id)) } }));
+      for (let k = 0; k < patched.length; k += BATCH) await api("PATCH", "/items", { token, body: { items: patched.slice(k, k + BATCH) } });
+      row.applied = true;
+      audit.ids.push(...changed.map((i) => String(i.id)));
+      audit.counts.moved = Number(audit.counts.moved) + changed.length;
+      // Verify on a fresh GET: the same pins (id multiset), each at its planned place, and
+      // the reading order differs from before.
+      const after = await getBoard(b.id);
+      const ids = (/** @type {any[]} */ xs) => xs.map((i) => String(i.id)).sort().join("\n");
+      const order = (/** @type {any[]} */ xs) => [...xs].sort(byPos).map((i) => String(i.id)).join("\n");
+      const misplaced = after.items.filter((i) => {
+        const want = plan.get(String(i.id));
+        return !want || i.pos?.x !== want.x || (i.pos?.y ?? 0) !== want.y;
+      }).length;
+      row.sameIds = ids(after.items) === ids(d.items);
+      row.orderChanged = order(after.items) !== order(d.items);
+      row.verified = row.sameIds && row.orderChanged && misplaced === 0;
+      if (!row.verified)
+        throw new Error(`the fresh GET does not show the shuffle (${row.sameIds ? "" : "the pin set changed; "}${misplaced} pin(s) not where planned${row.orderChanged ? "" : "; order unchanged"})`);
+      if (thumbsToo) {
+        /** @type {any[]} */
+        let trows = [];
+        try {
+          await thumbs(boards, ["refresh", b.id], { apply: true }, (/** @type {string} */ _t, /** @type {any[]} */ r) => (trows = r));
+        } catch {
+          // thumbs() emitted its row (with the error) before rethrowing.
+        }
+        const t = trows[0] || {};
+        row.thumbs = { before: t.before?.sha256, captured: t.captured?.sha256, uploaded: Boolean(t.uploaded), verified: Boolean(t.verified), cdnPending: Boolean(t.cdnPending), ...(t.skipped ? { skipped: t.skipped } : {}), ...(t.error ? { error: t.error } : {}) };
+        if (t.error) throw new Error(`shuffled and verified, but the thumbnail refresh failed: ${t.error}; run \`thumbs refresh ${b.id} --apply\` later`);
+      }
+      rows.push(row);
+    } catch (e) {
+      rows.push({ ...row, error: redact(e.message) });
+      if (!opt.all) {
+        emitShuffle(rows, opt, emit);
+        throw e;
+      }
+    }
+  }
+  emitShuffle(rows, opt, emit);
+  return rows.some((r) => r.error) ? 1 : 0;
+}
+
+function emitShuffle(/** @type {Record<string, any>[]} */ rows, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  const line = (/** @type {Record<string, any>} */ r) =>
+    `${r.board}\t${r.name}\tseed ${r.seed}\t${r.moved} of ${r.pins} pin(s) move` +
+    (r.error ? `\tFAILED: ${r.error}` : r.applied ? `\tshuffled, verified${r.thumbs ? `; thumbnail ${r.thumbs.verified ? "refreshed" : r.thumbs.uploaded ? `uploaded (the CDN serves it within ${CDN_TTL_MS / 60000} min; \`thumbs verify ${r.board}\`)` : r.thumbs.skipped ? "skipped (custom cover)" : "not refreshed"}` : ""}` : "");
+  emit(`${rows.map(line).join("\n")}${opt.apply ? "" : "\npreview only, --apply writes (pass the same --seed to get this order)"}`, rows);
 }
 
 /** restore: a backup's pins and theme back onto its board. Never deletes a pin. */

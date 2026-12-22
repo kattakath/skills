@@ -36,7 +36,7 @@ const SECRET_MARKS = () => [USER, ...Object.values(TOK), jwt("STALE"), ...create
 const created = [];
 
 // ---------------------------------------------------------------- the model -----------
-/** @type {Map<string, {token: string, details: any, items: any[], next: number, ignoreTheme?: boolean, ignoreImg?: boolean}>} */
+/** @type {Map<string, {token: string, details: any, items: any[], next: number, ignoreTheme?: boolean, ignoreImg?: boolean, ignorePos?: boolean}>} */
 const boards = new Map();
 function reset() {
   boards.clear();
@@ -176,7 +176,7 @@ const server = createServer((req, res) => {
       for (const it of body.items) {
         const i = b.items.findIndex((x) => x.id === String(it.id));
         if (i < 0) return send(404, { error: "no item" });
-        b.items[i] = { ...it }; // REPLACE: an omitted title deletes the headline
+        b.items[i] = { ...it, ...(b.ignorePos ? { pos: b.items[i].pos } : {}) }; // REPLACE: an omitted title deletes the headline
       }
       return send(200, {});
     }
@@ -491,16 +491,29 @@ check(writes.length === 3 && writes.indexOf(thumbPost) < writes.indexOf(patch), 
 check(localArgs?.id === "bbbb-2222" && localArgs.token === TOK.b && localArgs.thumb === "thumbs/bbbb-2222.png" && Object.keys(localArgs).join() === "id,token,thumb" && steps().at(-1) === "local", "--apply: then Opera's local record gets {id, token, thumb} (saveRemotePinboard)");
 const targets = cdpStub.calls.filter((c) => c.method === "Target.createTarget").map((c) => c.params);
 check(targets.length === 2 && targets.every((t) => t.background === true) && targets[1].url === `${APP}/` && cdpStub.open.size === 0, "--apply: both tabs are background targets, both closed");
-check(row?.verified && row.before.sha256 === sha(OLD) && row.after?.sha256 === sha(NEW) && row.matchesCapture === true && row.local?.readBack === true, "--apply: polls past stale reads until the new bytes are served (hash verified); local record read back");
+check(row?.uploaded && row.cdnPending && !row.verified && row.before.sha256 === sha(OLD) && row.after?.sha256 === sha(OLD) && row.local?.readBack === true,"--apply: uploaded and recorded; the CDN still serves the old copy, said so, exit 0; local record read back");
 check(backups().length === bk0 + 1 && steps().includes("clear"), "--apply: backup first; the app's own thumb.<id> cache is cleared");
 check(leakFree(r) && !r.stdout.includes(TOK.b), "--apply: no edit URL or token printed");
 check(row?.upload?.status === 204 && String(row.upload.host).startsWith("127.0.0.1:") && /^[A-Za-z,]+$/.test(row.upload.fields) && !JSON.stringify(row.upload).includes("p\""), "--apply: reports the S3 status and form field NAMES only");
+
+// thumbs verify: one stale read is left on the CDN, then the new bytes.
+let vr = await run(["thumbs", "verify", "Beta board", "--json"], { OPERA_CDP_URL: "http://127.0.0.1:9" });
+check(vr.code === 1 && vr.json?.[0]?.state === "pending" && vr.json[0].uploaded === sha(NEW), "thumbs verify: inside the CDN lifetime and still old: pending, exit 1 (no CDP needed)");
+vr = await run(["thumbs", "verify", "Beta board", "--json"]);
+check(vr.code === 0 && vr.json?.[0]?.state === "verified" && vr.json[0].served?.sha256 === sha(NEW), "thumbs verify: the CDN now serves the upload: verified, exit 0");
+const capFile = join(tmp, "state", "thumb-captures.json");
+check(existsSync(capFile) && !readFileSync(capFile, "utf8").includes(TOK.b) && (statSync(capFile).mode & 0o777) === 0o600, "the capture record holds hashes only (no token), mode 0600");
 
 stored.set("thumbs/bbbb-2222.png", OLD);
 staleServes.set("thumbs/bbbb-2222.png", { bytes: OLD, left: 99 });
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 7))], distinct: 40 };
 r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
-check(r.code === 1 && /still serves the old one/.test(r.stderr), "the server keeps the old bytes: exit 1, said so (not verified)");
+check(r.code === 0 && /uploaded; the CDN serves the old copy for up to 10 min: `thumbs verify bbbb-2222` later/.test(r.stdout), "the CDN keeps the old bytes: still exit 0 at upload time, says to verify later");
+const caps = JSON.parse(readFileSync(capFile, "utf8"));
+caps["bbbb-2222"].at = new Date(Date.now() - 20 * 60000).toISOString();
+writeFileSync(capFile, JSON.stringify(caps));
+vr = await run(["thumbs", "verify", "--all", "--json"]);
+check(vr.code === 1 && vr.json?.length === 1 && vr.json[0].state === "stale" && /STALE/.test((await run(["thumbs", "verify", "Beta board"])).stdout), "thumbs verify: well past the CDN lifetime and still old: STALE, exit 1; --all lists only recorded boards");
 staleServes.delete("thumbs/bbbb-2222.png");
 
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 8))], distinct: 40, local: { saved: false, why: "this Opera has no opr.pinboardPrivate.saveRemotePinboard" } };
@@ -561,6 +574,64 @@ cdpStub.calls.length = 0;
 r = await run(["thumbs", "refresh", "--all", "--json"]);
 const byId = Object.fromEntries((r.json || []).map((/** @type {any} */ x) => [x.board, x]));
 check(r.code === 0 && byId["cccc-3333"]?.skipped && byId["aaaa-1111"]?.captured && byId["bbbb-2222"]?.captured && cdpStub.calls.filter((c) => c.method === "Target.createTarget").length === 2, "--all: a custom-cover board is skipped (no target), the others previewed");
+
+// shuffle: a fresh model, alpha with two sections (y=1: 0..7, y=2: 0..3)
+reset();
+const alpha = /** @type {any} */ (boards.get("aaaa-1111"));
+for (let k = 4; k < 8; k++) alpha.items.push({ id: String(10 + k), pos: { x: k, y: 1 }, link: { href: `https://p${k}.example.invalid/`, title: `p${k}` } });
+for (let k = 0; k < 4; k++) alpha.items.push({ id: String(20 + k), pos: { x: k, y: 2 }, link: { href: `https://s${k}.example.invalid/`, title: `s${k}` } });
+const orderOf = () => [...alpha.items].sort((a, b) => a.pos.y - b.pos.y || a.pos.x - b.pos.x).map((i) => i.id).join();
+const placeOf = () => Object.fromEntries(alpha.items.map((/** @type {any} */ i) => [i.id, `${i.pos.y}.${i.pos.x}`]));
+const ORIG = orderOf();
+const ORIG_PLACE = placeOf();
+
+r = await run(["shuffle", "Alpha board"], { OPERA_CDP_URL: "http://127.0.0.1:9" });
+check(r.code === 0 && /seed \d+\t\d+ of 12 pin\(s\) move/.test(r.stdout) && /preview only/.test(r.stdout), "shuffle preview: no CDP needed, says what would move");
+posts = log.length;
+let bkN = backups().length;
+r = await run(["shuffle", "Alpha board", "--seed", "42", "--json"]);
+check(r.code === 0 && r.json?.[0]?.seed === 42 && r.json[0].moved > 0 && !r.json[0].applied && !log.slice(posts).some((l) => l.method !== "GET") && backups().length === bkN && orderOf() === ORIG, "shuffle preview: 0 writes, no backup, the seed is reported");
+
+r = await run(["shuffle", "Alpha board", "--apply"], { OPERA_CDP_URL: "http://127.0.0.1:9" });
+check(r.code === 3 && orderOf() === ORIG && backups().length === bkN, "shuffle --apply without Opera (thumbs after): exit 3 BEFORE any write");
+for (const bad of [["shuffle", "Alpha board", "--seed", "x"], ["shuffle", "Alpha board", "--all"], ["shuffle"]]) {
+  r = await run(bad);
+  check(r.code === 64, `shuffle usage: ${bad.slice(1).join(" ") || "(nothing)"}`);
+}
+
+posts = log.length;
+r = await run(["shuffle", "Alpha board", "--seed", "42", "--apply", "--no-thumbs", "--json"]);
+let srow = r.json?.[0];
+const SHUF42 = orderOf();
+const place42 = placeOf();
+const xsBy = (/** @type {Record<string,string>} */ pl, /** @type {string} */ y) => Object.values(pl).filter((v) => v.startsWith(`${y}.`)).sort().join();
+check(r.code === 0 && srow?.verified && srow.sameIds && srow.orderChanged && SHUF42 !== ORIG, "shuffle --apply: verified on a fresh GET (same pins, new order)");
+check(Object.keys(place42).sort().join() === Object.keys(ORIG_PLACE).sort().join() && Object.entries(place42).every(([id, v]) => v.split(".")[0] === ORIG_PLACE[id].split(".")[0]) && xsBy(place42, "1") === xsBy(ORIG_PLACE, "1") && xsBy(place42, "2") === xsBy(ORIG_PLACE, "2"), "shuffle: a permutation of pos.x within each section; pos.y unchanged");
+const sp = log.slice(posts).filter((l) => l.method === "PATCH" && l.path === "/v1/items");
+check(sp.length === 1 && sp[0].body.items.length === srow.moved && sp[0].body.items.every((/** @type {any} */ i) => i.pos && (i.link || i.title)), "shuffle: PATCH /items with the full item shape, only moved pins");
+check(srow.backup && existsSync(srow.backup) && backups().length === bkN + 1 && !srow.thumbs, "shuffle: backup first; --no-thumbs skips the refresh");
+
+r = await run(["restore", srow.backup, "--apply"]);
+check(r.code === 0 && orderOf() === ORIG, "the undo: restore <backup> --apply puts the original order back");
+r = await run(["shuffle", "Alpha board", "--seed", "42", "--apply", "--no-thumbs"]);
+check(r.code === 0 && orderOf() === SHUF42, "the same --seed on the same board gives the same order");
+r = await run(["shuffle", "Alpha board", "--seed", "7", "--apply", "--no-thumbs"]);
+check(r.code === 0 && orderOf() !== SHUF42, "another seed, another order");
+
+alpha.ignorePos = true;
+const order9 = orderOf();
+r = await run(["shuffle", "Alpha board", "--seed", "9", "--apply", "--no-thumbs"]);
+check(r.code === 1 && /does not show the shuffle/.test(r.stderr) && orderOf() === order9, "the service ignores pos: exit 1, said so");
+alpha.ignorePos = false;
+
+stored.set("thumbs/old-alpha.png", OLD);
+alpha.details.img = { thumb: "thumbs/old-alpha.png" };
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 11))], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["shuffle", "Alpha board", "--seed", "3", "--apply", "--json"]);
+srow = r.json?.[0];
+check(r.code === 0 && srow?.verified && srow.thumbs?.verified && srow.thumbs.uploaded && srow.thumbs.before === sha(OLD) && srow.thumbs.captured === sha(png(1280, 800, 11)) && cdpStub.open.size === 0, "shuffle --apply: then the thumbnail is refreshed and verified by hash");
+check(leakFree(r), "shuffle: no edit URL or token printed");
 
 // doctor
 r = await run(["doctor", "--json"]);
