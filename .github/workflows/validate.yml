@@ -443,10 +443,28 @@ jobs:
       - name: brain-signals stop-limbo cases
         run: bash plugins/brain-signals/tests/stop-limbo-cases.sh
 
+      # mermaid-ascii, pinned to the release nixpkgs ships to the operator's machine (1.6.1)
+      # and checked against upstream's own checksums file, so the label-corruption case
+      # measures the same renderer the fleet runs.
+      - name: Install mermaid-ascii (pinned)
+        run: |
+          v=1.6.1
+          f=mermaid-ascii_Linux_x86_64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$f" "https://github.com/AlexanderGrooff/mermaid-ascii/releases/download/$v/$f"
+          echo "9c2844824635415982a8d34be301a0abb1f64599f019892f7d844c4620ce8d41  $RUNNER_TEMP/$f" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/bin" mermaid-ascii
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The fleet's one diagram spec and its render-and-check command: per-surface widths,
+      # the glyph set, the back-edge label-corruption case, source rules, fail-closed exits.
+      - name: brain-signals diagram cases
+        run: node --test plugins/brain-signals/tests/diagram.test.js
+
       # Claude Code IGNORES frontmatter it does not recognise, so a plugin agent name that
       # does not resolve, an ignored agent key, or a drifted copy of the diagram width check
-      # ships green. These static cases pin each one (the live width case skips here:
-      # mermaid-ascii is not on the runner).
+      # ships green. These static cases pin each one, plus a live width case on the pinned
+      # mermaid-ascii above.
       - name: brain-signals shape cases
         run: bash plugins/brain-signals/tests/shape-cases.sh
       - name: brain-signals mermaid-hint cases

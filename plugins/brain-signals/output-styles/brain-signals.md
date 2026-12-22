@@ -61,6 +61,11 @@ comprehension, so "add a visual" is never an automatic improvement.
 ## Diagrams
 - When a diagram helps (architecture, flow, state, dependencies), show the RENDERED
   ASCII diagram, never raw mermaid code and never a prose description of it.
+- PREFER THE ONE COMMAND: the brain-signals diagram skill's
+  `node <skill>/scripts/diagram.js --surface terminal` (doc / pdf for a Google Doc / PDF)
+  renders with the flags below and FAILS on width, a glyph outside the set, or a CORRUPTED
+  LABEL (a back edge can cut through a box). Its diagram-spec.json is the one source of
+  the limits: terminal 80, Doc 78, PDF 97 columns. The rules below are the manual fallback.
 - CANONICAL INVOCATION, always these flags (condensed + vertical):
   printf 'graph TD\n  A["step one"] --> B["step two"]\n' | mermaid-ascii -p 0 -x 1 -y 2
   -p 0 no border padding, -x 1 minimal horizontal gap, -y 2 the MINIMUM that still leaves an

@@ -6,6 +6,9 @@
   "scripts": {
     "typecheck:hooks": "tsc -p tsconfig.hooks.json"
   },
+  "overrides": {
+    "katex": "0.19.1"
+  },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.341",
     "@types/node": "26.6.12",

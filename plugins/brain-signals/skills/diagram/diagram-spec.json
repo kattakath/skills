@@ -1,0 +1,32 @@
+{
+  "$comment": "THE diagram spec for the fleet: how a diagram is rendered and what each surface accepts. scripts/diagram.mjs enforces it; house-style's Doc gate reads the doc row and the glyph set from here at run time. Change a limit here only, with its evidence.",
+  "renderer": {
+    "command": "mermaid-ascii",
+    "args": ["-p", "0", "-x", "1", "-y", "2"],
+    "never": ["-a", "--ascii"],
+    "why": "-p 0 no border padding, -x 1 minimal horizontal gap, -y 2 the minimum that keeps an arrow stem (-y 1 collapses it to a bare arrowhead). -a downgrades the box glyphs to +---+ | v."
+  },
+  "source": {
+    "direction": "TD",
+    "direction_why": "LR only for 2-3 nodes: a 4+ node LR chain is too wide for any surface here",
+    "edges": "-->",
+    "edges_why": "dotted (-.->) and thick (==>) edges do not render: mermaid-ascii turns the whole line into a literal node label",
+    "content": "every node and edge is something verified; a plausible but unverified diagram is worse than none"
+  },
+  "glyphs": "─│┌┐└┘├┤┬┴┼▼▲►◄→←",
+  "glyphs_evidence": "measured 2026-12-22: in a Google Doc code block all 17 fall back to Courier New at Roboto Mono's 7.201 pt advance, and in house-style's PDF all 17 come from JetBrains Mono at 4.8 pt, so borders align on both. Any other character in a diagram must be printable ASCII. mermaid-ascii itself emits a subset (─│┌┐└┘├┬▼◄ seen).",
+  "surfaces": {
+    "terminal": {
+      "max_cols": 80,
+      "evidence": "the terminal budget of the brain-signals output style (a wider diagram wraps mid-box)"
+    },
+    "doc": {
+      "max_cols": 78,
+      "evidence": "measured 2026-12-22: a native Google Doc code block fits 82 columns (Roboto Mono, Letter, 1 in margins); 84 wrap. 78 keeps a 4-column margin."
+    },
+    "pdf": {
+      "max_cols": 97,
+      "evidence": "house-style's Typst page: Letter 612 pt minus 2 x 72 pt margins = 468 pt; JetBrains Mono Bold 8 pt advances 4.8 pt; floor(468 / 4.8) = 97. Measured 2026-12-22 (pdf.py, pdfminer): 97 fit, 98 wrap; all 17 glyphs in JetBrains Mono at 4.8 pt. No margin: the fonts are vendored, so the layout cannot drift."
+    }
+  }
+}

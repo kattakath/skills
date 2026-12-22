@@ -5,9 +5,5 @@
   "tint": "E8F0FE",
   "border": "C4C7C5",
   "text": "1F1F1F",
-  "meta": "444746",
-  "doc": {
-    "diagram_max_cols": 78,
-    "diagram_glyphs": "─│┌┐└┘├┤┬┴┼▼▲►◄→←"
-  }
+  "meta": "444746"
 }
