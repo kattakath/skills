@@ -39,6 +39,7 @@ Writes are expected work, not an exception: every write snapshots the board firs
 | `normalize <board>\|--all [--apply]` | headline → link.title | preview, then `--apply` |
 | `layout <board> default\|dense\|spacious` | set the layout | verified on a fresh GET |
 | `restore <backup-file> [--apply]` | put a backup back | preview, then `--apply`; never deletes |
+| `thumbs refresh <board>\|--all [--apply]` | re-take a stale board thumbnail; prints the image hash before, captured and after | preview, then `--apply` per board; **needs live Opera** (exit 3); set `thumbs.marker` when a user stylesheet must be applied first |
 | `doctor` / `config` / `version` | health, settings, version | read-only |
 
 ## Exit codes and what to do
@@ -47,7 +48,7 @@ Writes are expected work, not an exception: every write snapshots the board firs
 |---|---|---|
 | 0 | ok | — |
 | 1 | failure (no such board/pin, an API error, a thumbnail that failed) | read stderr; a failed thumbnail leaves the pin, and re-running the same `add` retries it |
-| 3 | `create` needs the running Opera over CDP | re-run under `opera-cdp exec -- opera-pinboards create <name>`; without `opera-cdp`, report the launch flags it names |
+| 3 | `create` or `thumbs refresh` needs the running Opera over CDP | re-run under `opera-cdp exec -- opera-pinboards create <name>`; without `opera-cdp`, report the launch flags it names |
 | 64 | usage, or Node older than 22 | fix the arguments; for the runtime, run `/opera-pinboards:doctor` |
 
 Every error after a write began says a backup exists: `restore <backup> --json` previews

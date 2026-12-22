@@ -23,6 +23,12 @@
           "description": "The Pinboards web app origin: board edit URLs live under it, and `create` reads the signed-in user's token from its localStorage.",
           "x-env": "OPERA_PINBOARDS_APP"
         },
+        "images": {
+          "type": "string",
+          "default": "https://pinboard-uploads-production.operacdn.com",
+          "description": "Where uploaded images are served: `<images>/<img path>` (the app's `get image()`). `thumbs refresh` reads a board's thumbnail here to hash it before and after.",
+          "x-env": "OPERA_PINBOARDS_IMAGES"
+        },
         "timeoutMs": {
           "type": "integer",
           "minimum": 1000,
@@ -85,6 +91,12 @@
           "default": "sips",
           "description": "Converter for other formats (WebP, AVIF, …) to JPEG, run as `<convert> -s format jpeg <in> --out <out>` (macOS sips's arguments). `none` = no conversion: such a thumbnail fails with a clear error.",
           "x-env": "OPERA_PINBOARDS_CONVERT"
+        },
+        "marker": {
+          "type": "string",
+          "default": "",
+          "description": "`thumbs refresh`: a CSS custom property (e.g. `--my-style`) that a user stylesheet sets on <html>. The capture waits until it is set, so the board thumbnail shows the styled page. Empty: no wait.",
+          "x-env": "OPERA_PINBOARDS_THUMB_MARKER"
         }
       }
     },

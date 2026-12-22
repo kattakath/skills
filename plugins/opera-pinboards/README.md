@@ -33,6 +33,7 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | `normalize <board>\|--all [--apply]` | move each headline into `link.title` and drop it; preview until `--apply` | with `--apply` |
 | `layout <board> default\|dense\|spacious` | set the layout; verified on a fresh GET | yes |
 | `restore <backup-file> [--apply]` | put a backup's pins and theme back; never deletes a pin; preview until `--apply` | with `--apply` |
+| `thumbs refresh <board>\|--all [--apply]` | re-take the board's thumbnail (Opera's own snapshot of its page, in a BACKGROUND tab), upload it and verify by hash; preview until `--apply` | with `--apply`; needs live Opera |
 | `doctor` / `config` / `version` | health, settings, version | no |
 
 `<board>` is a board id or its exact name (a unique case-insensitive match also works).
@@ -100,6 +101,11 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | `PATCH /items` takes the full shape; an omitted `title` deletes the headline | relayed as measured; the call **read from the app's bundle** |
 | images serve from `https://pinboard-uploads-production.operacdn.com/<img.src>` (the app's `get image()`); a deleted pin's key still serves after `restore` | **measured** by the live test (a HEAD retried up to 6 times, 2 s apart, returned 200). One earlier single HEAD on a just-restored key returned 404; why (propagation, or something else) is unmeasured, so the test retries |
 | the image upload takes JPEG and PNG only (AVIF and WebP got a 400) | relayed as measured |
+| a board's thumbnail is `opr.pinboardPrivate.getSnapshot({tabId, clearCache})` on the edit page, cached as `localStorage["thumb.<id>"]`; the overview uploads it (`POST /images {type:"thumb"}`, S3, `PATCH /boards {img:{thumb}}`) and then `saveRemotePinboard({id, token, name, thumb})` updates Opera's own record | **read from the app's bundle** (2026-12-22) |
+| `getSnapshot` answers in a BACKGROUND target with no focus emulation | **measured** on 2 boards (PNG 582x341, 102–105 colours on a 16x16 grid) |
+| the edit page virtualises its pins (16 of 220 pin images in the DOM) and navigates once while loading | **measured**; so `thumbs refresh` waits for the images IN VIEW, never scrolls, and treats a destroyed context as "not ready" |
+| letting the overview upload a cached capture is unreliable: 1 upload in 4 runs, the other 3 made no API call | **measured**; so `thumbs refresh --apply` makes the overview's writes itself (operator's choice, 2026-12-22) |
+| the thumbnail key is fixed per board (`images/<board>/thumb/image.png`), served straight from S3 with no CDN cache | **measured** (response headers). One direct upload left the object unchanged with no visible error (cause unmeasured; the S3 status was not yet recorded); the hash check caught it, and a re-run verified. `--json` now reports the S3 status |
 
 ## Settings
 
@@ -110,12 +116,14 @@ File: `$XDG_CONFIG_HOME/opera-pinboards/config.json` (JSON, nested by the dots i
 |---|---|---|---|---|
 | `api.base` | string | `"https://pinboard.opera-api.com/v1"` | `OPERA_PINBOARDS_API` | API base URL. Change it only to point the CLI at a test server. |
 | `api.app` | string | `"https://pinboard.opera.com"` | `OPERA_PINBOARDS_APP` | The Pinboards web app origin: board edit URLs live under it, and `create` reads the signed-in user's token from its localStorage. |
+| `api.images` | string | `"https://pinboard-uploads-production.operacdn.com"` | `OPERA_PINBOARDS_IMAGES` | Where uploaded images are served: `<images>/<img path>` (the app's `get image()`). `thumbs refresh` reads a board's thumbnail here to hash it before and after. |
 | `api.timeoutMs` | integer 1000–600000 | `60000` | `OPERA_PINBOARDS_HTTP_TIMEOUT_MS` | Longest wait, in milliseconds, for one HTTP request (API, thumbnail or upload). |
 | `bookmarks.cli` | string | `"opera-bookmarks"` | `OPERA_PINBOARDS_BOOKMARKS_CLI` | Command that runs opera-bookmarks (name on PATH, or a path). |
 | `cdp.port` | integer 1–65535 | `9222` | `OPERA_CDP_PORT` | Port Opera listens on (--remote-debugging-port). |
 | `cdp.url` | string | `""` | `OPERA_CDP_URL` | Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, it overrides cdp.port. |
 | `cdp.timeoutMs` | integer 100–600000 | `30000` | `OPERA_PINBOARDS_CDP_TIMEOUT_MS` | Longest wait, in milliseconds, for Opera to answer one CDP call. |
 | `thumbs.convert` | string | `"sips"` | `OPERA_PINBOARDS_CONVERT` | Converter for other formats (WebP, AVIF, …) to JPEG, run as `<convert> -s format jpeg <in> --out <out>` (macOS sips's arguments). `none` = no conversion: such a thumbnail fails with a clear error. |
+| `thumbs.marker` | string | `""` | `OPERA_PINBOARDS_THUMB_MARKER` | `thumbs refresh`: a CSS custom property (e.g. `--my-style`) that a user stylesheet sets on <html>. The capture waits until it is set, so the board thumbnail shows the styled page. Empty: no wait. |
 | `backups.dir` | string | `""` | `OPERA_PINBOARDS_BACKUP_DIR` | Backup directory (mode 0700, files 0600). Empty = $XDG_STATE_HOME/opera-pinboards/backups (~/.local/state when unset). |
 | `guard.enable` | boolean | `true` | `OPERA_PINBOARDS_GUARD_ENABLE` | Run the guard. Off = every tool call passes it. |
 | `audit.enable` | boolean | `true` | `OPERA_PINBOARDS_AUDIT_ENABLE` | Append to the audit log on every write. |

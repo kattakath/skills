@@ -14,6 +14,12 @@
 //   DELETE /items/<id>              Bearer board token
 //   POST   /images/<itemId> {extension}  -> S3 presigned POST {url, fields}; then
 //                                   img.src = fields.Key. JPEG and PNG only.
+//   A BOARD thumbnail is Opera's own tab snapshot (opr.pinboardPrivate.getSnapshot, inside
+//   the app's page), cached as localStorage `thumb.<id>`; the app's overview uploads it
+//   (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}) AND updates Opera's local
+//   pinboard record (saveRemotePinboard). `thumbs refresh` takes the snapshot in a
+//   background target, then makes those same writes itself; the image is served at
+//   api.images.
 //
 // ONE SOURCE for boards: the bookmarks under Opera's `pinboard` root, read with
 // `opera-bookmarks ls pinboard --json` (works without CDP). Each is
@@ -28,9 +34,10 @@
 // `add` and `create` are idempotent (same link.href / same board name returns the existing
 // one); `normalize` and `restore` preview until --apply.
 //
-// Exit codes: 0 ok, 1 failure, 3 needs live Opera (CDP: `create` only), 64 usage.
+// Exit codes: 0 ok, 1 failure, 3 needs live Opera (CDP: `create`, `thumbs refresh`), 64 usage.
 import { appendFileSync, accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +49,7 @@ const V = CFG.values;
 const VERSION = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ".claude-plugin", "plugin.json"), "utf8")).version;
 const API = String(V["api.base"]).replace(/\/+$/, "");
 const APP = String(V["api.app"]).replace(/\/+$/, "");
+const IMAGES = String(V["api.images"]).replace(/\/+$/, "");
 const HTTP_MS = Number(V["api.timeoutMs"]);
 const LAYOUTS = ["default", "dense", "spacious"];
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
@@ -89,13 +97,15 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   normalize <board>|--all [--apply]       headline -> link.title; preview until --apply
   layout <board> default|dense|spacious   set the layout, verified on a fresh GET
   restore <backup-file> [--apply]         put a backup's pins and theme back; preview until --apply
+  thumbs refresh <board>|--all [--apply]  re-capture the board thumbnail in a background tab
+                                          (needs live Opera); preview until --apply
   doctor                                  read-only health check (exit 1 on any FAIL)
   config                                  resolved settings and where each came from
   version                                 the CLI version
 <board> is a board id or its exact name (as \`boards\` prints it).
 Boards come from \`${V["bookmarks.cli"]} ls pinboard --json\`. Settings: ${CONFIG_FILE} or env.
 Every write saves a backup to ${V["backups.dir"]} first.
-Exit: 0 ok, 1 failure, 3 needs live Opera (create), 64 usage.`;
+Exit: 0 ok, 1 failure, 3 needs live Opera (create, thumbs refresh), 64 usage.`;
 
 // ---------------------------------------------------------------- audit -------------
 /** @type {null | {verb: string, board: string, ids: string[], counts: Record<string, number|boolean>}} */
@@ -292,9 +302,19 @@ async function fetchThumb(/** @type {string} */ url, /** @type {string | undefin
   return { buf, kind };
 }
 
-/** Upload to the item's presigned S3 POST; returns the key for img.src. No Bearer to S3. */
-async function uploadThumb(/** @type {string} */ token, /** @type {string} */ itemId, /** @type {{buf: Buffer, kind: string}} */ t) {
-  const pre = await api("POST", `/images/${encodeURIComponent(itemId)}`, { token, body: { extension: t.kind } });
+/** The last S3 upload's host, status and form field NAMES (no values): diagnostics. */
+/** @type {Record<string, unknown> | null} */
+let lastUpload = null;
+
+/**
+ * Upload to a presigned S3 POST; returns the key: img.src for an item, or img.thumb for the
+ * board when itemId is null (POST /images {type:"thumb"}, as the app's overview does). No
+ * Bearer to S3.
+ */
+async function uploadThumb(/** @type {string} */ token, /** @type {string | null} */ itemId, /** @type {{buf: Buffer, kind: string}} */ t) {
+  const pre = itemId
+    ? await api("POST", `/images/${encodeURIComponent(itemId)}`, { token, body: { extension: t.kind } })
+    : await api("POST", "/images", { token, body: { extension: t.kind, type: "thumb" } });
   if (!pre?.url || !pre?.fields?.Key) throw new Error("POST /images: no presigned form in the answer");
   if (pre.maxContentSize && t.buf.length > pre.maxContentSize) throw new Error(`thumbnail is ${t.buf.length} bytes, over the service's ${pre.maxContentSize}`);
   const form = new FormData();
@@ -302,7 +322,9 @@ async function uploadThumb(/** @type {string} */ token, /** @type {string} */ it
   const ct = `image/${t.kind}`;
   form.append("Content-Type", ct);
   form.append("file", new Blob([t.buf], { type: ct }), `t.${t.kind}`);
-  const r = await http(pre.url, { method: "POST", body: form });
+  // redirect: manual, so an S3 redirect (wrong region) is a failure, not a silent re-POST.
+  const r = await http(pre.url, { method: "POST", body: form, redirect: "manual" });
+  lastUpload = { host: new URL(pre.url).host, status: r.status, fields: Object.keys(pre.fields).sort().join(",") };
   if (!r.ok) throw new Error(`thumbnail upload: HTTP ${r.status}`);
   return String(pre.fields.Key);
 }
@@ -465,7 +487,7 @@ async function main(/** @type {string[]} */ argv) {
     out(USAGE);
     return cmd ? 0 : 64;
   }
-  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "doctor", "config", "version"];
+  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "thumbs", "doctor", "config", "version"];
   if (!known.includes(cmd)) throw new UsageError(`unknown command ${cmd}`);
   const emit = (/** @type {string} */ human, /** @type {unknown} */ json) => out(opt.json ? JSON.stringify(json, null, 2) : human);
   if (cmd === "version") return emit(VERSION, { version: VERSION }), 0;
@@ -513,6 +535,8 @@ async function main(/** @type {string[]} */ argv) {
     }
     case "create":
       return create(boards, pos, emit);
+    case "thumbs":
+      return thumbs(boards, pos, opt, emit);
     case "add": {
       if (pos.length !== 2) throw new UsageError("add needs <board> <url>");
       const b = resolveBoard(boards, pos[0]);
@@ -649,6 +673,274 @@ async function main(/** @type {string[]} */ argv) {
     }
   }
   return 0;
+}
+
+// ---------------------------------------------------------------- thumbs refresh ----
+/** sha256, size and pixel dimensions of a PNG or JPEG. */
+function imageInfo(/** @type {Buffer} */ buf) {
+  const kind = sniff(buf);
+  let w = 0;
+  let h = 0;
+  if (kind === "png" && buf.length >= 24) {
+    w = buf.readUInt32BE(16);
+    h = buf.readUInt32BE(20);
+  } else if (kind === "jpeg") {
+    for (let i = 2; i + 9 < buf.length; ) {
+      if (buf[i] !== 0xff) break;
+      const m = buf[i + 1];
+      const len = buf.readUInt16BE(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
+        h = buf.readUInt16BE(i + 5);
+        w = buf.readUInt16BE(i + 7);
+        break;
+      }
+      i += 2 + len;
+    }
+  }
+  return { kind, sha256: createHash("sha256").update(buf).digest("hex"), bytes: buf.length, w, h };
+}
+
+/** The board's thumbnail as the image server holds it now, or null when it has none. */
+async function serverThumb(/** @type {any} */ details, tries = 1) {
+  const p = details?.img?.thumb;
+  if (!p) return null;
+  let last = "";
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(2000);
+    const r = await http(`${IMAGES}/${String(p).replace(/^\/+/, "")}`, { headers: { "User-Agent": UA } });
+    if (r.ok) return imageInfo(Buffer.from(await r.arrayBuffer()));
+    last = `HTTP ${r.status}`;
+  }
+  throw new Error(`the board thumbnail on ${new URL(IMAGES).host}: ${last}`);
+}
+
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const THUMB_WAIT_MS = Number(process.env.OPERA_PINBOARDS_THUMB_WAIT_MS || 60000);
+const SETTLE_MS = Number(process.env.OPERA_PINBOARDS_THUMB_SETTLE_MS ?? 1500);
+const MARKER = String(V["thumbs.marker"] || "");
+
+/**
+ * Run `fn` with a session on a BACKGROUND target at `url` that this process creates and
+ * always closes. It never activates a tab and never changes the page's CSS.
+ * @template T @param {any} ep @param {string} url
+ * @param {(ev: (expr: string, awaitPromise?: boolean) => Promise<any>, cdp: Cdp, sessionId: string) => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+async function inBackground(ep, url, fn) {
+  const cdp = new Cdp(ep.webSocketDebuggerUrl);
+  await cdp.open();
+  /** @type {string | null} */
+  let created = null;
+  try {
+    ({ targetId: created } = await cdp.send("Target.createTarget", { url, background: true }));
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: created, flatten: true });
+    const ev = async (/** @type {string} */ expression, awaitPromise = false) => {
+      const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, sessionId);
+      if (r?.exceptionDetails) throw new Error(`page script failed: ${r.exceptionDetails.exception?.description?.split("\n")[0] || r.exceptionDetails.text}`);
+      return r?.result?.value;
+    };
+    return await fn(ev, cdp, sessionId);
+  } finally {
+    if (created) await cdp.send("Target.closeTarget", { targetId: created }).catch(() => {});
+    cdp.close();
+  }
+}
+
+/**
+ * A readiness poll: a page that navigates while loading destroys its execution context
+ * (measured live on a board's edit page); that reads as "not ready yet", not a failure.
+ * @param {(expr: string) => Promise<any>} ev @param {string} expr
+ */
+async function evPoll(ev, expr) {
+  try {
+    return await ev(expr);
+  } catch (e) {
+    if (/Execution context was destroyed|Cannot find context|Inspected target navigated/.test(e.message)) return null;
+    throw e;
+  }
+}
+
+/**
+ * Opera's own snapshot of the board's edit page (<app>/edit/<id>/<token>, built here and
+ * never printed), the way the app takes it (opr.pinboardPrivate.getSnapshot), but only
+ * once the page is ready, which the app's 1 s debounce does not wait for:
+ * - every <img> that intersects the viewport (what the snapshot shows) complete with
+ *   naturalWidth > 0, at least one of them, and thumbs.marker set on <html> when
+ *   configured, all stable for 3 readings. The page virtualises its pin list (measured live:
+ *   16 of a board's 220 pin images were in the DOM), so a count of pins is not a target,
+ *   and nothing is scrolled;
+ * - no snapshot -> one retry with Emulation.setFocusEmulationEnabled (reported);
+ * - measured in the page (16x16 grid; <= 2 colours is blank).
+ * Then the app's own cache `thumb.<id>` is removed in this tab, so our visit leaves no
+ * half-loaded capture behind for the overview to upload later.
+ * @param {any} ep @param {{id: string}} b @param {string} token @param {number} want
+ */
+function captureBoard(ep, b, token, want) {
+  return inBackground(ep, `${APP}/edit/${encodeURIComponent(b.id)}/${token}`, async (ev, cdp, sessionId) => {
+    const STATE = `/*opb:state*/(() => { const m = ${JSON.stringify(MARKER)}; const a = [...document.images].filter((i) => {
+        const r = i.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; });
+      return { ready: document.readyState, n: a.length, loaded: a.filter((i) => i.complete && i.naturalWidth > 0).length,
+        broken: a.filter((i) => i.complete && !i.naturalWidth).length, pending: a.filter((i) => !i.complete).length,
+        marker: !m || getComputedStyle(document.documentElement).getPropertyValue(m).trim() !== "",
+        edit: location.pathname.split("/")[1] === "edit",
+        snap: !!(window.opr && opr.pinboardPrivate && opr.pinboardPrivate.getSnapshot) }; })()`;
+    let stable = 0;
+    /** @type {any} */
+    let st = null;
+    let prev = "";
+    const t0 = Date.now();
+    for (;;) {
+      st = await evPoll(ev, STATE);
+      const ok = st && st.ready === "complete" && st.edit && st.marker && st.n > 0 && st.loaded === st.n;
+      const key = JSON.stringify(st);
+      stable = ok && key === prev ? stable + 1 : ok ? 1 : 0;
+      prev = key;
+      if (stable >= 3) break;
+      if (Date.now() - t0 > THUMB_WAIT_MS) {
+        const why = !st ? "no answer" : !st.edit ? "the app left the edit page" : !st.marker ? `${MARKER} (thumbs.marker) is not set on <html>` : `${st.loaded} of ${st.n} images in view loaded, ${st.pending} pending, ${st.broken} broken (${want} pins have images)`;
+        throw new Error(`the board page was not ready in ${THUMB_WAIT_MS / 1000} s: ${why}`);
+      }
+      await sleep(SETTLE_MS / 3);
+    }
+    if (!st.snap) throw new Error("this Opera's Pinboards page has no opr.pinboardPrivate.getSnapshot: the thumbnail cannot be captured");
+    await sleep(SETTLE_MS); // past the app's own 1 s debounced capture
+    const SNAP = `/*opb:snap*/new Promise((res) => { const t = setTimeout(() => res(null), 20000);
+      opr.pinboardPrivate.getSnapshot({ clearCache: true }, (r) => { clearTimeout(t); res(r && r.url ? r.url : null); }); })`;
+    let focusEmulation = false;
+    let dataUrl = await ev(SNAP, true);
+    if (!dataUrl) {
+      focusEmulation = true;
+      await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
+      await sleep(SETTLE_MS);
+      dataUrl = await ev(SNAP, true);
+    }
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/"))
+      throw new Error(`getSnapshot returned no image in a background tab${focusEmulation ? " (also not with focus emulation)" : ""}`);
+    const look = await ev(
+      `/*opb:analyse*/new Promise((res) => { const im = new Image();
+      im.onload = () => { const c = document.createElement("canvas"); c.width = 16; c.height = 16; const x = c.getContext("2d");
+        x.drawImage(im, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; const s = new Set();
+        for (let i = 0; i < d.length; i += 4) s.add((d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4));
+        res({ w: im.naturalWidth, h: im.naturalHeight, distinct: s.size }); };
+      im.onerror = () => res(null); im.src = ${JSON.stringify(dataUrl)}; })`,
+      true,
+    );
+    await ev(`/*opb:clear*/localStorage.removeItem(${JSON.stringify(`thumb.${b.id}`)})`);
+    const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+    return { buf, dataUrl, focusEmulation, distinct: Number(look?.distinct ?? 0), images: st.loaded };
+  });
+}
+
+/**
+ * Opera's own record of the board, which its "All Pinboards" page shows: after PATCH /boards
+ * the app's facade calls opr.pinboardPrivate.saveRemotePinboard({id, token, name, thumb}),
+ * name undefined when only the image changes. This makes the same call in a background app
+ * tab, then reads the record back (getRemotePinboard). The token stays inside the page script.
+ * Why not let the overview upload a cached thumb.<id> itself: measured live, it uploaded in
+ * 1 of 4 runs and made no API call at all in the other 3.
+ * @param {any} ep @param {string} id @param {string} token @param {string} thumb
+ */
+function saveLocalRecord(ep, id, token, thumb) {
+  return inBackground(ep, `${APP}/`, async (ev) => {
+    for (let t = Date.now(); (await evPoll(ev, "/*opb:loaded*/document.readyState")) !== "complete"; ) {
+      if (Date.now() - t > THUMB_WAIT_MS) throw new Error(`the app page did not load in ${THUMB_WAIT_MS / 1000} s`);
+      await sleep(SETTLE_MS / 3);
+    }
+    return ev(
+      `/*opb:local*/(async () => { const p = globalThis.opr && opr.pinboardPrivate; const a = ${JSON.stringify({ id, token, thumb })};
+        if (!p || !p.saveRemotePinboard) return { saved: false, why: "this Opera has no opr.pinboardPrivate.saveRemotePinboard" };
+        p.saveRemotePinboard(a);
+        if (!p.getRemotePinboard) return { saved: true, readBack: null };
+        await new Promise((r) => setTimeout(r, 500));
+        const r = await new Promise((res) => p.getRemotePinboard(a.id, a.token, res));
+        return { saved: true, readBack: !!r && r.thumb === a.thumb }; })()`,
+      true,
+    );
+  });
+}
+
+const short = (/** @type {any} */ i) => (i?.sha256 ? `${i.sha256.slice(0, 12)} ${i.w}x${i.h}` : "none");
+
+/** thumbs refresh <board>|--all [--apply] */
+async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  if (pos[0] !== "refresh") throw new UsageError("thumbs needs: refresh <board>|--all [--apply]");
+  const rest = pos.slice(1);
+  if (opt.all ? rest.length : rest.length !== 1) throw new UsageError("thumbs refresh takes <board> or --all");
+  const targets = opt.all ? boards : [resolveBoard(boards, rest[0])];
+  const ep = await cdpVersion();
+  if (!ep || ep.notOpera)
+    throw new NeedsLive(
+      `thumbs refresh needs the running Opera over CDP (the thumbnail is Opera's own snapshot of the board page): ${hasOperaCdp() ? "re-run it under a lease: `opera-cdp exec -- opera-pinboards thumbs refresh …`" : liveRemedy()}`,
+    );
+  /** @type {Record<string, any>[]} */
+  const rows = [];
+  for (const b of targets) {
+    /** @type {Record<string, any>} */
+    const row = { board: b.id, name: b.name, applied: false };
+    try {
+      const d = await getBoard(b.id);
+      if (d.details?.img?.cover) {
+        rows.push({ ...row, skipped: "custom cover (the app keeps it instead of a thumbnail)" });
+        continue;
+      }
+      row.before = await serverThumb(d.details).catch((e) => ({ error: redact(e.message) }));
+      const want = d.items.filter((i) => i.img?.src).length;
+      if (opt.apply) {
+        audit ||= { verb: "thumbs refresh", board: opt.all ? "*" : b.id, ids: [], counts: { uploaded: 0, verified: 0 } };
+        backup(b, d, "thumbs");
+      }
+      const cap = await captureBoard(ep, b, tokenOf(b), want);
+      const info = imageInfo(cap.buf);
+      Object.assign(row, { captured: info, focusEmulation: cap.focusEmulation, distinct: cap.distinct, images: cap.images });
+      if (!info.kind) throw new Error("the snapshot is not PNG or JPEG");
+      if (cap.distinct <= 2) throw new Error(`the snapshot is blank (${cap.distinct} colour(s) on a 16x16 grid); nothing uploaded`);
+      if (!opt.apply) {
+        rows.push(row);
+        continue;
+      }
+      // The app's own two writes (what its overview's upload does), then Opera's local record.
+      const key = await uploadThumb(tokenOf(b), null, { buf: cap.buf, kind: info.kind });
+      row.upload = lastUpload;
+      await api("PATCH", "/boards", { token: tokenOf(b), body: { img: { thumb: key } } });
+      if (audit) audit.counts.uploaded = Number(audit.counts.uploaded) + 1;
+      row.applied = true;
+      row.local = await saveLocalRecord(ep, b.id, tokenOf(b), key).catch((e) => ({ saved: false, why: redact(e.message) }));
+      // The image host may serve the old bytes for a while (a fixed key, no cache headers):
+      // poll until the hash moves off the old one.
+      for (let i = 0; i < 10; i++) {
+        if (i) await sleep(SETTLE_MS + 500);
+        row.after = await serverThumb((await getBoard(b.id)).details).catch((e) => ({ error: redact(e.message) }));
+        if (row.after?.sha256 && row.after.sha256 !== row.before?.sha256) break;
+      }
+      if (!row.after?.sha256 || row.after.sha256 === row.before?.sha256)
+        throw new Error("PATCH /boards took the new thumbnail, but the image server still serves the old one");
+      row.matchesCapture = row.after.sha256 === info.sha256;
+      row.verified = true;
+      if (!row.local?.saved || row.local.readBack === false)
+        throw new Error(`the server serves the new thumbnail, but Opera's own record was not updated (${row.local?.why || "it reads back a different thumb"}); its All Pinboards page may show the old one`);
+      if (audit) audit.counts.verified = Number(audit.counts.verified) + 1;
+      rows.push(row);
+    } catch (e) {
+      rows.push({ ...row, error: redact(e.message) });
+      if (!opt.all) {
+        emitThumbs(rows, opt, emit);
+        throw e;
+      }
+    }
+  }
+  emitThumbs(rows, opt, emit);
+  return rows.some((r) => r.error) ? 1 : 0;
+}
+
+function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  const line = (/** @type {Record<string, any>} */ r) =>
+    r.skipped
+      ? `${r.board}\t${r.name}\tskipped: ${r.skipped}`
+      : r.error && !r.captured
+        ? `${r.board}\t${r.name}\tFAILED: ${r.error}`
+        : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.focusEmulation ? " (focus emulation)" : ""}` +
+          (r.verified ? `\tafter ${short(r.after)}\tverified${r.matchesCapture ? "" : " (the app re-encoded it)"}` : r.error ? `\tFAILED: ${r.error}` : opt.apply ? "" : "\tpreview");
+  emit(`${rows.map(line).join("\n")}${opt.apply ? "" : "\npreview only: --apply uploads"}`, rows);
 }
 
 /** create: idempotent by exact name; needs live Opera for the user token and the bookmark. */
