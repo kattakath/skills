@@ -97,11 +97,16 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   normalize <board>|--all [--apply]       headline -> link.title; preview until --apply
   layout <board> default|dense|spacious   set the layout, verified on a fresh GET
   restore <backup-file> [--apply]         put a backup's pins and theme back; preview until --apply
-  thumbs refresh <board>|--all [--apply]  re-capture the board thumbnail in a background tab
-                                          (needs live Opera); preview until --apply
+  thumbs refresh <board>|--all [--apply] [--force]
+                                          re-capture the board thumbnail in a background tab
+                                          (needs live Opera); preview until --apply. Skips a
+                                          board whose edit page is open (OPEN_TAB, exit 1)
+                                          unless --force
   thumbs verify <board>|--all             does the image CDN serve the last upload yet?
   thumbs pending                          app captures waiting for the next overview visit
   thumbs clear-pending                    remove them all (ids printed); idempotent
+  thumbs watch <board> [--seconds N]      diagnostic: what the board's edit page calls and
+                                          queues, in our own background tab (5..600 s)
   shuffle <board>|--all [--apply] [--seed N] [--no-thumbs]
                                           random pin order (pos.x within each section);
                                           preview until --apply, then thumbs refresh
@@ -373,8 +378,11 @@ class Cdp {
     this.broken = null;
     /** @type {Map<number, {resolve: Function, reject: Function, timer: any, method: string}>} */
     this.pending = new Map();
+    /** @type {Map<string, (params: any, sessionId: string) => void>} CDP events, by method */
+    this.on = new Map();
     this.ws.addEventListener("message", (ev) => {
       const m = JSON.parse(String(ev.data));
+      if (m.method && m.id === undefined) return void this.on.get(m.method)?.(m.params, m.sessionId);
       const p = this.pending.get(m.id);
       if (!p) return;
       this.pending.delete(m.id);
@@ -477,8 +485,8 @@ function parse(/** @type {string[]} */ argv) {
   const opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--json" || a === "--apply" || a === "--all" || a === "--no-thumbs") opt[a.slice(2)] = true;
-    else if (["--title", "--thumb", "--referer", "--section", "--seed"].includes(a)) {
+    if (["--json", "--apply", "--all", "--no-thumbs", "--force"].includes(a)) opt[a.slice(2)] = true;
+    else if (["--title", "--thumb", "--referer", "--section", "--seed", "--seconds"].includes(a)) {
       if (argv[i + 1] === undefined) throw new UsageError(`${a} needs a value`);
       opt[a.slice(2)] = argv[++i];
     } else if (a.startsWith("--")) throw new UsageError(`unknown flag ${a}`);
@@ -877,10 +885,97 @@ function saveLocalRecord(ep, id, token, thumb) {
 
 const short = (/** @type {any} */ i) => (i?.sha256 ? `${i.sha256.slice(0, 12)} ${i.w}x${i.h}` : "none");
 
+/**
+ * thumbs watch <board> [--seconds N]: a diagnostic. Opens OUR OWN background edit tab of the
+ * board (the operator's tabs are not touched), and for N seconds records the calls that tab
+ * makes to the API and the upload host (method, host kind, path with ids redacted, status)
+ * and whether thumb.<id> is queued, every 5 s. Then closes the tab. Network is enabled on a
+ * same-origin blank page first, so nothing the edit page does on load is missed.
+ */
+async function thumbsWatch(/** @type {Board} */ b, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  const secs = Number(opt.seconds ?? 60);
+  if (!Number.isInteger(secs) || secs < 5 || secs > 600) throw new UsageError("--seconds takes 5..600");
+  const ep = await cdpVersion();
+  if (!ep || ep.notOpera) throw new NeedsLive(`thumbs watch opens a background tab in the running Opera: ${hasOperaCdp() ? "re-run it under `opera-cdp exec --`" : liveRemedy()}`);
+  const before = (await appTargets(ep)).filter((t) => t.kind === "edit" && t.board === b.id).length;
+  const apiHost = new URL(API).host;
+  const imgHost = new URL(IMAGES).host;
+  const idRx = /[0-9a-f]{8}-[0-9a-f-]{27}|eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+  /** @type {{t: number, call?: string, queued?: boolean, visibility?: string}[]} */
+  const log = [];
+  const t0 = Date.now();
+  const at = () => Math.round((Date.now() - t0) / 100) / 10;
+  const cdp = new Cdp(ep.webSocketDebuggerUrl);
+  await cdp.open();
+  /** @type {string | null} */
+  let created = null;
+  /** @type {string[]} sessions on the app's shared worker(s) */
+  const workers = [];
+  try {
+    ({ targetId: created } = await cdp.send("Target.createTarget", { url: NEUTRAL(), background: true }));
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: created, flatten: true });
+    /** @type {Map<string, string>} */
+    const reqs = new Map();
+    // The app's API calls run in its SharedWorker ("pinboards-worker"), not in the page:
+    // observe that too (attach is read-only and activates nothing; detached at the end).
+    const { targetInfos } = await cdp.send("Target.getTargets", {});
+    const origin = new URL(APP).origin;
+    for (const t of targetInfos || []) {
+      if (t.type !== "shared_worker" || !String(t.url).startsWith(origin)) continue;
+      const w = await cdp.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
+      workers.push(w.sessionId);
+      await cdp.send("Network.enable", {}, w.sessionId).catch(() => {});
+    }
+    cdp.on.set("Network.requestWillBeSent", (p, sid) => {
+      if (sid !== sessionId && !workers.includes(sid)) return;
+      let u;
+      try {
+        u = new URL(p.request.url);
+      } catch {
+        return;
+      }
+      const kind = u.host === apiHost ? "api" : /amazonaws\.com$/.test(u.host) ? "s3" : u.host === imgHost ? "images" : null;
+      if (kind && kind !== "images") reqs.set(`${sid}:${p.requestId}`, `${sid === sessionId ? "page" : "worker"} ${p.request.method} ${kind}${u.pathname.replace(idRx, "<id>")}`);
+    });
+    cdp.on.set("Network.responseReceived", (p, sid) => {
+      const r = reqs.get(`${sid}:${p.requestId}`);
+      if (r && p.type !== "Preflight") log.push({ t: at(), call: `${r} ${p.response.status}` });
+    });
+    await cdp.send("Network.enable", {}, sessionId);
+    const ev = async (/** @type {string} */ expression) => (await cdp.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId))?.result?.value;
+    await cdp.send("Page.navigate", { url: `${APP}/edit/${encodeURIComponent(b.id)}/${tokenOf(b)}` }, sessionId);
+    const key = JSON.stringify(`thumb.${b.id}`);
+    for (let s = 0; s < secs; s += 5) {
+      await sleep(5000);
+      const q = await evPoll(ev, `/*opb:watch*/({ queued: localStorage.getItem(${key}) !== null, visibility: document.visibilityState })`);
+      if (q) log.push({ t: at(), queued: q.queued, visibility: q.visibility });
+    }
+    // Leave nothing queued by our visit: off the app first, then clear (as refresh does).
+    await leaveApp(ev, cdp, sessionId);
+    await ev(`/*opb:clear*/localStorage.removeItem(${key})`);
+  } finally {
+    for (const s of workers) await cdp.send("Target.detachFromTarget", { sessionId: s }).catch(() => {});
+    if (created) await cdp.send("Target.closeTarget", { targetId: created }).catch(() => {});
+    cdp.close();
+  }
+  const uploads = log.filter((l) => /^\w+ (POST s3|POST api\/images|PATCH api\/boards)/.test(l.call || ""));
+  const queuedAt = log.filter((l) => l.queued).map((l) => l.t);
+  emit(
+    [
+      `${b.id}\t${b.name}\twatched ${secs} s in our own background edit tab (the operator had ${before} edit tab(s) of it open)`,
+      ...log.map((l) => (l.call ? `${l.t}s\t${l.call}` : `${l.t}s\tthumb.<id> ${l.queued ? "QUEUED" : "absent"}\t${l.visibility}`)),
+      `${uploads.length} upload call(s) from the edit tab itself; thumb.<id> queued at ${queuedAt.length ? `${queuedAt.join(", ")} s` : "no reading"}`,
+    ].join("\n"),
+    { board: b.id, seconds: secs, operatorTabs: before, log, uploads: uploads.length, queuedAt },
+  );
+  return 0;
+}
+
 /** thumbs refresh <board>|--all [--apply] */
 async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
   if (pos[0] === "pending" && pos.length === 1 && !opt.all) return thumbsPending(boards, emit, false);
   if (pos[0] === "clear-pending" && pos.length === 1 && !opt.all) return thumbsPending(boards, emit, true);
+  if (pos[0] === "watch" && pos.length === 2 && !opt.all) return thumbsWatch(resolveBoard(boards, pos[1]), opt, emit);
   if (pos[0] !== "refresh" && pos[0] !== "verify") throw new UsageError("thumbs needs: refresh <board>|--all [--apply], verify <board>|--all, pending, or clear-pending");
   const rest = pos.slice(1);
   if (opt.all ? rest.length : rest.length !== 1) throw new UsageError(`thumbs ${pos[0]} takes <board> or --all`);
@@ -900,6 +995,14 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       const d = await getBoard(b.id);
       if (d.details?.img?.cover) {
         rows.push({ ...row, skipped: "custom cover (the app keeps it instead of a thumbnail)" });
+        continue;
+      }
+      // An open edit page of this board (the operator's) queues the app's own capture on
+      // every load or state change, and any All Pinboards view uploads it: ours would not
+      // last. Listed only: never attached, activated, reloaded or closed.
+      row.openTabs = (await appTargets(ep)).filter((t) => t.kind === "edit" && t.board === b.id).length;
+      if (row.openTabs && !opt.force) {
+        rows.push({ ...row, skipped: `OPEN_TAB: ${row.openTabs} open edit tab(s) of this board; close them and re-run (their own capture would replace ours), or pass --force` });
         continue;
       }
       row.before = await serverThumb(d.details).catch((e) => ({ error: redact(e.message) }));
@@ -954,7 +1057,7 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
     }
   }
   emitThumbs(rows, opt, emit);
-  return rows.some((r) => r.error) ? 1 : 0;
+  return rows.some((r) => r.error || String(r.skipped || "").startsWith("OPEN_TAB")) ? 1 : 0;
 }
 
 function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
@@ -1013,17 +1116,54 @@ function appCache(ep, clear = null, all = false) {
 }
 
 /**
+ * The app's open pages, from Target.getTargets (a list: nothing is attached, activated or
+ * reloaded). Kind and board id only, never a URL: an edit URL carries the board token.
+ * @param {any} ep @returns {Promise<{kind: string, board: string | null, type: string}[]>}
+ */
+async function appTargets(ep) {
+  const cdp = new Cdp(ep.webSocketDebuggerUrl);
+  await cdp.open();
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets", {});
+    const origin = new URL(APP).origin;
+    /** @param {string} u */
+    const sameOrigin = (u) => {
+      try {
+        return new URL(u).origin === origin;
+      } catch {
+        return false;
+      }
+    };
+    return (targetInfos || [])
+      .filter((/** @type {any} */ t) => sameOrigin(t.url))
+      .map((/** @type {any} */ t) => {
+        const seg = new URL(t.url).pathname.split("/");
+        const kind = seg[1] === "edit" || seg[1] === "view" ? seg[1] : !seg[1] ? "overview" : "other";
+        return { kind, board: kind === "edit" || kind === "view" ? seg[2] || null : null, type: String(t.type) };
+      });
+  } finally {
+    cdp.close();
+  }
+}
+
+/**
  * thumbs pending / clear-pending: the app captures waiting for the next overview visit to
  * upload them (ids only), and with `clear` removes them all. Idempotent; read on NEUTRAL.
+ * Also lists the app's open pages (kind, board id, target type), which queue and upload them.
  */
 async function thumbsPending(/** @type {Board[]} */ boards, /** @type {Function} */ emit, /** @type {boolean} */ clear) {
   const ep = await cdpVersion();
   if (!ep || ep.notOpera) throw new NeedsLive(`thumbs ${clear ? "clear-pending" : "pending"} works on the app's storage in the running Opera: ${hasOperaCdp() ? "re-run it under `opera-cdp exec --`" : liveRemedy()}`);
+  const tabs = await appTargets(ep);
   const c = await appCache(ep, null, clear);
   if (clear) audit = { verb: "thumbs clear-pending", board: "*", ids: c.ids, counts: { cleared: c.ids.length } };
   const names = new Map(boards.map((b) => [b.id, b.name]));
   const list = c.ids.map((id) => `${id}\t${names.get(id) ?? "(not a listed board)"}`).join("\n");
-  emit(`${clear ? `cleared ${c.ids.length}` : `${c.ids.length} pending`} app thumbnail(s)${c.ids.length ? ":" : ""}\n${list}`.trimEnd(), clear ? { cleared: c.ids, left: c.left } : { pending: c.ids, api: c.api });
+  const open = tabs.map((t) => `open ${t.kind}${t.board ? ` ${t.board}` : ""} (${t.type})`).join("\n");
+  emit(
+    `${clear ? `cleared ${c.ids.length}` : `${c.ids.length} pending`} app thumbnail(s)${c.ids.length ? ":" : ""}\n${list}\n${open}`.replace(/\n+/g, "\n").trimEnd(),
+    clear ? { cleared: c.ids, left: c.left, open: tabs } : { pending: c.ids, api: c.api, open: tabs },
+  );
   return clear && c.left ? 1 : 0;
 }
 
@@ -1068,9 +1208,21 @@ async function thumbsVerify(/** @type {Board[]} */ targets, /** @type {Record<st
             : "stale";
     rows.push({ board: b.id, name: b.name, uploaded: c.sha256, uploadedAt: c.at, served, state });
   }
+  // An overwrite with the board's edit page open names the likely writer. A list only, and
+  // only when Opera's CDP is reachable (verify itself needs no live Opera).
+  if (rows.some((r) => r.state === "overwritten")) {
+    const ep = await cdpVersion().catch(() => null);
+    const tabs = ep && !ep.notOpera ? await appTargets(ep).catch(() => null) : null;
+    for (const r of rows) {
+      if (r.state !== "overwritten" || !tabs) continue;
+      r.openTabs = tabs.filter((t) => t.kind === "edit" && t.board === r.board).length;
+      if (r.openTabs) r.state = "overwritten-open-tab";
+    }
+  }
   const say = {
     verified: "verified",
     pending: "pending (inside the CDN's cache lifetime)",
+    "overwritten-open-tab": "OVERWRITTEN (open tab): the board's edit page is open in Opera, and the app's own capture of it replaced ours; close that tab, then refresh again",
     overwritten: "OVERWRITTEN by another upload (neither ours nor the one before it): likely the app's own capture from a later edit-page visit, uploaded by an All Pinboards visit; `thumbs pending` lists queued ones",
     stale: "STALE: the CDN still serves the old image well past its cache lifetime",
     unknown: "unknown",

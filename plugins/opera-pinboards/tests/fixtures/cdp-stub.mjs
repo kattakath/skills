@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
  *   local?: any,              // the saveRemotePinboard step's answer; default {saved, readBack: true}
  *   queued?: string[],        // board ids with an app capture queued (thumb.<id>); mutated
  *   sticky?: string[],        // ids whose thumb.<id> comes back after a removal (an app still writing)
+ *   tabs?: string[],          // the operator's open app pages, as URLs (Target.getTargets)
  *   onLocal?: (args: any) => void, // the {id, token, thumb} that step was given
  * }} Scene
  */
@@ -50,6 +51,8 @@ export function attachCdp(server, scene) {
         }
         case "Target.attachToTarget":
           return ok({ sessionId: `S-${m.params.targetId}` });
+        case "Target.getTargets":
+          return ok({ targetInfos: (sc.tabs || []).map((url, i) => ({ targetId: `OP${i}`, type: "page", url, attached: false })) });
         case "Target.closeTarget":
           open.delete(m.params.targetId);
           return ok({ success: true });
