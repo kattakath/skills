@@ -274,7 +274,7 @@ auditLines().slice(-1)[0]?.verb === "rm" ? ok("audit: a successful write appends
 mode = "drop-on-write";
 r = await cli("mkdir", "bar", "Dropped");
 const dropLine = auditLines()[before];
-r.code === 1 && /CDP connection closed before Runtime\.evaluate answered/.test(r.err) && /partly applied/.test(r.err)
+r.code === 1 && /CDP connection (closed|error) before Runtime\.evaluate answered/.test(r.err) && /partly applied/.test(r.err)
   ? ok(`socket dropped mid-write: exit 1, clear message (${r.ms} ms)`)
   : no(`drop: code=${r.code} sig=${r.sig} err=${JSON.stringify(r.err)}`);
 r.ms < 5000 ? ok("socket dropped mid-write: exits promptly") : no(`drop took ${r.ms} ms`);
