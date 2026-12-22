@@ -32,6 +32,6 @@ mkdir -p "$S/elsewhere"
 ln -s "$(cd "${bin%/*}" && pwd)/${bin##*/}" "$S/elsewhere/opera-bookmarks"
 out=$(PATH="$S/path:$S/tools" /bin/sh "$S/elsewhere/opera-bookmarks" version)
 real_lib="$(cd "${bin%/*}/../lib" && pwd)"
-case "$out" in "path ${real_lib%/lib}/bin/../lib/cli.mjs version") ;; *) echo "FAIL symlink: $out"; fail=1 ;; esac
+case "$out" in "path ${real_lib%/lib}/scripts/../lib/cli.mjs version") ;; *) echo "FAIL symlink: $out"; fail=1 ;; esac
 [ "$fail" = 0 ] && echo "5/5 launcher node cases pass"
 exit "$fail"
