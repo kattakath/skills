@@ -87,6 +87,11 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 
 - A search or read (grep, rg, git, cat with no redirect) passes, and so do this plugin's own
   source and `.md` files.
+- **One named exemption from iii, for a Write/Edit only:** a file whose path ends in
+  `/packages/opera-pinboard-check.mjs`, nix-config's read-only Pinboards style canary, which
+  needs hover (`Input.dispatchMouseEvent`) and Tab (`Input.dispatchKeyEvent`) for its
+  layout-shift and Tab-reach benchmark (operator's choice, 2026-12-22). The same code from
+  the shell or an MCP input is still denied; so is any other path holding it.
 - Golden cases: `tests/fixtures/guard-cases.tsv` plus settings cases in `tests/guard-cases.js`,
   through the real hook entry.
 - The shell splitter is a copy of opera-bookmarks' guard: a plugin installs as its own

@@ -38,6 +38,16 @@ for (const line of fs.readFileSync(path.join(__dirname, "fixtures", "guard-cases
 const curl = { tool_name: "Bash", tool_input: { command: "curl https://pinboard.opera-api.com/v1/boards/x" } };
 expect("config: guard off", "allow", run(curl, { OPERA_PINBOARDS_GUARD_ENABLE: "false" }));
 expect("config: a custom api.base host is guarded too", "deny", run({ tool_name: "Bash", tool_input: { command: "curl https://pinboards.example.invalid/v1/items" } }, { OPERA_PINBOARDS_API: "https://pinboards.example.invalid/v1" }));
+// (iii)'s one named exemption: nix-config's style canary (hover + Tab benchmark)
+const cdpPinboard = "const u = 'https://pinboard.opera.com/edit/x'; send('Input.dispatchMouseEvent', {}); send('Input.dispatchKeyEvent', {}); send('Runtime.evaluate', {});";
+const write = (/** @type {string} */ file_path) => ({ tool_name: "Write", tool_input: { file_path, content: cdpPinboard } });
+expect("canary: Write of packages/opera-pinboard-check.mjs holding CDP + pinboard", "allow", run(write("/r/nix-config/packages/opera-pinboard-check.mjs")));
+expect("canary: Edit of the canary too", "allow", run({ tool_name: "Edit", tool_input: { file_path: "/r/nix-config/packages/opera-pinboard-check.mjs", old_string: "a", new_string: cdpPinboard } }));
+expect("canary: any other path holding the same code is denied", "deny", run(write("/r/nix-config/packages/other-check.mjs")));
+expect("canary: a lookalike name is denied", "deny", run(write("/r/x/packages/opera-pinboard-check.mjs.bak")));
+expect("canary: the name outside packages/ is denied", "deny", run(write("/r/x/opera-pinboard-check.mjs")));
+expect("canary: the same code from the shell is still denied", "deny", run({ tool_name: "Bash", tool_input: { command: `node -e "${cdpPinboard.replace(/'/g, "\\'")}"` } }));
+
 expect("garbage input passes", "allow", (() => {
   const r = spawnSync(process.execPath, [GUARD, "pre"], { input: "not json", encoding: "utf8", env });
   return { got: r.status === 0 ? "allow" : `exit ${r.status}`, r };
