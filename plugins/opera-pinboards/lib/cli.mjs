@@ -14,12 +14,12 @@
 //   DELETE /items/<id>              Bearer board token
 //   POST   /images/<itemId> {extension}  -> S3 presigned POST {url, fields}; then
 //                                   img.src = fields.Key. JPEG and PNG only.
-//   A BOARD thumbnail is Opera's own tab snapshot (opr.pinboardPrivate.getSnapshot, inside
-//   the app's page), cached as localStorage `thumb.<id>`; the app's overview uploads it
-//   (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}) AND updates Opera's local
-//   pinboard record (saveRemotePinboard). `thumbs refresh` takes the snapshot in a
-//   background target, then makes those same writes itself; the image is served at
-//   api.images.
+//   The APP's board thumbnail is Opera's own tab snapshot (opr.pinboardPrivate.getSnapshot,
+//   inside the app's page, ~582x341), cached as localStorage `thumb.<id>`; the app's
+//   overview uploads it (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}) AND
+//   updates Opera's local pinboard record (saveRemotePinboard). `thumbs refresh` takes a
+//   sharper screenshot (THUMB_W) in a background target, then makes those same writes
+//   itself; the image is served at api.images.
 //
 // ONE SOURCE for boards: the bookmarks under Opera's `pinboard` root, read with
 // `opera-bookmarks ls pinboard --json` (works without CDP). Each is
@@ -735,6 +735,34 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
 const THUMB_WAIT_MS = Number(process.env.OPERA_PINBOARDS_THUMB_WAIT_MS || 60000);
 const SETTLE_MS = Number(process.env.OPERA_PINBOARDS_THUMB_SETTLE_MS ?? 1500);
 const MARKER = String(V["thumbs.marker"] || "");
+/**
+ * The uploaded thumbnail: 964x565 PNG, the app's own 582:341 aspect at about the overview
+ * tile's device pixels (~481 CSS px at DPR 2). Operator's choice, 2026-12-22: Opera's
+ * getSnapshot is fixed at ~582x341 whatever the device scale or viewport (measured), so the
+ * capture is Page.captureScreenshot of our background tab (measured 739 KB here vs 322 KB).
+ */
+const THUMB_W = 964;
+const THUMB_H = Math.round((THUMB_W * 341) / 582);
+
+/**
+ * The page area to capture, in CSS px: the wall between v17's side rails (`bar` each side;
+ * 0 = no rails, no crop), top-anchored at the 582:341 aspect; if the window is too short for
+ * that, the full height and a centred width. `scale` makes the output THUMB_W wide.
+ * @param {{vw: number, vh: number, dpr: number, bar: number}} l
+ */
+function thumbClip(l) {
+  const bar = l.bar > 0 && l.bar * 2 < l.vw ? l.bar : 0;
+  let width = l.vw - 2 * bar;
+  let height = (width * 341) / 582;
+  let x = bar;
+  if (height > l.vh) {
+    height = l.vh;
+    width = (height * 582) / 341;
+    x = (l.vw - width) / 2;
+  }
+  // Page.captureScreenshot's output is clip.width x scale x devicePixelRatio (measured).
+  return { x, y: 0, width, height, scale: THUMB_W / (width * (l.dpr || 1)), rails: bar };
+}
 
 /**
  * Run `fn` with a session on a BACKGROUND target at `url` that this process creates and
@@ -778,16 +806,17 @@ async function evPoll(ev, expr) {
 }
 
 /**
- * Opera's own snapshot of the board's edit page (<app>/edit/<id>/<token>, built here and
- * never printed), the way the app takes it (opr.pinboardPrivate.getSnapshot), but only
- * once the page is ready, which the app's 1 s debounce does not wait for:
+ * A screenshot of the board's edit page (<app>/edit/<id>/<token>, built here and never
+ * printed) in our background tab (Page.captureScreenshot, THUMB_W x THUMB_H PNG, v17's side
+ * rails cut off: thumbClip), but only once the page is ready, which the app's own 1 s
+ * debounced capture does not wait for:
  * - every <img> that intersects the viewport (what the snapshot shows) complete with
  *   naturalWidth > 0, at least one of them, and thumbs.marker set on <html> when
  *   configured, all stable for 3 readings. The page virtualises its pin list (measured live:
  *   16 of a board's 220 pin images were in the DOM), so a count of pins is not a target,
  *   and nothing is scrolled;
- * - no snapshot -> one retry with Emulation.setFocusEmulationEnabled (reported);
- * - measured in the page (16x16 grid; <= 2 colours is blank).
+ * - measured in the page (16x16 grid; <= 2 colours is blank), plus the luminance of the
+ *   output's top row (mean, sd), which excludes the rails because they are cut off.
  * Then the app's own cache `thumb.<id>` is removed in this tab, so our visit leaves no
  * half-loaded capture behind for the overview to upload later.
  * @param {any} ep @param {{id: string}} b @param {string} token @param {number} want
@@ -799,8 +828,7 @@ function captureBoard(ep, b, token, want) {
       return { ready: document.readyState, n: a.length, loaded: a.filter((i) => i.complete && i.naturalWidth > 0).length,
         broken: a.filter((i) => i.complete && !i.naturalWidth).length, pending: a.filter((i) => !i.complete).length,
         marker: !m || (!!document.documentElement && getComputedStyle(document.documentElement).getPropertyValue(m).trim() !== ""),
-        edit: location.pathname.split("/")[1] === "edit",
-        snap: !!(window.opr && opr.pinboardPrivate && opr.pinboardPrivate.getSnapshot) }; })()`;
+        edit: location.pathname.split("/")[1] === "edit" }; })()`;
     let stable = 0;
     /** @type {any} */
     let st = null;
@@ -819,29 +847,33 @@ function captureBoard(ep, b, token, want) {
       }
       await sleep(SETTLE_MS / 3);
     }
-    if (!st.snap) throw new Error("this Opera's Pinboards page has no opr.pinboardPrivate.getSnapshot: the thumbnail cannot be captured");
     await sleep(SETTLE_MS); // past the app's own 1 s debounced capture
-    const SNAP = `/*opb:snap*/new Promise((res) => { const t = setTimeout(() => res(null), 20000);
-      opr.pinboardPrivate.getSnapshot({ clearCache: true }, (r) => { clearTimeout(t); res(r && r.url ? r.url : null); }); })`;
-    let focusEmulation = false;
-    let dataUrl = await ev(SNAP, true);
-    if (!dataUrl) {
-      focusEmulation = true;
-      await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
-      await sleep(SETTLE_MS);
-      dataUrl = await ev(SNAP, true);
-    }
-    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/"))
-      throw new Error(`getSnapshot returned no image in a background tab${focusEmulation ? " (also not with focus emulation)" : ""}`);
+    // Where the wall is: v17's side rails (--pb-bar, Default layout only) are cut off. The
+    // width is resolved by the browser (a hidden probe inside <main>, removed at once), so a
+    // rem or calc() value works too. No Default layout, or no --pb-bar: no crop.
+    const lay = await ev(`/*opb:layout*/(() => { const main = document.querySelector("main.default-layout"); let bar = 0;
+      if (main) { const d = document.createElement("div"); d.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;width:var(--pb-bar,0px)";
+        main.appendChild(d); bar = d.getBoundingClientRect().width; d.remove(); }
+      return { vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, bar, scrollY }; })()`);
+    if (!lay?.vw) throw new Error("could not read the board page's size");
+    const { rails, ...clip } = thumbClip(lay);
+    const shot = await cdp.send("Page.captureScreenshot", { format: "png", clip: { ...clip, y: clip.y + Number(lay.scrollY || 0) } }, sessionId);
+    if (!shot?.data) throw new Error("Page.captureScreenshot returned no image in the background tab");
+    const dataUrl = `data:image/png;base64,${shot.data}`;
     const look = await ev(
       `/*opb:analyse*/new Promise((res) => { const im = new Image();
       im.onload = () => { const c = document.createElement("canvas"); c.width = 16; c.height = 16; const x = c.getContext("2d");
         x.drawImage(im, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; const s = new Set();
         for (let i = 0; i < d.length; i += 4) s.add((d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4));
-        res({ w: im.naturalWidth, h: im.naturalHeight, distinct: s.size }); };
+        const t = document.createElement("canvas"); t.width = im.naturalWidth; t.height = 1; const tx = t.getContext("2d");
+        tx.drawImage(im, 0, 0, im.naturalWidth, 1, 0, 0, im.naturalWidth, 1); const r = tx.getImageData(0, 0, im.naturalWidth, 1).data;
+        let sum = 0, sq = 0, n = 0; for (let i = 0; i < r.length; i += 4) { const l = 0.2126 * r[i] + 0.7152 * r[i + 1] + 0.0722 * r[i + 2]; sum += l; sq += l * l; n++; }
+        const m = sum / n; res({ w: im.naturalWidth, h: im.naturalHeight, distinct: s.size, top: { mean: Math.round(m * 10) / 10, sd: Math.round(Math.sqrt(Math.max(0, sq / n - m * m)) * 10) / 10 } }); };
       im.onerror = () => res(null); im.src = ${JSON.stringify(dataUrl)}; })`,
       true,
     );
+    if (look && (Math.abs(look.w - THUMB_W) > 2 || Math.abs(look.h - THUMB_H) > 2))
+      throw new Error(`the capture is ${look.w}x${look.h}, not the ${THUMB_W}x${THUMB_H} asked for; nothing uploaded`);
     // Leave the app BEFORE clearing: its own capture (1 s after the board state settles, no
     // image wait) writes thumb.<id> again for as long as the page lives, and the next All
     // Pinboards visit uploads it over ours. A same-origin page that runs no app code is safe.
@@ -850,7 +882,7 @@ function captureBoard(ep, b, token, want) {
     if (await ev(`/*opb:clear*/(() => { localStorage.removeItem(${key}); return localStorage.getItem(${key}) !== null; })()`))
       throw new Error("could not clear the app's own pending thumbnail (thumb.<id>)");
     const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
-    return { buf, dataUrl, focusEmulation, distinct: Number(look?.distinct ?? 0), images: st.loaded };
+    return { buf, dataUrl, distinct: Number(look?.distinct ?? 0), images: st.loaded, rails, topRow: look?.top ?? null, viewport: { w: lay.vw, h: lay.vh, dpr: lay.dpr } };
   });
 }
 
@@ -1013,7 +1045,7 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       }
       const cap = await captureBoard(ep, b, tokenOf(b), want);
       const info = imageInfo(cap.buf);
-      Object.assign(row, { captured: info, focusEmulation: cap.focusEmulation, distinct: cap.distinct, images: cap.images });
+      Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, rails: cap.rails, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images });
       if (!info.kind) throw new Error("the snapshot is not PNG or JPEG");
       if (cap.distinct <= 2) throw new Error(`the snapshot is blank (${cap.distinct} colour(s) on a 16x16 grid); nothing uploaded`);
       if (!opt.apply) {
@@ -1066,7 +1098,7 @@ function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record
       ? `${r.board}\t${r.name}\tskipped: ${r.skipped}`
       : r.error && !r.captured
         ? `${r.board}\t${r.name}\tFAILED: ${r.error}`
-        : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.focusEmulation ? " (focus emulation)" : ""}` +
+        : `${r.board}\t${r.name}\tbefore ${short(r.before)}\tcaptured ${short(r.captured)}${r.rails ? ` (rails ${r.rails} px cut)` : ""}` +
           (r.verified
             ? `\tafter ${short(r.after)}\tverified`
             : r.error

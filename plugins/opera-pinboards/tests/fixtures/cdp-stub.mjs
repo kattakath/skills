@@ -6,7 +6,9 @@ import { createHash } from "node:crypto";
 /**
  * @typedef {{
  *   states: any[],            // successive /*opb:state*\/ answers; the last one repeats
- *   snap: (string|null)[],    // successive getSnapshot answers (data URLs or null)
+ *   snap: (string|null)[],    // successive Page.captureScreenshot answers (data URLs or null)
+ *   layout?: {vw: number, vh: number, dpr: number, bar: number, scrollY: number}, // the page's size and rail width
+ *   look?: Record<string, any>, // overrides of the in-page analysis {w, h, distinct, top}
  *   distinct: number,         // the analyse step's colour count
  *   throwOn?: string,         // a step whose evaluate reports an exception
  *   navigations?: number,     // state polls that fail as a navigation would (context destroyed)
@@ -56,8 +58,10 @@ export function attachCdp(server, scene) {
         case "Target.closeTarget":
           open.delete(m.params.targetId);
           return ok({ success: true });
-        case "Emulation.setFocusEmulationEnabled":
-          return ok({});
+        case "Page.captureScreenshot": {
+          const d = sc.snap[Math.min(pi++, sc.snap.length - 1)];
+          return ok(d ? { data: d.slice(d.indexOf(",") + 1) } : {});
+        }
         case "Page.navigate":
           nav.set(m.sessionId, m.params.url);
           return ok({ frameId: "F" });
@@ -70,8 +74,8 @@ export function attachCdp(server, scene) {
             return send({ id: m.id, error: { message: "Execution context was destroyed." } });
           }
           if (step === "state") return v(sc.states[Math.min(si++, sc.states.length - 1)]);
-          if (step === "snap") return v(sc.snap[Math.min(pi++, sc.snap.length - 1)]);
-          if (step === "analyse") return v({ w: 0, h: 0, distinct: sc.distinct });
+          if (step === "layout") return v(sc.layout ?? { vw: 1452, vh: 861, dpr: 2, bar: 0, scrollY: 0 });
+          if (step === "analyse") return v({ w: 964, h: 565, distinct: sc.distinct, top: { mean: 200, sd: 3 }, ...(sc.look || {}) });
           if (step === "loaded") return v("complete");
           if (step === "where") return v(/location\.href/.test(String(m.params.expression)) ? `${nav.get(m.sessionId) ?? ""}|complete` : "complete");
           if (step === "cache") {
