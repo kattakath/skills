@@ -1,0 +1,10 @@
+{"content":{"documentId":"DOC-ID-EXAMPLE","revisionId":"REV-EXAMPLE","tabs":[{"documentTab":{"body":{"content":[
+{"endIndex":1,"sectionBreak":{}},
+{"startIndex":1,"endIndex":15,"paragraph":{"elements":[{"startIndex":1,"endIndex":15,"textRun":{"content":"Example Title\n","textStyle":{}}}],"paragraphStyle":{"namedStyleType":"HEADING_1"}}},
+{"startIndex":15,"endIndex":16,"paragraph":{"elements":[{"startIndex":15,"endIndex":16,"textRun":{"content":"\n","textStyle":{}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT"}}},
+{"startIndex":16,"endIndex":30,"paragraph":{"elements":[{"startIndex":16,"endIndex":17,"textRun":{"content":"","textStyle":{"foregroundColor":{}}}},{"startIndex":17,"endIndex":30,"textRun":{"content":"┌──────────┐\n","textStyle":{"fontSize":{"magnitude":9,"unit":"PT"},"weightedFontFamily":{"fontFamily":"Roboto Mono","weight":400}}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT"}}},
+{"startIndex":30,"endIndex":43,"paragraph":{"elements":[{"startIndex":30,"endIndex":43,"textRun":{"content":"└──────────┘\n","textStyle":{"fontSize":{"magnitude":9,"unit":"PT"},"weightedFontFamily":{"fontFamily":"Roboto Mono","weight":400}}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT"}}},
+{"startIndex":43,"endIndex":56,"paragraph":{"elements":[{"startIndex":43,"endIndex":56,"textRun":{"content":"Body text in\n","textStyle":{}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT"}}},
+{"startIndex":56,"endIndex":68,"paragraph":{"elements":[{"startIndex":56,"endIndex":60,"textRun":{"content":"mix ","textStyle":{}}},{"startIndex":60,"endIndex":68,"textRun":{"content":"inline\n","textStyle":{"weightedFontFamily":{"fontFamily":"Roboto Mono","weight":400}}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT"}}},
+{"startIndex":68,"endIndex":81,"paragraph":{"elements":[{"startIndex":68,"endIndex":81,"textRun":{"content":"echo restyled\n","textStyle":{"weightedFontFamily":{"fontFamily":"JetBrains Mono","weight":400}}}}],"paragraphStyle":{"namedStyleType":"NORMAL_TEXT","lineSpacing":100}}}
+]},"documentStyle":{}},"tabProperties":{"index":0,"tabId":"t.0","title":"Tab 1"}}],"title":"Example"}}

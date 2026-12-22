@@ -176,5 +176,24 @@ hooks = json.loads((HERE.parent / "hooks" / "hooks.json").read_text(encoding="ut
 h = hooks["hooks"]["PreToolUse"][0]
 check(h["matcher"] == "^mcp__.+__drive_create_file$" and h["hooks"][0]["onFailure"] == "block" and h["hooks"][0]["args"][0].endswith("/doc-gate.py"), "hooks.json: drive_create_file, onFailure block, runs doc-gate.py")
 
+# ---- doc_style.py: the post-import code-block styling batch -----------------------------
+STYLE_PY = SKILL / "scripts" / "doc_style.py"
+r = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(FIX / "read-doc.json")], capture_output=True, text=True)
+out = json.loads(r.stdout) if r.returncode == 0 else {}
+reqs = out.get("requests", [])
+ranges = [(q["updateTextStyle"]["range"]["startIndex"], q["updateTextStyle"]["range"]["endIndex"]) for q in reqs if "updateTextStyle" in q]
+check(r.returncode == 0 and "2 code block(s) -> 4 request(s)" in r.stderr, "doc_style: runs under -I, 2 blocks -> 4 requests")
+check(ranges == [(16, 43), (68, 81)], "doc_style: consecutive code paragraphs merge; a mixed inline-code paragraph is left alone")
+check(all(q["updateTextStyle"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "JetBrains Mono", "weight": 400}
+          and q["updateTextStyle"]["fields"] == "weightedFontFamily" for q in reqs if "updateTextStyle" in q),
+      "doc_style: the family always carries weight 400 (a bare family erases bold)")
+check(all(q["updateParagraphStyle"]["paragraphStyle"] == {"lineSpacing": 100} for q in reqs if "updateParagraphStyle" in q),
+      "doc_style: lineSpacing 100 on every block")
+check(out.get("documentId") == "DOC-ID-EXAMPLE" and out.get("writeControl") == {"requiredRevisionId": "REV-EXAMPLE"},
+      "doc_style: documentId and requiredRevisionId come from the read")
+bare = json.dumps(json.loads((FIX / "read-doc.json").read_text(encoding="utf-8"))["content"])
+r2 = subprocess.run([sys.executable, "-I", str(STYLE_PY), "-"], input=bare, capture_output=True, text=True)
+check(r2.returncode == 0 and json.loads(r2.stdout)["requests"] == reqs, "doc_style: a bare documents.get (no connector wrapper) reads the same, from stdin")
+
 print(f"{n - fail}/{n} house-style gate cases pass")
 sys.exit(1 if fail else 0)
