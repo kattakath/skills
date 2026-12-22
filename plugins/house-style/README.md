@@ -49,18 +49,19 @@ keeping a copy.
 
   | Measure | Value |
   |---|---|
-  | Font | Roboto Mono, 7.201 pt advance |
-  | Columns before a wrap | **82** fit, 84 wrap → the doc width **78** (4-column margin), kept in brain-signals' `diagram-spec.json` |
-  | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all fall back to Courier New **at the same 7.201 advance**: aligned |
+  | Font as imported | Roboto Mono, which has **no box glyphs**: on screen the fallback `─` is wider than a letter, so boxes break |
+  | Font after `doc_style.py` | **JetBrains Mono 400**, 9 pt (5.4 pt advance), `lineSpacing` 100 |
+  | Columns before a wrap | **82** fit, 84 wrap (styled and unstyled alike) → the doc width **78** (4-column margin), kept in brain-signals' `diagram-spec.json` |
+  | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all drawn by JetBrains Mono itself: aligned, solid boxes |
   | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console` and `mermaid` alike, so Markdown cannot remove it |
 
   A Doc that shipped with broken diagrams had been drawn to the terminal's 80 columns with
   no check at all, which is why the gate exists.
-- **Known gap, kept on purpose:** the connector's Docs server answers "Document not found or
-  unavailable" for every Doc, including a hand-made one (2026-11-28). Its scope covers all
-  Docs, so the cause is the account's existing grant, which the operator keeps as it is. So
-  `docs_update_doc` cannot apply the house fonts and colours, and the Doc keeps Google's
-  default styles. The PDF is the styled output.
+- **Code-block styling** (2026-12-22): `docs_read_doc` and `docs_update_doc` both work on a
+  Doc the connector made. `doc_style.py` builds the one batch (JetBrains Mono 400 and
+  `lineSpacing` 100 on every code block, guarded by the read's `requiredRevisionId`); the
+  agent makes the two calls. Headings and body keep Google's import styles, so the PDF is
+  still the fully styled output.
 - **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
   nothing else; every diagram character comes from one font at one width; no table that fits
   on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).

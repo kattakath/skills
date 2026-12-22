@@ -67,11 +67,13 @@ python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix 
   brain-signals. The gate fails closed without the spec or without `markdownlint-cli2` (PATH,
   a Nix profile, or `$HOUSE_STYLE_MARKDOWNLINT`).
 - **Where 78 comes from (calibration, 2026-12-22):** a test Doc of column rulers and every
-  glyph, exported as PDF (`drive_download_file_content`, `exportMimeType application/pdf`) and
-  read with pdfminer (as `font_probe.py` does). A code block is Roboto Mono (7.201 pt advance)
-  and fits **82 columns**; 84 wrap. The box glyphs fall back to Courier New **at the same 7.201
-  advance**, so the borders line up (two fonts, one width). 78 keeps a 4-column margin. Repeat
-  the calibration if Google changes the code-block font, then change the spec.
+  glyph, styled as below, exported as PDF (`drive_download_file_content`, `exportMimeType
+  application/pdf`) and read with pdfminer (as `font_probe.py` does). The styled code block
+  is JetBrains Mono at 9 pt (5.4 pt advance) and fits **82 columns**; 84 wrap. All 17 glyphs
+  come from JetBrains Mono itself, so the borders line up. The unstyled import (Roboto Mono)
+  also fit 82, so the width holds even if the styling step is missed. 78 keeps a 4-column
+  margin. Repeat the calibration if Google changes the code-block font or size, then change
+  the spec.
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
   language (none, `text`, `plaintext`, `console` and `mermaid` were tried): it is Docs'
   code-block language chip and the Markdown cannot remove it.
@@ -86,22 +88,35 @@ python3 scripts/doc_md.py --check report.doc.md       # what the gate runs; fix 
   - **No other Google connector writes the Doc.** The claude.ai Google Drive connector can be
     signed in to a different account, and kattakath-workspace's hook refuses its writes.
 - **Check the owner** in the reply: it must be the account in the identity config's `owner`.
+- **Style the code blocks, every time, right after the create.** The import draws them in
+  Roboto Mono, which has no box glyphs. On screen the browser's fallback `─` is wider than a
+  letter, so every box breaks. One `docs_update_doc` call fixes it:
+  1. `docs_read_doc` with the new Doc's id. Save the JSON reply as `doc.json` (the script
+     unwraps the connector's `content`).
+  2. `python3 -I scripts/doc_style.py doc.json > batch.json`. For every run of code-block
+     paragraphs it sets `weightedFontFamily` **JetBrains Mono, weight 400** and `lineSpacing`
+     **100**. Measured on screen: the font alone aligns the columns, both together draw solid
+     boxes. It prints the block count to stderr; 0 means there is nothing to send.
+  3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
+     `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
+     kattakath-workspace's write-guard asks for this call (C17): approve it.
+  - The script makes no Google call itself, and a second run is a harmless restyle.
 - **Check the content** with that Markdown export, and look at the first page. Check the
   rendered result, never the API reply.
 - **Never leave a human-read `.md` file in Drive.** The Markdown is an import source; the Doc
   is the deliverable.
 
-### What the Doc does NOT get yet
+### What the Doc does NOT get
 
-- **The house fonts and colours.** An imported Doc carries Google's default styles. Styling it
-  would mean `docs_update_doc`, and **the connector's Docs server reads no Doc at all**:
-  `docs_read_doc` answers "Document not found or unavailable" for every Doc tried, including
-  one made by hand on 2026-11-03 (measured 2026-11-28). The server's scope covers all Docs, so
-  the cause is the account's existing grant, which the operator keeps as it is. So there is no
-  style batch to build: do not hand-style the Doc and do not fall back to a .docx.
+- **The house fonts and colours outside code blocks.** The styling step changes only code
+  blocks; headings and body keep Google's import styles. The same `docs_update_doc` could
+  restyle them, but nothing builds that batch yet: do not hand-style it, and never fall back
+  to a .docx.
 - **Page numbers.** The Docs API has no request that inserts a page-number field.
-- **Two more Docs API traps**, for any edit that does reach a Doc: a font family set without a
-  weight **erases bold**, and a blank line inserted before a list **inherits the bullet**.
+- **The "None" chip** above every code block (above). Markdown cannot remove it.
+- **Two Docs API traps** for any batch: a font family set without a weight **erases bold**
+  (`doc_style.py` always sends weight 400), and a blank line inserted before a list
+  **inherits the bullet**.
 - **When the look matters, make the PDF** (2b) and say so.
 
 ## 2b. PDF
@@ -151,8 +166,8 @@ set. Without a config no author is set.
 ## Limits
 
 - **A Google Doc is a new document each time.** Drive cannot replace an existing Doc's content
-  from Markdown, so the link changes. Say so. `docs_update_doc` (C17) edits only a Doc the
-  Docs server can see, which today is none (above).
+  from Markdown, so the link changes. Say so. `docs_update_doc` (write-guard C17, which asks
+  every time) edits a Doc in place: the styling step uses it.
 - **PDF/UA-1 is strict.** Typst refuses a document that skips a heading level (`##` straight to
   `####`). Fix the Markdown. `--no-ua` writes a tagged PDF without the claim, as a last resort.
 - **Changing the style means changing `style.json`** (or the package's `document.typ` for PDF

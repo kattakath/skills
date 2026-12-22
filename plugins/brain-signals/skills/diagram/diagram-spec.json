@@ -14,7 +14,7 @@
     "content": "every node and edge is something verified; a plausible but unverified diagram is worse than none"
   },
   "glyphs": "─│┌┐└┘├┤┬┴┼▼▲►◄→←",
-  "glyphs_evidence": "measured 2026-12-22: in a Google Doc code block all 17 fall back to Courier New at Roboto Mono's 7.201 pt advance, and in house-style's PDF all 17 come from JetBrains Mono at 4.8 pt, so borders align on both. Any other character in a diagram must be printable ASCII. mermaid-ascii itself emits a subset (─│┌┐└┘├┬▼◄ seen).",
+  "glyphs_evidence": "measured 2026-12-22: in a Google Doc code block styled by house-style's doc_style.py (JetBrains Mono 400) all 17 are drawn by JetBrains Mono at its 5.4 pt advance, and in house-style's PDF all 17 come from JetBrains Mono at 4.8 pt, so borders align on both. (Docs' unstyled import uses Roboto Mono, which lacks them: on screen the fallback is wider and boxes break.) Any other character in a diagram must be printable ASCII. mermaid-ascii itself emits a subset (─│┌┐└┘├┬▼◄ seen).",
   "surfaces": {
     "terminal": {
       "max_cols": 80,
@@ -22,7 +22,7 @@
     },
     "doc": {
       "max_cols": 78,
-      "evidence": "measured 2026-12-22: a native Google Doc code block fits 82 columns (Roboto Mono, Letter, 1 in margins); 84 wrap. 78 keeps a 4-column margin."
+      "evidence": "measured 2026-12-22 (PDF export, pdfminer): a native Google Doc code block, Letter with 1 in margins, fits 82 columns and wraps at 84, both as imported (Roboto Mono) and as styled by house-style (JetBrains Mono 400, 9 pt, 5.4 pt advance). 78 keeps a 4-column margin."
     },
     "pdf": {
       "max_cols": 97,
