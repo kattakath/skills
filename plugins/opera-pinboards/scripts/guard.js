@@ -11,7 +11,7 @@
  *     (iii) ad-hoc CDP pinboard code: CDP (a DevTools WebSocket, Runtime.evaluate,
  *           Input.dispatch…) aimed at Pinboards, or any read of the app's `user_token`.
  *   A search or read (grep, rg, git, cat with no redirect, …) passes, and so do edits to this
- *   plugin's own source and to .md files.
+ *   plugin's own source, to .md files, and to nix-config's style canary (CANARY below).
  *
  * A deny exits 2 with the reason on stderr (this repo's convention for a blocking guard).
  * Anything else exits 0 with no output. Deterministic: a command hook, not a prompt hook.
@@ -28,6 +28,13 @@ const CLI = "opera-pinboards";
 const CDP_WS = /ws:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/devtools\//;
 const CDP_CALL = /\b(Runtime\.evaluate|Input\.dispatch\w+|Target\.(createTarget|attachToTarget)|webSocketDebuggerUrl|\/json\/(list|new|activate))\b/;
 const USER_TOKEN = /\buser_token\b/;
+/**
+ * The one named exemption from (iii) for a WRITE: nix-config's read-only Pinboards style
+ * canary, which drives hover (Input.dispatchMouseEvent) and Tab (Input.dispatchKeyEvent) for
+ * its layout-shift and Tab-reach benchmark. Operator's choice, 2026-12-22. Write/Edit only:
+ * shell commands and MCP inputs are judged as before.
+ */
+const CANARY = /\/packages\/opera-pinboard-check\.mjs$/;
 const SAFE_READERS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "cat", "less", "head", "tail", "wc", "ls", "diff", "glab"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 const WRAPPERS = new Set(["env", "sudo", "command", "exec", "nice", "nohup", "time", "timeout", "xargs"]);
@@ -228,7 +235,7 @@ function pre(input, cfg) {
     if (isProtected(p)) return `opera-pinboards' own state (backups, audit log) is written only by \`${CLI}\`.`;
     const text = [ti.content, ti.new_string, ti.new_source, ...(Array.isArray(ti.edits) ? ti.edits.map((/** @type {any} */ e) => e.new_string) : [])].join("\n");
     const what = adHoc(text, hosts);
-    if (what && !/\.(md|markdown|txt)$/i.test(p) && !p.includes("/plugins/opera-pinboards/"))
+    if (what && !/\.(md|markdown|txt)$/i.test(p) && !p.includes("/plugins/opera-pinboards/") && !CANARY.test(p))
       return `this file would hold ${what}. Use \`${CLI}\` verbs (${VERBS}); see the opera-pinboards skill.`;
     return null;
   }
