@@ -40,6 +40,9 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
   everywhere.
 - **A Doc is native:** `drive_create_file` with `textContent` and `text/markdown` (G1). Never a
   .docx, never a human-read .md in the Drive folder (G2/G3). A PDF may be uploaded as bytes.
+  The whole Doc route (prepare, create, style the code blocks, the HTML-export check, and
+  revise by create → verify → relink → retire) has ONE home: the `house-style` plugin's
+  skill, § 2a. This plugin guards the route; it does not restate it.
 - **Every one is a DENY, never an ask,** because an ask is approved silently under bypass
   (below). **Measured 2026-11-28 on CLI 2.1.323:**
   - Setup: `claude -p --permission-mode bypassPermissions` with this plugin and a mock MCP

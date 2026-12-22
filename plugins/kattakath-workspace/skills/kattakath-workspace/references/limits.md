@@ -44,6 +44,10 @@ Each measurement carries its value, the surface it was taken on, and the date.
   threads). Without the flag nothing was cut off; the text differed in whitespace and line
   breaks only (on one Doc, 1,105 non-breaking spaces became plain). Emoji: none in the
   sample, so untested.
+- **Reading is not verifying a render.** To check that a Doc imported from Markdown rendered,
+  use its HTML export (`exportMimeType` `text/html`) and house-style's `doc_check.py`
+  (`house-style` § 2a). The Markdown views escape markup (`\*\*`, `\#`) and mis-decode
+  emoji, so they report defects the Doc does not have.
 - **`docs_read_doc` adds nothing for reading.** Its extra bulk is layout, styles and
   positions, which only an edit needs (`editing.md`).
 - **A Google Sheet: never read it through Drive.** Drive renders a sample of every tab; use

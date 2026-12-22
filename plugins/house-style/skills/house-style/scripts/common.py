@@ -84,10 +84,12 @@ def fence_problems(text, surface, width=True):
 
 
 IDENTITY = {}  # "author" -> the file's author property; "owner" -> the account expected to own a Google Doc
+CONFIG = {}  # "docs_parent" -> the Drive folder id for a new Doc when the caller names none
 
 
 def load_config(path=None):
-    """Read the identity from a JSON config. An unknown key is an error, not a silent no-op."""
+    """Read the identity (and the optional docs_parent) from a JSON config. An unknown key is
+    an error, not a silent no-op."""
     if path and not os.path.isfile(path):
         sys.exit(f"no such config: {path}")
     path = path or os.environ.get("HOUSE_STYLE_CONFIG") or os.path.join(
@@ -95,10 +97,12 @@ def load_config(path=None):
     if not os.path.isfile(path):
         return None
     cfg = json.load(open(path, encoding="utf-8"))
-    unknown = (set(cfg) - {"identity"}) | (set(cfg.get("identity", {})) - {"author", "owner"})
+    unknown = (set(cfg) - {"identity", "docs_parent"}) | (set(cfg.get("identity", {})) - {"author", "owner"})
     if unknown:
         sys.exit(f"{path}: unknown key(s): {', '.join(sorted(unknown))}")
     IDENTITY.update(cfg.get("identity", {}))
+    if cfg.get("docs_parent"):
+        CONFIG["docs_parent"] = cfg["docs_parent"]
     return path
 
 
