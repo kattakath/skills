@@ -80,6 +80,8 @@ jobs:
         run: python3 -I scripts/check-version-bump.py "origin/$BASE_REF"
       - name: Runner specs pinned
         run: python3 -I scripts/check-pins.py
+      - name: Plugin dependencies met in-tree
+        run: python3 -I scripts/check-deps.py
       - name: Index up to date
         run: python3 scripts/build-index.py --check
 
@@ -404,6 +406,15 @@ jobs:
       # An unpinned `npx -y foo` / `uvx foo` ships whatever the registry serves today to
       # every user, with no PR here. Dependabot cannot see these specs (it reads manifests,
       # not .mcp.json args or shell launchers), so this gate is the only pin keeper.
+      # A dependency range (`{"name": "x", "version": "^2.1.0"}`) checks only at load time on
+      # a client, where an unmet one leaves the dependent disabled. stable is fast-forwarded
+      # to a whole green main commit, so a commit that meets every range in-tree cannot ship
+      # a dependent ahead of its dependency on either channel.
+      - name: Plugin dependencies met in-tree
+        run: |
+          python3 -I scripts/check-deps.py --self-test
+          python3 -I scripts/check-deps.py
+
       - name: Runner specs pinned
         run: |
           python3 -I scripts/check-pins.py --self-test

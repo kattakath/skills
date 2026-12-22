@@ -153,6 +153,12 @@ report `already at the latest version` while serving stale files — silent and 
 - **`release-tags`** runs on every merge to `main` and gives each new version a
   `<plugin>--v<version>` tag via Claude Code's own `claude plugin tag`. A dependency's version
   RANGE (`{"name": "x", "version": "^1.2"}`) resolves against those tags, not `plugin.json`.
+  A client checks it at load time; an unmet range leaves the dependent **disabled** (shown in
+  `claude plugin list`), and `claude plugin validate` never resolves it. **`Plugin
+  dependencies met in-tree`** (`scripts/check-deps.py`) fails a commit whose own tree misses
+  a range, so raise the dependency's version in the same commit as the dependent's range.
+  `stable` moves as a whole green commit, so that is enough to keep the channels in step.
+  A machine can still lag: its marketplace clone moves only on refresh (§ Shipping a change).
 - Bump by impact: PATCH for fixes and docs, MINOR for new capability, MAJOR when a caller must
   change (a renamed skill, tool or setting).
 
