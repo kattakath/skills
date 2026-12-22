@@ -465,7 +465,11 @@ check(!log.slice(posts).some((l) => l.method !== "GET"), "preview: no write to t
 const ct = cdpStub.calls.find((c) => c.method === "Target.createTarget");
 check(ct?.params?.background === true && String(ct.params.url).startsWith(`${APP}/edit/bbbb-2222/`) && !cdpStub.calls.some((c) => /activate|bringToFront/i.test(c.method)), "the board opens in a BACKGROUND target at its edit URL; nothing is activated");
 check(!steps().includes("scroll") && steps().filter((s) => s === "state").length >= 5 && /getBoundingClientRect/.test(String(cdpStub.calls.find((c) => c.method === "Runtime.evaluate")?.params.expression)), "waits until every image IN VIEW is loaded, stable for 3 readings; never scrolls");
-check(steps().slice(-3).join() === "snap,analyse,clear" && String(cdpStub.calls.filter((c) => c.method === "Runtime.evaluate").at(-1)?.params.expression).includes("thumb.bbbb-2222"), "captures, measures, then clears the app's own thumb.<id> cache");
+const seq = steps().filter((x) => x !== "where");
+const navAt = cdpStub.calls.findIndex((c) => c.method === "Page.navigate");
+const clearAt = cdpStub.calls.findIndex((c) => String(c.params?.expression).startsWith("/*opb:clear*/"));
+check(seq.slice(-3).join() === "snap,analyse,clear" && String(cdpStub.calls[clearAt]?.params.expression).includes("thumb.bbbb-2222"), "captures, measures, then clears the app's own thumb.<id> cache");
+check(navAt >= 0 && navAt < clearAt && cdpStub.calls[navAt].params.url === `${APP}/robots.txt`, "the tab LEAVES the app (same-origin robots.txt) before the clear, so the app cannot queue its own capture again");
 check(cdpStub.open.size === 0 && cdpStub.calls.some((c) => c.method === "Target.closeTarget"), "its own target is closed");
 check(leakFree(r) && !/eyJ/.test(r.stdout), "no edit URL or token printed");
 check(!cdpStub.calls.some((c) => c.method === "Emulation.setFocusEmulationEnabled") && row.focusEmulation === false, "no focus emulation when the snapshot answers");
@@ -488,9 +492,9 @@ const patch = writes.find((l) => l.method === "PATCH" && l.path === "/v1/boards"
 check(r.code === 0 && thumbPost?.body?.type === "thumb" && thumbPost.body.extension === "png" && /^Bearer /.test(thumbPost.auth), "--apply: POST /images {type: thumb} with the board token");
 check(Object.keys(patch?.body || {}).join() === "img" && patch.body.img.thumb === "thumbs/bbbb-2222.png" && beta.details.img.thumb === patch.body.img.thumb, "--apply: PATCH /boards {img: {thumb: <key>}} only");
 check(writes.length === 3 && writes.indexOf(thumbPost) < writes.indexOf(patch), "--apply: exactly the app's writes, in its order (presign, S3, PATCH)");
-check(localArgs?.id === "bbbb-2222" && localArgs.token === TOK.b && localArgs.thumb === "thumbs/bbbb-2222.png" && Object.keys(localArgs).join() === "id,token,thumb" && steps().at(-1) === "local", "--apply: then Opera's local record gets {id, token, thumb} (saveRemotePinboard)");
+check(localArgs?.id === "bbbb-2222" && localArgs.token === TOK.b && localArgs.thumb === "thumbs/bbbb-2222.png" && Object.keys(localArgs).join() === "id,token,thumb" && steps().includes("local"), "--apply: then Opera's local record gets {id, token, thumb} (saveRemotePinboard)");
 const targets = cdpStub.calls.filter((c) => c.method === "Target.createTarget").map((c) => c.params);
-check(targets.length === 2 && targets.every((t) => t.background === true) && targets[1].url === `${APP}/` && cdpStub.open.size === 0, "--apply: both tabs are background targets, both closed");
+check(targets.length === 3 && targets.every((t) => t.background === true) && targets.slice(1).every((t) => t.url === `${APP}/robots.txt`) && !targets.some((t) => t.url === `${APP}/`) && cdpStub.open.size === 0, "--apply: every tab is a background target, all closed; the All Pinboards overview is never loaded (it would upload other boards' queued captures)");
 check(row?.uploaded && row.cdnPending && !row.verified && row.before.sha256 === sha(OLD) && row.after?.sha256 === sha(OLD) && row.local?.readBack === true,"--apply: uploaded and recorded; the CDN still serves the old copy, said so, exit 0; local record read back");
 check(backups().length === bk0 + 1 && steps().includes("clear"), "--apply: backup first; the app's own thumb.<id> cache is cleared");
 check(leakFree(r) && !r.stdout.includes(TOK.b), "--apply: no edit URL or token printed");
@@ -522,6 +526,29 @@ check(r.code === 1 && /Opera's own record was not updated \(this Opera has no/.t
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 9))], distinct: 40, local: { saved: true, readBack: false } };
 r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
 check(r.code === 1 && /reads back a different thumb/.test(r.stderr), "Opera's local record reads back a different thumb: exit 1");
+
+// pending / clear-pending, and refresh leaving nothing of ours queued
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, queued: ["bbbb-2222", "zzzz-9999"] };
+let pr = await run(["thumbs", "pending", "--json"]);
+check(pr.code === 0 && pr.json?.pending?.join() === "bbbb-2222,zzzz-9999", "thumbs pending: ids of the queued app captures, read off the app (no overview)");
+pr = await run(["thumbs", "clear-pending", "--json"]);
+check(pr.code === 0 && pr.json?.cleared?.length === 2 && pr.json.left === 0 && scene.queued?.length === 0, "thumbs clear-pending: removes them all, says which");
+pr = await run(["thumbs", "clear-pending"]);
+check(pr.code === 0 && /cleared 0 app thumbnail/.test(pr.stdout), "thumbs clear-pending: idempotent");
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, queued: ["zzzz-9999"], sticky: ["zzzz-9999"] };
+pr = await run(["thumbs", "clear-pending"]);
+check(pr.code === 1, "thumbs clear-pending: a key that comes back is exit 1");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 12))], distinct: 40, queued: ["bbbb-2222", "zzzz-9999"] };
+pr = await run(["thumbs", "refresh", "Beta board", "--apply", "--json"]);
+check(pr.code === 0 && !scene.queued?.includes("bbbb-2222") && scene.queued?.includes("zzzz-9999") && pr.json?.[0]?.otherPending === 1, "refresh --apply: nothing of ours left queued; other boards' queued captures untouched and counted");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 13))], distinct: 40, queued: ["bbbb-2222"], sticky: ["bbbb-2222"] };
+pr = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(pr.code === 1 && /could not be cleared/.test(pr.stderr), "refresh --apply: our own queued capture that will not go away is exit 1, said so");
+
+// verify: served is neither ours nor the one before it
+stored.set("thumbs/bbbb-2222.png", png(1280, 800, 99));
+pr = await run(["thumbs", "verify", "Beta board", "--json"]);
+check(pr.code === 1 && pr.json?.[0]?.state === "overwritten", "thumbs verify: neither ours nor the previous image: OVERWRITTEN by another upload, not STALE");
 
 scene = { states: [{ ...READY, marker: false }], snap: [dataUrl(NEW)], distinct: 40 };
 cdpStub.calls.length = 0;
