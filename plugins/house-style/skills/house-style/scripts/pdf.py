@@ -11,7 +11,7 @@ Requires: pandoc, and either the `typst` command or the `typst` Python package.
 """
 import argparse, pathlib, re, shutil, subprocess, sys, tempfile
 
-from common import IDENTITY, PACKAGES, SKILL, load_config, title_case, title_case_markdown
+from common import IDENTITY, PACKAGES, SKILL, fence_problems, load_config, title_case, title_case_markdown
 
 
 # ── Markdown -> Typst ─────────────────────────────────────────────────────────────────────────
@@ -103,7 +103,17 @@ def main():
     ap.add_argument("pdf")
     a = ap.parse_args()
     cfg = load_config(a.config)
-    typ = to_typst(open(a.markdown, encoding="utf-8").read(), a.footer)
+    md = open(a.markdown, encoding="utf-8").read()
+    # The diagram gate, before anything is built: every fence must fit the PDF page (the
+    # spec's pdf surface, 97 columns) in the measured glyphs. No spec, no PDF.
+    try:
+        reasons = fence_problems(md, "pdf")
+    except RuntimeError as e:
+        sys.exit(f"{a.markdown}: {e}: refused, nothing was built")
+    if reasons:
+        sys.exit(f"{a.markdown}: refused, nothing was built:\n" + "\n".join(f"- {r}" for r in reasons)
+                 + "\nRedraw diagrams with brain-signals' diagram.js --surface pdf.")
+    typ = to_typst(md, a.footer)
     engine = compile_pdf(typ, a.pdf, ua=not a.no_ua)
     print(f"{a.pdf}: {'tagged, no PDF/UA-1 claim' if a.no_ua else 'PDF/UA-1'} | {engine} | "
           f"config: {cfg or 'none'} | author: {IDENTITY.get('author', 'not set')}")

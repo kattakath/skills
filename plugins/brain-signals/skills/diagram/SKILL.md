@@ -30,6 +30,16 @@ glyph set and each surface's width. `scripts/diagram.js` enforces it:
   - `source`: a dotted/thick edge, a 4+ node `LR`, or a line it cannot parse.
 - **Exit 2**: usage, or mermaid-ascii missing or failing; nothing was checked.
 
+## The gates behind it
+
+- **Terminal:** this plugin's Stop hook (`scripts/diagram-gate.js`) blocks a reply whose
+  diagram is over 80 columns or uses a glyph outside the set, fence or no fence. A diagram
+  there is a run of glyph lines with a corner, so a `─│` table never counts. It CANNOT see a
+  corrupted label: the reply no longer carries the source. Only this command checks that,
+  so render every diagram through it.
+- **Google Doc and PDF:** house-style refuses a Doc (its `drive_create_file` gate) or a PDF
+  (`pdf.py`) whose fences break the `doc` or `pdf` row of the spec.
+
 ## What the command fixes for you
 
 - Flags `-p 0 -x 1 -y 2`, i.e. `mermaid-ascii -p 0 -x 1 -y 2`: `-p 0` no border padding,

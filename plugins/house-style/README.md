@@ -31,7 +31,7 @@ All under `skills/house-style/`:
 | `scripts/doc_md.py` | Markdown → Title-Cased Markdown, sent as `textContent` (`text/markdown`) to `drive_create_file`; `--check` says whether a text is ready to import |
 | `scripts/doc-gate.py` + `hooks/hooks.json` (plugin root) | A `PreToolUse` hook on `drive_create_file`: **denies** a `text/markdown` Doc that `doc_md.py --check` refuses, with the reasons; fails closed |
 | `doc.markdownlint-cli2.jsonc` | The Doc's Markdown rules for `markdownlint-cli2`: diagram width, heading levels, fences |
-| `scripts/pdf.py` | `Markdown -> PDF/UA-1` through pandoc and Typst |
+| `scripts/pdf.py` | `Markdown -> PDF/UA-1` through pandoc and Typst; refuses first when a fence breaks the spec's `pdf` row (97 columns, the glyph set) |
 | `scripts/font_probe.py` | Reads a PDF and reports which font drew each diagram character, and at what width |
 
 The package is importable by any Typst document (`--package-path` at the `typst` folder), so a

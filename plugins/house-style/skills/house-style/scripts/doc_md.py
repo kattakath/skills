@@ -18,11 +18,10 @@ the same way:
 """
 import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
-from common import SKILL, diagram_spec, title_case_markdown
+from common import SKILL, diagram_spec, fence_problems, title_case_markdown
 
 LINT_CONFIG = SKILL / "doc.markdownlint-cli2.jsonc"
 JSONC_COMMENT = re.compile(r'(?m)^\s*//.*$|\s//[^"\n]*$')
-ASCII_ART = re.compile(r"\+[-=]{2,}|[-=]{2,}\+")
 
 
 def prepare(text):
@@ -47,17 +46,6 @@ def markdownlint():
     return None
 
 
-def fences(lines):
-    """(line number, text) of every line inside a ``` fence."""
-    inside = False
-    for n, l in enumerate(lines, 1):
-        if l.lstrip().startswith("```"):
-            inside = not inside
-            continue
-        if inside:
-            yield n, l
-
-
 def check(text):
     """The reasons this Markdown may not become a Doc; empty when it may."""
     reasons = []
@@ -71,19 +59,10 @@ def check(text):
             first = next((i for i, (a, b) in enumerate(zip(lines, p), 1) if a != b), min(len(lines), len(p)))
             reasons.append(f"line {first}: not prepared; run doc_md.py on it first (Title Case, bold lead-ins as headings) and send its output")
     try:
-        spec = diagram_spec()
+        max_cols = diagram_spec()["surfaces"]["doc"]["max_cols"]
+        reasons += fence_problems(text, "doc", width=False)  # markdownlint's MD013 reports the width
     except RuntimeError as e:
         return reasons + [f"{e}: the check fails closed"]
-    glyphs, max_cols = spec["glyphs"], spec["surfaces"]["doc"]["max_cols"]
-    bad = {}
-    for n, l in fences(lines):
-        for ch in l:
-            if not (" " <= ch <= "~") and ch not in glyphs:
-                bad.setdefault(ch, n)
-        if ASCII_ART.search(l):
-            reasons.append(f"line {n}: +---+ ASCII-art corners in a fence; draw boxes with {glyphs}")
-    for ch, n in bad.items():
-        reasons.append(f"line {n}: {ch!r} (U+{ord(ch):04X}) in a fence is not a measured diagram glyph; use only ASCII and {glyphs}")
     tool = markdownlint()
     if not tool:
         reasons.append("markdownlint-cli2 is not installed (not on PATH or in a Nix profile): the check fails closed")

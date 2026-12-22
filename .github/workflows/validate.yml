@@ -461,6 +461,11 @@ jobs:
       - name: brain-signals diagram cases
         run: node --test plugins/brain-signals/tests/diagram.test.js
 
+      # The Stop-hook terminal diagram gate: 80 columns and the glyph set from the spec, a
+      # cornerless ─│ table never blocks, stop_hook_active never blocks twice, fails open.
+      - name: brain-signals diagram-gate cases
+        run: node --test plugins/brain-signals/tests/diagram-gate.test.js
+
       # Claude Code IGNORES frontmatter it does not recognise, so a plugin agent name that
       # does not resolve, an ignored agent key, or a drifted copy of the diagram width check
       # ships green. These static cases pin each one, plus a live width case on the pinned
