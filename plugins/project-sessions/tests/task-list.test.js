@@ -51,7 +51,7 @@ const LEDGER = "/w/.claude/plans/2026-01-01-ledger.md";
 // ── conduct.md: the one source ────────────────────────────────────────────────────
 
 test("conduct.md carries every section a hook or the launch prompt reads", () => {
-  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session", "coordinator"]) {
+  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session", "coordinator", "delegation"]) {
     assert.ok(tl.section(k).length > 40, k);
   }
   assert.throws(() => tl.section("no-such-section"));
@@ -243,9 +243,9 @@ test("#3 hook: kill switch, stop_hook_active and block mode", () => {
 
 // ── #4 SessionStart, #5 PreCompact ────────────────────────────────────────────────
 
-test("#4: SessionStart emits the core section, plus coordinator outside a project session", () => {
+test("#4: SessionStart emits the core section, plus coordinator outside a project session, plus delegation", () => {
   for (const source of ["startup", "resume", "compact"]) {
-    assert.strictEqual(ctx(hook("start", { session_id: sid(), source, cwd: TMP })), `project-sessions: ${tl.section("core")} ${tl.section("coordinator")}`);
+    assert.strictEqual(ctx(hook("start", { session_id: sid(), source, cwd: TMP })), `project-sessions: ${tl.section("core")} ${tl.section("coordinator")} ${tl.section("delegation")}`);
   }
 });
 
@@ -258,8 +258,8 @@ test("#4: in THIS repo's project session (precise name check) it adds project-se
   const env = { PROJECT_SESSION_CLAUDE: path.join(__dirname, "fixtures", "claude"), STUB_AGENTS: agents, STUB_LOG: path.join(TMP, "stub.log") };
   const row = (s, name, kind = "background") => ({ sessionId: s, kind, name, cwd: repo, state: "working" });
   const mine = sid();
-  const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")}`;
-  const coord = `project-sessions: ${tl.section("core")} ${tl.section("coordinator")}`;
+  const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")} ${tl.section("delegation")}`;
+  const coord = `project-sessions: ${tl.section("core")} ${tl.section("coordinator")} ${tl.section("delegation")}`;
   fs.writeFileSync(agents, JSON.stringify([row(mine, "github.com:acme/widget")]));
   assert.strictEqual(ctx(hook("start", { session_id: mine, source: "compact", cwd: repo }, env)), both, "own row, own name");
   const adhoc = sid();
@@ -270,6 +270,14 @@ test("#4: in THIS repo's project session (precise name check) it adds project-se
   assert.strictEqual(ctx(hook("start", { session_id: inter, source: "startup", cwd: repo }, env)), coord, "interactive row");
   fs.writeFileSync(agents, "not json");
   assert.strictEqual(ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, env)), coord, "agents fails: coordinator, never project-session");
+});
+
+test("delegation: never hand a refused action to a less-guarded runner; it goes to the operator", () => {
+  const d = tl.section("delegation");
+  for (const must of ["less-guarded runner", "sandbox", "bypass-mode", "claude -p", "subagent", "BECAUSE", "denied", "hook blocked", "goes to the operator", "never refused here"]) {
+    assert.ok(d.includes(must), must);
+  }
+  assert.ok(!/\basb\b|nix/i.test(d), "the rule stays generic: no runner or Nix names");
 });
 
 test("#5: PreCompact prints the precompact section as plain stdout", () => {

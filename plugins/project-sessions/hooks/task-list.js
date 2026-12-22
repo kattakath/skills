@@ -304,6 +304,8 @@ function run(event, input) {
       // other top-level session may coordinate project sessions, so it gets the
       // `coordinator` section: the executing session asks, the coordinator never re-asks.
       text += ` ${section(isProjectSession(input) ? "project-session" : "coordinator")}`;
+      // Every top-level session may delegate, so every one gets the anti-bypass rule.
+      text += ` ${section("delegation")}`;
       context("SessionStart", `project-sessions: ${text}`);
       return;
     }
