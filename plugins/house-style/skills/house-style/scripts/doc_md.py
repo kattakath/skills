@@ -18,15 +18,31 @@ the same way:
 """
 import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
-from common import SKILL, diagram_spec, fence_problems, title_case_markdown
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # siblings import under `python3 -I` too
+from common import SKILL, diagram_spec, fence_problems, title_case_markdown  # noqa: E402
 
 LINT_CONFIG = SKILL / "doc.markdownlint-cli2.jsonc"
 JSONC_COMMENT = re.compile(r'(?m)^\s*//.*$|\s//[^"\n]*$')
 
 
+def tag_fences(lines):
+    """A bare opening ``` fence becomes ```text (markdownlint's MD040 wants a language, and a
+    diagram is text); closing fences and tagged ones are left alone."""
+    out, inside = [], False
+    for l in lines:
+        s = l.lstrip()
+        if s.startswith("```"):
+            if not inside and s.rstrip() == "```":
+                l = l[: len(l) - len(s)] + "```text"
+            inside = not inside
+        out.append(l)
+    return out
+
+
 def prepare(text):
-    """The prepared Markdown: Title Case where pdf.py applies it, bold lead-ins as headings."""
-    return "\n".join(title_case_markdown(text.split("\n"), bold_lines_as_headings=True))
+    """The prepared Markdown: Title Case where pdf.py applies it, bold lead-ins as headings,
+    and a language on every fence."""
+    return "\n".join(tag_fences(title_case_markdown(text.split("\n"), bold_lines_as_headings=True)))
 
 
 def markdownlint():

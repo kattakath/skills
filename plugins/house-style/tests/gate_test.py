@@ -124,6 +124,25 @@ with tempfile.TemporaryDirectory() as t:
 rc, denied, reason, _ = gate(doc(md("pass.md")), env={"HOUSE_STYLE_DIAGRAM_SPEC": "/nonexistent/diagram-spec.json"})
 check(rc == 0 and denied and "diagram-spec.json not found" in reason, "no spec (brain-signals missing): denied (fail closed)")
 
+# Under `python3 -I` (no script dir on sys.path, as agentic-jobseek runs it) every script
+# still imports its siblings; and doc_md's output passes its own --check (MD040: a bare
+# fence gets `text`).
+bare = "# Example Note\n\nA flow.\n\n```\n┌──┐\n└──┘\n```\n\n```bash\necho ok\n```\n"
+with tempfile.TemporaryDirectory() as t:
+    src = pathlib.Path(t) / "in.md"
+    src.write_text(bare, encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", str(DOC_MD), str(src)], capture_output=True, text=True, timeout=60)
+    check(r.returncode == 0 and "```text\n┌──┐" in r.stdout and "```bash" in r.stdout and r.stdout.count("```text") == 1,
+          "doc_md.py runs under -I; a bare opening fence becomes ```text, closing and tagged fences stay")
+    prepared = r.stdout
+    for script in ("pdf.py", "font_probe.py"):
+        h = subprocess.run([sys.executable, "-I", str(SKILL / "scripts" / script), "--help"], capture_output=True, text=True, timeout=60)
+        check("No module named 'common'" not in h.stderr, f"{script} imports its siblings under -I")
+rc, denied, reason, _ = gate(doc(prepared))
+check(not denied, "doc_md output with a once-bare fence passes the gate (MD040 fixed by preparing)")
+rc, denied, reason, _ = gate(doc(bare))
+check(denied and "not prepared" in reason and "MD040" in reason, "a bare fence unprepared: denied, MD040 named")
+
 # PDF gate: pdf.py checks every fence against the spec's pdf surface (97) BEFORE building,
 # so the refusals need neither pandoc nor typst.
 from common import fence_problems  # noqa: E402

@@ -4,11 +4,12 @@ For each page of an exported Google Doc that holds a box-drawing diagram: which 
 kind of character, and at what advance. One monospace font at one width means the borders line
 up; a second font or width means they drift. Requires pdfminer.six.
 """
-import sys, collections
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar
+import collections, os, sys
 
-from common import diagram_spec
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # siblings import under `python3 -I` too
+from common import diagram_spec  # noqa: E402
+from pdfminer.high_level import extract_pages  # noqa: E402
+from pdfminer.layout import LTChar  # noqa: E402
 
 BOX = set(diagram_spec()["glyphs"])  # brain-signals' measured set, which the Doc gate allows
 for n, page in enumerate(extract_pages(sys.argv[1]), 1):
