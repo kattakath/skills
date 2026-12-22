@@ -208,7 +208,9 @@ class Cdp {
       m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
     });
     this.ws.addEventListener("close", () => this.fail("CDP connection closed"));
-    this.ws.addEventListener("error", () => this.fail("CDP connection error"));
+    // Node 26's WebSocket fires "error" first for a peer that drops mid-call (Node 22 fires "close"),
+    // so both report the same thing: the link is gone, whichever event arrived first.
+    this.ws.addEventListener("error", () => this.fail("CDP connection closed"));
   }
   /** Mark the link broken and reject every pending call with the method it was waiting on. */
   fail(reason) {
