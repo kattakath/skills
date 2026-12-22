@@ -9,8 +9,9 @@ fonts are used, so the result is the same on every machine. The author comes fro
 block out of the Markdown, pandoc turns the rest into Typst, and Typst compiles it.
 Requires: pandoc, and either the `typst` command or the `typst` Python package.
 """
-import argparse, pathlib, re, shutil, subprocess, sys, tempfile
+import argparse, os, pathlib, re, shutil, subprocess, sys, tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # siblings import under `python3 -I` too
 from common import IDENTITY, PACKAGES, SKILL, fence_problems, load_config, title_case, title_case_markdown
 
 
