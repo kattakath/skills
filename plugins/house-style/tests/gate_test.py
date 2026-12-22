@@ -206,6 +206,11 @@ check(angle_tokens("Tailor <company> now") == ["company"], "doc_md: a <word> out
 check(angle_tokens("see <https://example.invalid> or <a@example.invalid>, `<x>`\n```text\n<y>\n```\n") == [],
       "doc_md: autolinks, code spans and fences pass")
 check(any("<company> is dropped" in r for r in md_check("# Title\n\nTailor <company> now.\n")), "doc_md --check: refuses a <word> the import drops")
+# A line starting "#Word" (a hashtag) is text, not a heading; prepare crashed on it (2026-12-22).
+check(prepare("# a title\n\n#BuildTools and more\n\n## next part\n") == "# A Title\n\n#BuildTools and more\n\n## Next Part\n",
+      "doc_md: a '#Word' line is left alone, not read as a heading")
+for line in ("#", "#123", "##Word", "#BuildTools #DevEx"):
+    check(prepare(f"# t\n\n{line}\n") == f"# T\n\n{line}\n", f"doc_md: {line!r} (no space after the hashes) is plain text")
 SCRIPTS = SKILL / "scripts"
 with tempfile.TemporaryDirectory() as d:
     src = pathlib.Path(d) / "report.md"

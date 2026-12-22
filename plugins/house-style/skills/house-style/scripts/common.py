@@ -140,8 +140,9 @@ def title_case_markdown(lines, bold_lines_as_headings=False):
     for n, l in enumerate(lines):
         if l.startswith("```"): in_code = not in_code
         if in_code: continue
-        if l.startswith("#"):
-            m = re.match(r"^(#+ )(.*)$", l); lines[n] = m[1] + title_case(m[2]); level = len(m[1]) - 1
+        m = re.match(r"^(#{1,6} )(.*)$", l)  # an ATX heading needs the space: "#Word" is text
+        if m:
+            lines[n] = m[1] + title_case(m[2]); level = len(m[1]) - 1
         elif l.startswith("|") and n + 1 < len(lines) and re.match(r"^\|[-:| ]+\|$", lines[n + 1]):
             lines[n] = "|" + "|".join(" " + title_case(c.strip()) + " " if c.strip() else c for c in l.strip().strip("|").split("|")) + "|"
         elif bold_lines_as_headings and re.match(r"^\*\*[^*]+\*\*$", l.strip()) and len(l) < 70:
