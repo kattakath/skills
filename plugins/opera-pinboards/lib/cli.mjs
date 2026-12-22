@@ -51,17 +51,27 @@ const BATCH = 50;
 /** Every token this process has seen. Redacted literally, wherever it turns up. */
 const SECRETS = new Set();
 const JWT = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g;
-/** @param {unknown} s */
-function redact(s) {
+/**
+ * DATA paths (stdout, backups): only the literal tokens this process knows (every board's,
+ * from the bookmarks, and the user's). A pattern would corrupt real pin data that merely
+ * LOOKS like a secret (an `/edit/x/y` link, a JWT in a query string, a "Bearer …" title),
+ * and `restore` would then write `<redacted>` over good values.
+ * @param {unknown} s
+ */
+function redactKnown(s) {
   let t = String(s);
   for (const x of SECRETS) if (x && x.length >= 8) t = t.split(x).join("<redacted>");
-  return t
+  return t;
+}
+/** DIAGNOSTIC paths (stderr, the audit log, doctor details): known tokens plus any token shape. @param {unknown} s */
+function redact(s) {
+  return redactKnown(s)
     .replace(JWT, "<redacted>")
     .replace(/(\/edit\/[^/\s"'<>]+\/)[^\s"'<>?#]+/g, "$1<redacted>")
     .replace(/(Bearer\s+)[^\s"']+/gi, "$1<redacted>")
     .replace(/("(?:token|user_token|authorization)"\s*:\s*")[^"]*"/gi, '$1<redacted>"');
 }
-const out = (/** @type {string} */ s) => process.stdout.write(`${redact(s)}\n`);
+const out = (/** @type {string} */ s) => process.stdout.write(`${redactKnown(s)}\n`);
 const err = (/** @type {string} */ s) => process.stderr.write(`${redact(s)}\n`);
 
 // ---------------------------------------------------------------- errors ------------
@@ -248,7 +258,7 @@ function backup(/** @type {Board} */ b, /** @type {{details: any, items: any[]}}
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
   const file = join(dir, `${ts}-${b.id}-${verb}.json`);
   const body = { format: "opera-pinboards-backup", version: 1, verb, takenAt: new Date().toISOString(), board: { id: b.id, name: b.name }, details: data.details, items: data.items };
-  writeFileSync(file, redact(JSON.stringify(body, null, 1)), { mode: 0o600, flag: "wx" });
+  writeFileSync(file, redactKnown(JSON.stringify(body, null, 1)), { mode: 0o600, flag: "wx" });
   err(`backup: ${file}`);
   return file;
 }
@@ -577,11 +587,23 @@ async function main(/** @type {string[]} */ argv) {
     case "normalize": {
       const targets = opt.all ? boards : [resolveBoard(boards, pos[0])];
       if (opt.all && pos.length) throw new UsageError("normalize takes <board> or --all, not both");
+      /** @type {Record<string, any>[]} */
       const rows = [];
       for (const b of targets) {
-        const d = await getBoard(b.id);
+        // One board failing (a stale bookmark whose board is gone) must not stop the rest
+        // halfway through an --all run: its row carries the error and the exit is 1.
+        /** @type {{details: any, items: any[]}} */
+        let d;
+        try {
+          d = await getBoard(b.id);
+        } catch (e) {
+          rows.push({ board: b.id, name: b.name, headlines: 0, skipped: 0, ids: [], applied: false, left: null, error: redact(e.message) });
+          if (!opt.all) throw e;
+          continue;
+        }
         const todo = d.items.filter((i) => headline(i) && i.link?.href);
         const contentOnly = d.items.filter((i) => headline(i) && !i.link?.href).length;
+        /** @type {Record<string, any>} */
         const row = { board: b.id, name: b.name, headlines: todo.length, skipped: contentOnly, ids: todo.map((i) => String(i.id)), applied: false, left: /** @type {number | null} */ (null) };
         if (opt.apply && todo.length) {
           audit ||= { verb: "normalize --apply", board: opt.all ? "*" : b.id, ids: [], counts: { moved: 0 } };
@@ -602,11 +624,11 @@ async function main(/** @type {string[]} */ argv) {
         rows.push(row);
       }
       const human = rows
-        .map((r) => `${r.board}\t${r.name}\t${r.headlines} headline(s)${r.skipped ? `, ${r.skipped} without a link (kept)` : ""}${r.applied ? `\tmoved, ${r.left} left` : ""}`)
+        .map((r) => (r.error ? `${r.board}\t${r.name}\tFAILED: ${r.error}` : `${r.board}\t${r.name}\t${r.headlines} headline(s)${r.skipped ? `, ${r.skipped} without a link (kept)` : ""}${r.applied ? `\tmoved, ${r.left} left` : ""}`))
         .join("\n");
       const total = rows.reduce((s, r) => s + r.headlines, 0);
       emit(`${human}${opt.apply ? "" : `\n${total} headline(s) to move; preview only, --apply writes`}`, rows);
-      return rows.some((r) => r.left) ? 1 : 0;
+      return rows.some((r) => r.left || r.error) ? 1 : 0;
     }
     case "layout": {
       if (pos.length !== 2 || !LAYOUTS.includes(String(pos[1]).toLowerCase())) throw new UsageError(`layout needs <board> ${LAYOUTS.join("|")}`);
@@ -728,7 +750,7 @@ async function restore(/** @type {string[]} */ pos, /** @type {Record<string, an
 async function doctor(/** @type {boolean} */ json) {
   /** @type {{check: string, status: "ok"|"warn"|"fail", detail: string}[]} */
   const rows = [];
-  const add = (/** @type {string} */ check, /** @type {"ok"|"warn"|"fail"} */ status, /** @type {string} */ detail) => rows.push({ check, status, detail });
+  const add = (/** @type {string} */ check, /** @type {"ok"|"warn"|"fail"} */ status, /** @type {string} */ detail) => rows.push({ check, status, detail: redact(detail) });
   add("version", "ok", VERSION);
   const nodeOk = typeof fetch !== "undefined" && typeof FormData !== "undefined" && typeof WebSocket !== "undefined";
   add("node", nodeOk ? "ok" : "fail", `${process.execPath} ${process.version}${nodeOk ? "" : ": no global fetch/FormData/WebSocket, Node 22+ required"}`);

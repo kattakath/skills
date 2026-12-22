@@ -43,10 +43,15 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
   is `<app>/edit/<board id>/<board token>`; that bookmark is also the board's sidebar entry.
   The CLI reads it with `opera-bookmarks ls pinboard --json` (no CDP needed). There is no
   token file; tokens live only in the CLI's memory.
-- **Tokens are never printed.** Every byte to stdout, stderr, the audit log or a backup goes
-  through one redactor (known tokens literally, plus any JWT, edit-URL token or Bearer value).
-  The thumbnail upload to S3 carries no Authorization header. The offline suite asserts this
-  on every run, error paths included.
+- **Tokens are never printed.** Two redactors, by path:
+  - **Data** (stdout, backups): every token the CLI knows (each board's, the user's) is
+    replaced literally. Nothing else is touched, so a pin whose own data only LOOKS like a
+    secret (an `/edit/x/y` link, a JWT in a query string, a "Bearer …" title) survives
+    export, backup and restore byte for byte.
+  - **Diagnostics** (stderr, the audit log, doctor): the known tokens plus any JWT,
+    edit-URL token or Bearer value, so an error body that echoes an unknown token is masked.
+  - The thumbnail upload to S3 carries no Authorization header. The offline suite asserts
+    all of this on every run, error paths included.
 - **Every write backs the board up first** to `backups.dir`
   (`$XDG_STATE_HOME/opera-pinboards/backups`, dir 0700, files 0600): `{format, version,
   verb, takenAt, board:{id,name}, details, items}`, no token. `restore` reads it.
@@ -84,15 +89,15 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 
 | Fact | Source |
 |---|---|
-| `GET /boards/<id>?reactions` is public and returns `{details:{id,name,product,theme,img}, items}`; no `groups` key | **measured** here (5 boards, 2026-12-22) |
-| `details.theme` is a JSON **string** `{layout, color, background}` | **measured** here (all 5 boards); the CLI also accepts an object, as relayed |
-| items carry `id`, `pos.{x,y}`, `link.{href,title}`, `img.src`; organic pins have no `title` | **measured** here (no headline on any pin of the 5 boards) |
+| `GET /boards/<id>?reactions` is public and returns `{details:{id,name,product,theme,img}, items}`; no `groups` key | **measured** (2026-12-22) |
+| `details.theme` is a JSON **string** `{layout, color, background}` | **measured** on every board read; the CLI also accepts an object, as relayed |
+| items carry `id`, `pos.{x,y}`, `link.{href,title}`, `img.src`; organic pins have no `title` | **measured** |
 | `POST /boards {name, product}` with the USER token (`.token` of the app's `localStorage.user_token`, read over CDP) returns `{id, token}` | **measured** by `tests/live.mjs` (2026-12-22); "the whole JSON is a 401" relayed |
 | `PATCH /boards {theme}` with the board token persists a layout on a fresh GET; theme is a string (`console.assert`ed by the app) | **measured** by the live test; the string rule **read from the app's bundle** |
 | `DELETE /boards` with the board token: 204, then the public GET is a 404 | **measured** by the live test |
 | `POST /items`, `DELETE /items/<id>`, `POST /images/<itemId> {extension}` → presigned S3 POST, `img.src = fields.Key` | **measured** by the live test (two organic pins, JPEG and converted WebP thumbnails, one deleted and restored) |
 | `PATCH /items` takes the full shape; an omitted `title` deletes the headline | relayed as measured; the call **read from the app's bundle** |
-| images serve from `https://pinboard-uploads-production.operacdn.com/<img.src>` (the app's `get image()`); a deleted pin's key still serves after `restore` | **measured** by the live test; a fresh key can 404 for a few seconds (CDN lag) |
+| images serve from `https://pinboard-uploads-production.operacdn.com/<img.src>` (the app's `get image()`); a deleted pin's key still serves after `restore` | **measured** by the live test (a HEAD retried up to 6 times, 2 s apart, returned 200). One earlier single HEAD on a just-restored key returned 404; why (propagation, or something else) is unmeasured, so the test retries |
 | the image upload takes JPEG and PNG only (AVIF and WebP got a 400) | relayed as measured |
 
 ## Settings
@@ -159,6 +164,10 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 - **A deleted board's sidebar bookmark reappeared once** under the `pinboard` root after the
   live test moved it to Trash (1 of 3 runs; a second `rm` held). The cause is unmeasured;
   Opera's own Pinboards sync re-adding it is a guess.
+- **Rule iv is partial.** It catches `ls|tree|export|find` naming the `pinboard` root, but
+  `opera-bookmarks find <text>`, a bare `tree` or `export`, or `ls <the root's numeric id>`
+  print the same token-bearing URLs and pass. The full fix belongs in opera-bookmarks
+  (masking pinboard edit-URL tokens in its own output).
 - **The guard is a habit layer**: a script run by path is not opened unless the guard saw it
   being written.
 - **No undocumented API is stable.** If a call starts failing, `doctor` and the live test are

@@ -28,8 +28,8 @@ const check = (/** @type {boolean} */ c, /** @type {string} */ m) => (c ? ok(m) 
 // JWT-shaped like the real board tokens, plus distinct literal markers to search for.
 const jwt = (/** @type {string} */ tag) => `eyJhbGciOiJIUzI1NiJ9.eyJ${tag}xxxxxxxx.sig${tag}SECRETxxxx`;
 const USER = jwt("USER");
-const TOK = { a: jwt("BOARDA"), b: jwt("BOARDB") };
-const SECRET_MARKS = () => [USER, ...Object.values(TOK), ...created.map((c) => c.token)];
+const TOK = { a: jwt("BOARDA"), b: jwt("BOARDB"), c: jwt("BOARDC") };
+const SECRET_MARKS = () => [USER, ...Object.values(TOK), jwt("STALE"), ...created.map((c) => c.token)];
 /** @type {{id: string, token: string}[]} */
 const created = [];
 
@@ -55,7 +55,19 @@ function reset() {
     details: { id: "bbbb-2222", name: "Beta board", product: "desktop", theme: { layout: "DENSE", color: "DEFAULT", background: null }, img: {} },
     items: [{ id: "1", pos: { x: 0, y: 2 }, title: { v: "B headline" }, link: { href: "https://b.example.invalid/", title: "b" } }],
   });
+  // Pins whose own data LOOKS like a secret: data paths must keep them byte for byte.
+  boards.set("cccc-3333", {
+    token: TOK.c,
+    next: 10,
+    details: { id: "cccc-3333", name: "Gamma lookalikes", product: "desktop", theme: JSON.stringify({ layout: "DEFAULT", color: "DEFAULT", background: null }), img: {} },
+    items: LOOKALIKES.map((l, k) => ({ id: String(k + 1), pos: { x: k, y: 1 }, link: l })),
+  });
 }
+const LOOKALIKES = [
+  { href: "https://code.example.invalid/edit/main/README.md", title: "an edit link" },
+  { href: "https://jwt.example.invalid/?t=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2lnbmF0dXJl", title: "a JWT in a query string" },
+  { href: "https://auth.example.invalid/", title: "Bearer tokens explained" },
+];
 /** Requests the stub saw, for asserting what was (not) sent. */
 /** @type {{method: string, path: string, auth: string, body: any}[]} */
 let log = [];
@@ -177,6 +189,7 @@ function resetBookmarks(mode = "live") {
       nodes: [
         { id: "301", parentId: "7", title: "Alpha board", url: `${APP}/edit/aaaa-1111/${TOK.a}` },
         { id: "302", parentId: "7", title: "Beta board", url: `${APP}/edit/bbbb-2222/${TOK.b}` },
+        { id: "304", parentId: "7", title: "Gamma lookalikes", url: `${APP}/edit/cccc-3333/${TOK.c}` },
         { id: "303", parentId: "7", title: "Somewhere else", url: "https://elsewhere.example.invalid/" },
       ],
     }),
@@ -216,18 +229,23 @@ function run(args, extra = {}) {
     c.stderr.on("data", (d) => (stderr += d));
     c.on("close", (code) => {
       const leaked = SECRET_MARKS().filter((t) => stdout.includes(t) || stderr.includes(t));
-      if (leaked.length || /eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(stdout + stderr)) no(`token printed by \`${args.join(" ")}\``);
+      // Literal tokens anywhere; any token SHAPE only on stderr (stdout may carry pin data
+      // that merely looks like one: the lookalikes board).
+      if (leaked.length || /eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(stderr)) no(`token printed by \`${args.join(" ")}\``);
       resolve({ code, stdout, stderr, json: (() => { try { return JSON.parse(stdout); } catch { return null; } })() });
     });
   });
 }
 const backups = () => (existsSync(BK) ? readdirSync(BK) : []);
+const alphaBackups = () => backups().filter((f) => f.includes("aaaa-1111")).length;
 const items = (/** @type {string} */ id) => /** @type {any} */ (boards.get(id)).items;
 
 // ---------------------------------------------------------------- cases ---------------
 reset();
 resetBookmarks();
 let r;
+/** @type {any} */
+let st;
 
 r = await run([]);
 check(r.code === 64 && /usage:/.test(r.stdout), "no command: usage, exit 64");
@@ -240,7 +258,7 @@ check(r.code === 0 && r.json?.settings?.some((/** @type {any} */ s) => s.key ===
 
 // reads
 r = await run(["boards", "--json"]);
-check(r.code === 0 && r.json?.length === 2 && r.json[0].pins === 4 && r.json[1].layout === "dense", "boards: two boards from the pinboard root, pins and layout (string and object theme)");
+check(r.code === 0 && r.json?.length === 3 && r.json[0].pins === 4 && r.json[1].layout === "dense", "boards: the boards from the pinboard root, pins and layout (string and object theme)");
 check(!JSON.stringify(r.json).includes("token"), "boards --json carries no token field");
 r = await run(["ls", "Alpha board", "--json"]);
 check(r.code === 0 && r.json?.map((/** @type {any} */ i) => i.id).join() === "1,2,3,4", "ls by name, reading order");
@@ -250,17 +268,26 @@ r = await run(["ls", "nope"]);
 check(r.code === 1 && /no such board/.test(r.stderr), "ls of an unknown board: exit 1");
 r = await run(["export", "bbbb-2222"]);
 check(r.code === 0 && r.json?.board?.id === "bbbb-2222" && r.json.items.length === 1, "export by id: JSON to stdout");
+r = await run(["export", "cccc-3333"]);
+check(r.code === 0 && JSON.stringify(r.json?.items?.map((/** @type {any} */ i) => i.link)) === JSON.stringify(LOOKALIKES), "export keeps secret-LOOKING pin data byte for byte (edit path, JWT query, 'Bearer' title)");
+r = await run(["ls", "cccc-3333"]);
+check(r.code === 0 && LOOKALIKES.every((l) => r.stdout.includes(l.href) && r.stdout.includes(l.title)), "ls text keeps them too");
+r = await run(["layout", "cccc-3333", "dense", "--json"]);
+const gammaBk = backups().map((f) => join(BK, f)).find((f) => f.includes("cccc-3333"));
+check(r.code === 0 && Boolean(gammaBk) && JSON.stringify(JSON.parse(readFileSync(/** @type {string} */ (gammaBk), "utf8")).items.map((/** @type {any} */ i) => i.link)) === JSON.stringify(LOOKALIKES), "a backup keeps them byte for byte");
+r = await run(["restore", /** @type {string} */ (gammaBk), "--json"]);
+check(r.code === 0 && r.json?.update === 0 && r.json.recreate === 0, "restore of that backup: nothing to update (no <redacted> written over good data)");
 
 // add: organic shape, idempotent, backup + audit
 r = await run(["add", "Alpha board", "https://new.example.invalid/page", "--title", "New page", "--json"]);
 let it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://new.example.invalid/page");
 check(r.code === 0 && r.json?.created === true && it && !("title" in it) && it.link.title === "New page", "add: organic pin (no headline, page title in link.title)");
 check(it?.pos?.y === 1 && it?.pos?.x === 4, "add: appended at the end of the first section");
-check(backups().length === 1, "add: one backup taken first");
-const bkFile = join(BK, backups()[0]);
+check(alphaBackups() === 1, "add: one backup taken first");
+const bkFile = join(BK, /** @type {string} */ (backups().find((f) => f.includes("aaaa-1111"))));
 check((statSync(bkFile).mode & 0o777) === 0o600 && (statSync(BK).mode & 0o777) === 0o700, "backup is 0600 in a 0700 dir");
 r = await run(["add", "Alpha board", "https://new.example.invalid/page", "--json"]);
-check(r.code === 0 && r.json?.created === false && backups().length === 1, "add again: exists, no write, no backup");
+check(r.code === 0 && r.json?.created === false && alphaBackups() === 1, "add again: exists, no write, no backup");
 r = await run(["add", "Alpha board", "https://host-only.example.invalid/x"]);
 it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://host-only.example.invalid/x");
 check(r.code === 0 && it?.link?.title === "host-only.example.invalid", "add without --title: link.title is the host");
@@ -311,11 +338,17 @@ check(r.code === 1, "restore of a missing file: exit 1");
 r = await run(["normalize", "Alpha board", "--json"]);
 check(r.code === 0 && r.json?.[0]?.headlines === 1 && r.json[0].skipped === 1 && items("aaaa-1111").find((/** @type {any} */ i) => i.id === "3")?.title, "normalize: preview counts (headline-only pin skipped), no write");
 r = await run(["normalize", "--all", "--json"]);
-check(r.code === 0 && r.json?.length === 2 && r.json[1].headlines === 1, "normalize --all: preview over every board");
+check(r.code === 0 && r.json?.length === 3 && r.json[1].headlines === 1, "normalize --all: preview over every board");
+// A stale board bookmark (its board deleted) FIRST: the others are still normalised.
+st = JSON.parse(readFileSync(stateFile, "utf8"));
+st.nodes.unshift({ id: "300", parentId: "7", title: "Stale", url: `${APP}/edit/dddd-gone/${jwt("STALE")}` });
+writeFileSync(stateFile, JSON.stringify(st));
 r = await run(["normalize", "--all", "--apply", "--json"]);
+resetBookmarks();
 const i3 = items("aaaa-1111").find((/** @type {any} */ i) => i.id === "3");
 const i4 = items("aaaa-1111").find((/** @type {any} */ i) => i.id === "4");
-check(r.code === 0 && i3 && !i3.title && i3.link.title === "Headline three" && i4?.title?.v, "normalize --apply: headline moved to link.title, a pin with no link keeps its text");
+check(r.code === 1 && r.json?.[0]?.error && /HTTP 404/.test(r.json[0].error), "normalize --all with a stale board: that row fails, exit 1");
+check(i3 && !i3.title && i3.link.title === "Headline three" && i4?.title?.v, "normalize --apply: headline moved to link.title, a pin with no link keeps its text");
 check(!items("bbbb-2222")[0].title && items("bbbb-2222")[0].link.title === "B headline", "normalize --apply --all: the other board too");
 
 // layout
@@ -334,7 +367,7 @@ check(r.code === 64, "layout with an unknown value: exit 64");
 r = await run(["create", "Alpha board", "--json"]);
 check(r.code === 0 && r.json?.created === false && !log.some((l) => l.method === "POST" && l.path === "/v1/boards"), "create an existing name: exists, no POST");
 r = await run(["create", "Gamma board", "--json"]);
-let st = JSON.parse(readFileSync(stateFile, "utf8"));
+st = JSON.parse(readFileSync(stateFile, "utf8"));
 check(r.code === 0 && r.json?.created && st.nodes.some((/** @type {any} */ x) => x.title === "Gamma board" && x.url === `${APP}/edit/new-1/${created[0].token}`), "create: board + its sidebar bookmark (edit URL with the board token)");
 r = await run(["boards", "--json"]);
 check(r.json?.some((/** @type {any} */ b) => b.name === "Gamma board"), "create: the new board lists");
@@ -369,7 +402,8 @@ check(r.code === 1 && /^fail\s+boards/m.test(r.stdout), "doctor: missing opera-b
 
 // nothing at rest carries a token
 const rest = [...backups().map((f) => readFileSync(join(BK, f), "utf8")), existsSync(AUDIT) ? readFileSync(AUDIT, "utf8") : ""].join("\n");
-check(!SECRET_MARKS().some((t) => rest.includes(t)) && !/eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(rest), "no token in any backup or the audit log");
+const auditText = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8") : "";
+check(!SECRET_MARKS().some((t) => rest.includes(t)) && !/eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(auditText), "no token in any backup or the audit log");
 const lines = readFileSync(AUDIT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 check(lines.length > 5 && lines.every((l) => l.ts && l.verb && "exit" in l) && !/example\.invalid|board"/.test(JSON.stringify(lines.map((l) => l.counts))), "audit: one JSON line per write, ids and counts only");
 
