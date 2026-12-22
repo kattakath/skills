@@ -87,11 +87,13 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | `GET /boards/<id>?reactions` is public and returns `{details:{id,name,product,theme,img}, items}`; no `groups` key | **measured** here (5 boards, 2026-12-22) |
 | `details.theme` is a JSON **string** `{layout, color, background}` | **measured** here (all 5 boards); the CLI also accepts an object, as relayed |
 | items carry `id`, `pos.{x,y}`, `link.{href,title}`, `img.src`; organic pins have no `title` | **measured** here (no headline on any pin of the 5 boards) |
-| `POST /boards {name, product}` with the USER token returns `{id, token}`; the user token is `.token` of `localStorage.user_token` on the app, and the whole JSON is a 401 | relayed by the requesting session; the call itself also **read from the app's bundle** |
-| `PATCH /boards {theme}` (theme a string, `console.assert`ed by the app) and `DELETE /boards`, both with the board token | **read from the app's bundle** (`main.*.js`) |
-| `POST /items`, `PATCH /items` (full shape), `DELETE /items/<id>`, `POST /images/<itemId> {extension}` → presigned S3 POST, `img.src = fields.Key` | **read from the app's bundle**; PATCH full-shape and "an omitted title deletes the headline" relayed as measured |
+| `POST /boards {name, product}` with the USER token (`.token` of the app's `localStorage.user_token`, read over CDP) returns `{id, token}` | **measured** by `tests/live.mjs` (2026-12-22); "the whole JSON is a 401" relayed |
+| `PATCH /boards {theme}` with the board token persists a layout on a fresh GET; theme is a string (`console.assert`ed by the app) | **measured** by the live test; the string rule **read from the app's bundle** |
+| `DELETE /boards` with the board token: 204, then the public GET is a 404 | **measured** by the live test |
+| `POST /items`, `DELETE /items/<id>`, `POST /images/<itemId> {extension}` → presigned S3 POST, `img.src = fields.Key` | **measured** by the live test (two organic pins, JPEG and converted WebP thumbnails, one deleted and restored) |
+| `PATCH /items` takes the full shape; an omitted `title` deletes the headline | relayed as measured; the call **read from the app's bundle** |
+| images serve from `https://pinboard-uploads-production.operacdn.com/<img.src>` (the app's `get image()`); a deleted pin's key still serves after `restore` | **measured** by the live test; a fresh key can 404 for a few seconds (CDN lag) |
 | the image upload takes JPEG and PNG only (AVIF and WebP got a 400) | relayed as measured |
-| layout through `PATCH /boards {theme}` persists | opt-in live test (`tests/live.mjs`) |
 
 ## Settings
 
@@ -142,7 +144,7 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 | Option | Why it lost |
 |---|---|
 | Pinboard.in clients | a different service with the same name |
-| The app's own UI | not scriptable; layout persisted only on real input events (relayed) |
+| The app's own UI over CDP (real `Input.dispatchMouseEvent` clicks on its Appearance panel) | the scratch route for `layout`: tied to the UI's English labels and layout, and needs a CDP lease; `PATCH /boards {theme}` persists the same setting (measured), so the UI route was not built |
 | Ad-hoc scripts against the API | what this replaces: no backups, tokens in files and argv, drift between copies |
 | A token file next to the scripts | a second copy of a secret the bookmarks already hold |
 
@@ -152,7 +154,11 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
   token is in that child's argv for its lifetime (visible to the same user's `ps`). The
   opera-bookmarks CLI takes the URL only as an argument.
 - **`restore` cannot keep a deleted pin's id**: it comes back as a new item with the old
-  `img.src` key.
+  `img.src` key (which still served in the live test). How long the service keeps the image
+  of a deleted pin is unmeasured.
+- **A deleted board's sidebar bookmark reappeared once** under the `pinboard` root after the
+  live test moved it to Trash (1 of 3 runs; a second `rm` held). The cause is unmeasured;
+  Opera's own Pinboards sync re-adding it is a guess.
 - **The guard is a habit layer**: a script run by path is not opened unless the guard saw it
   being written.
 - **No undocumented API is stable.** If a call starts failing, `doctor` and the live test are

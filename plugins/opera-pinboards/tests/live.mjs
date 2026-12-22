@@ -71,6 +71,18 @@ try {
   const pins = r.json || [];
   check(pins.length === 2 && pins.every((/** @type {any} */ p) => !p.title && p.link?.title && p.img?.src), "ls: two organic pins (no headline), each with an image");
 
+  // Control for the restore measurement: a fresh upload serves (retrying for CDN lag).
+  const UPLOADS = process.env.OPERA_PINBOARDS_UPLOADS || "https://pinboard-uploads-production.operacdn.com";
+  const head = async (/** @type {string} */ key) => {
+    let s = 0;
+    for (let i = 0; i < 6 && s !== 200; i++) {
+      if (i) await new Promise((res) => setTimeout(res, 2000));
+      s = (await fetch(`${UPLOADS}/${key}`, { method: "HEAD" }).catch(() => ({ status: 0 }))).status;
+    }
+    return s;
+  };
+  for (const p of pins) check((await head(p.img.src)) === 200, "control: a fresh pin image serves from the uploads host");
+
   r = run(["layout", boardId, "dense", "--json"]);
   check(r.code === 0 && r.json?.verified === true, `MEASURE layout via PATCH /boards {theme}: ${r.code === 0 ? "persists" : r.stderr.trim()}`);
   r = run(["layout", boardId, "default", "--json"]);
@@ -86,11 +98,8 @@ try {
   check(r.code === 0 && r.json?.recreate === 1, "restore --apply: the pin is recreated");
   const back = (run(["ls", boardId, "--json"]).json || []).find((/** @type {any} */ p) => p.link?.href === "https://example.com/");
   check(Boolean(back?.img?.src), "restore: the pin carries its old img.src key");
-  if (back?.img?.src) {
-    const host = process.env.OPERA_PINBOARDS_UPLOADS || "https://pinboard-uploads.operacdn.com";
-    const h = await fetch(`${host}/${back.img.src}`, { method: "HEAD" }).catch(() => null);
-    console.log(`info MEASURE a deleted pin's image key after restore: HTTP ${h ? h.status : "unreachable"} from ${host}`);
-  }
+  // The app's production image host (its bundle's `get image()`) serves <host>/<img.src>.
+  if (back?.img?.src) console.log(`info MEASURE a deleted pin's image after restore: HTTP ${await head(back.img.src)}`);
 } finally {
   if (boardId) {
     const o = own(boardId);
@@ -100,7 +109,7 @@ try {
       const g = await fetch(`${API}/boards/${boardId}?reactions`);
       check(!g.ok, `cleanup: the board is gone (GET -> HTTP ${g.status})`);
       const rm = spawnSync("opera-bookmarks", ["rm", o.bookmarkId], { encoding: "utf8" });
-      check(rm.status === 0, "cleanup: sidebar bookmark moved to Opera's Trash");
+      check(rm.status === 0, `cleanup: sidebar bookmark moved to Opera's Trash${rm.status === 0 ? "" : ` (exit ${rm.status}: ${String(rm.stderr).trim().split("\n")[0]}; trash bookmark ${o.bookmarkId} by hand)`}`);
     } else check(false, `cleanup: board ${boardId} has no bookmark; delete it by hand`);
   }
 }
