@@ -18,6 +18,7 @@
     "plugins/nix-flake-kit/scripts/autostage-nix.js",
     "plugins/nix-flake-kit/scripts/nix-home-path-lint.js",
     "plugins/brain-signals/scripts/stop-limbo.js",
+    "plugins/brain-signals/scripts/diagram-gate.js",
     "plugins/brain-signals/scripts/mermaid-hint.js",
     "plugins/brain-signals/scripts/limbo-detect.js",
     "plugins/brain-signals/scripts/hook-cost.js",

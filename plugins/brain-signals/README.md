@@ -11,6 +11,7 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 | `/task` | Goal-locked execution: an approved contract, a frozen todo list, and a parking lot for anything off-plan. |
 | Stop hook `stop-limbo` | Catches a turn that ends in limbo: **blocks** a decision left open in prose until it becomes AskUserQuestion options; **logs** silent waits. |
 | `decision-reminder` (UserPromptSubmit, SessionStart `compact`) | One line per turn, read from the rule's home in `~/.claude/CLAUDE.md`, that decisions are click-to-select. |
+| Stop hook `diagram-gate` | **Blocks** a reply whose diagram does not fit the terminal: wider than the spec's 80 columns, or a glyph outside the set. A diagram is a run of lines with box or arrow glyphs that holds a corner (`┌┐└┘` and kin), so a `─│` table and prose arrows never count. It cannot see a corrupted label (that needs the source: use `diagram.js`). Never blocks twice in a row (`stop_hook_active`); fails open. Kill switch `BRAIN_SIGNALS_DIAGRAM_GATE=0`. |
 | `ask-shape` (PreToolUse `AskUserQuestion`) | Warns when a question has fewer than 2 options or no `(Recommended)` option first. |
 
 `/diagram` and `cartographer` render with the [`mermaid-ascii`](https://github.com/AlexanderGrooff/mermaid-ascii) CLI, which you need on `PATH`. It is not bundled: a plugin `bin/` directory would stop claude.ai and Cowork installing this plugin. If it is missing, a SessionStart hook says so once (with install options) and tells Claude to hand-draw diagrams instead.

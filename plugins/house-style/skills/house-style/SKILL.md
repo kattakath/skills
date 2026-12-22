@@ -113,6 +113,11 @@ set, it names an interpreter that has them.
 ${HOUSE_STYLE_PYTHON:-python3} scripts/pdf.py report.md report.pdf
 ```
 
+- **It refuses before building** (exit 1, the reasons, no PDF) when a fenced line is over the
+  diagram spec's `pdf` width (**97 columns**: 468 pt of text width / 4.8 pt per JetBrains Mono
+  column; measured 2026-12-22, 98 wraps), holds a glyph outside the set, or is `+---+` art.
+  No spec (brain-signals missing), no PDF. Draw with `diagram.js --surface pdf`.
+
 - `--footer "Text"` sets the left side of the page footer; it defaults to the title. Use it for
   a confidentiality line.
 - **Check:** `pdffonts report.pdf` lists only `GoogleSans…` and `JetBrainsMono…`, all

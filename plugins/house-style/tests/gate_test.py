@@ -124,6 +124,35 @@ with tempfile.TemporaryDirectory() as t:
 rc, denied, reason, _ = gate(doc(md("pass.md")), env={"HOUSE_STYLE_DIAGRAM_SPEC": "/nonexistent/diagram-spec.json"})
 check(rc == 0 and denied and "diagram-spec.json not found" in reason, "no spec (brain-signals missing): denied (fail closed)")
 
+# PDF gate: pdf.py checks every fence against the spec's pdf surface (97) BEFORE building,
+# so the refusals need neither pandoc nor typst.
+from common import fence_problems  # noqa: E402
+PDF = SKILL / "scripts" / "pdf.py"
+fence = lambda body: f"# Example Note\n\nText.\n\n```text\n{body}\n```\n"  # noqa: E731
+ok97 = "┌" + "─" * 95 + "┐"
+check(fence_problems(fence(ok97 + "   "), "pdf") == [], "pdf: a 97-column fence passes (trailing spaces not counted)")
+wide_table = "| a | b |\n|---|---|\n| " + "x" * 150 + " | ✅ |\n"
+check(fence_problems(f"# Example Note\n\n{wide_table}", "pdf") == [], "pdf: a wide pipe table outside a fence is not a diagram")
+
+
+def pdf(md_text, env=None):
+    with tempfile.TemporaryDirectory() as t:
+        src = pathlib.Path(t) / "in.md"
+        src.write_text(md_text, encoding="utf-8")
+        r = subprocess.run([sys.executable, str(PDF), str(src), str(pathlib.Path(t) / "out.pdf")], capture_output=True,
+                           text=True, env={**os.environ, **(env or {})}, timeout=60)
+        return r, (pathlib.Path(t) / "out.pdf").exists()
+
+
+r, built = pdf(fence("┌" + "─" * 96 + "┐"))
+check(r.returncode == 1 and not built and "98 columns in a fence; the pdf limit is 97" in r.stderr, "pdf: 98 columns refused, nothing built")
+r, built = pdf(fence("╔══╗"))
+check(r.returncode == 1 and not built and "U+2554" in r.stderr, "pdf: a glyph outside the set refused")
+r, built = pdf(fence("+----+"))
+check(r.returncode == 1 and "ASCII-art" in r.stderr, "pdf: +---+ art refused")
+r, built = pdf(fence(ok97), env={"HOUSE_STYLE_DIAGRAM_SPEC": "/nonexistent/diagram-spec.json"})
+check(r.returncode == 1 and not built and "diagram-spec.json not found" in r.stderr, "pdf: no spec, refused (nothing built)")
+
 hooks = json.loads((HERE.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
 h = hooks["hooks"]["PreToolUse"][0]
 check(h["matcher"] == "^mcp__.+__drive_create_file$" and h["hooks"][0]["onFailure"] == "block" and h["hooks"][0]["args"][0].endswith("/doc-gate.py"), "hooks.json: drive_create_file, onFailure block, runs doc-gate.py")

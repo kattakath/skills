@@ -47,6 +47,42 @@ def diagram_spec():
                        + ", ".join(str(p) for p in tried))
 
 
+ASCII_ART = re.compile(r"\+[-=]{2,}|[-=]{2,}\+")
+
+
+def fences(lines):
+    """(line number, text) of every line inside a ``` fence."""
+    inside = False
+    for n, l in enumerate(lines, 1):
+        if l.lstrip().startswith("```"):
+            inside = not inside
+            continue
+        if inside:
+            yield n, l
+
+
+def fence_problems(text, surface, width=True):
+    """What in the Markdown's fences does not fit `surface` of the diagram spec: lines over
+    its max_cols (code points, trailing spaces not counted, as brain-signals' diagram.js
+    counts), characters outside printable ASCII + the glyph set, +---+ ASCII art.
+    Raises RuntimeError when the spec cannot be found (callers refuse)."""
+    spec = diagram_spec()
+    glyphs, max_cols = spec["glyphs"], spec["surfaces"][surface]["max_cols"]
+    reasons, bad = [], {}
+    for n, l in fences(text.split("\n")):
+        w = len(l.rstrip())
+        if width and w > max_cols:
+            reasons.append(f"line {n}: {w} columns in a fence; the {surface} limit is {max_cols} (it would wrap)")
+        for ch in l:
+            if not (" " <= ch <= "~") and ch not in glyphs:
+                bad.setdefault(ch, n)
+        if ASCII_ART.search(l):
+            reasons.append(f"line {n}: +---+ ASCII-art corners in a fence; draw boxes with {glyphs}")
+    for ch, n in bad.items():
+        reasons.append(f"line {n}: {ch!r} (U+{ord(ch):04X}) in a fence is not a measured diagram glyph; use only ASCII and {glyphs}")
+    return reasons
+
+
 IDENTITY = {}  # "author" -> the file's author property; "owner" -> the account expected to own a Google Doc
 
 
