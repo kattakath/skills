@@ -304,6 +304,14 @@ jobs:
           HOUSE_STYLE_MARKDOWNLINT: ${{ github.workspace }}/node_modules/.bin/markdownlint-cli2
         run: python3 plugins/house-style/tests/gate_test.py
 
+      # brag-dossier:linkedin-nugget's format checker: each case breaks one rule of the approved
+      # nugget format (length, hook, structure, terms, codes, hashtags, links, fact trace), and
+      # the template and fixture must pass house-style's Doc gate, the route the draft ships by.
+      - name: brag-dossier nugget checker cases
+        env:
+          HOUSE_STYLE_MARKDOWNLINT: ${{ github.workspace }}/node_modules/.bin/markdownlint-cli2
+        run: python3 plugins/brag-dossier/tests/nugget_check_test.py
+
       - name: mac-app-send guard cases
         run: bash plugins/mac-app-send/tests/guard-cases.sh
 
