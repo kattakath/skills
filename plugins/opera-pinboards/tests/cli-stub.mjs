@@ -15,6 +15,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { attachCdp } from "./fixtures/cdp-stub.mjs";
 
 const bin = process.argv[2];
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +36,7 @@ const SECRET_MARKS = () => [USER, ...Object.values(TOK), jwt("STALE"), ...create
 const created = [];
 
 // ---------------------------------------------------------------- the model -----------
-/** @type {Map<string, {token: string, details: any, items: any[], next: number, ignoreTheme?: boolean}>} */
+/** @type {Map<string, {token: string, details: any, items: any[], next: number, ignoreTheme?: boolean, ignoreImg?: boolean}>} */
 const boards = new Map();
 function reset() {
   boards.clear();
@@ -114,10 +116,26 @@ const server = createServer((req, res) => {
     if (path === "/s3" && req.method === "POST") {
       s3Auth = auth;
       s3Body = raw;
+      // keep the uploaded file under its Key, so the image host serves exactly those bytes
+      const key = (raw.toString("latin1").match(/name="Key"\r\n\r\n([^\r]+)/) || [])[1];
+      const fi = raw.indexOf(Buffer.from('name="file"'));
+      if (key && fi >= 0) {
+        const start = raw.indexOf(Buffer.from("\r\n\r\n"), fi) + 4;
+        const end = raw.lastIndexOf(Buffer.from("\r\n--"));
+        stored.set(key, raw.subarray(start, end));
+      }
       return send(204, undefined);
     }
-    // CDP discovery, for create's pre-check
-    if (path === "/json/version") return send(200, { Browser: "Opera/141.0", "User-Agent": "Mozilla/5.0 OPR/141.0", webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/browser/x" });
+    // the image host (api.images)
+    if (path.startsWith("/img/")) {
+      const k = decodeURIComponent(path.slice(5));
+      const stale = staleServes.get(k);
+      if (stale && stale.left > 0) return stale.left--, send(200, stale.bytes, "image/png");
+      const f = stored.get(k);
+      return f ? send(200, f, "image/png") : send(404, "no such image", "text/plain");
+    }
+    // CDP discovery, for create's pre-check and thumbs refresh
+    if (path === "/json/version") return send(200, { Browser: "Opera/141.0", "User-Agent": "Mozilla/5.0 OPR/141.0", webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/x` });
     const m = path.match(/^\/v1(\/.*)$/);
     if (!m) return send(404, { error: "no route" });
     const p = m[1];
@@ -139,6 +157,7 @@ const server = createServer((req, res) => {
     if (req.method === "PATCH" && p === "/boards") {
       if (body.theme !== undefined && typeof body.theme !== "string") return send(400, { error: "theme must be a string" });
       if (!b.ignoreTheme && body.theme) b.details.theme = body.theme;
+      if (!b.ignoreImg && body.img) b.details.img = { ...b.details.img, ...body.img };
       return send(200, {});
     }
     if (req.method === "DELETE" && p === "/boards") {
@@ -166,6 +185,10 @@ const server = createServer((req, res) => {
       b.items = b.items.filter((x) => x.id !== g[1]);
       return before === b.items.length ? send(404, { error: "no item" }) : send(200, {});
     }
+    if (req.method === "POST" && p === "/images") {
+      if (body.type !== "thumb" || !["jpeg", "png"].includes(body.extension)) return send(400, { error: "bad image request" });
+      return send(200, { url: `http://127.0.0.1:${port}/s3`, fields: { Key: `thumbs/${b.details.id}.${body.extension}`, Policy: "p" }, maxContentSize: 1_000_000, expiresAt: Date.now() + 60000 });
+    }
     if (req.method === "POST" && (g = p.match(/^\/images\/([^/]+)$/))) {
       if (!["jpeg", "png"].includes(body.extension)) return send(400, { error: "bad extension" });
       return send(200, { url: `http://127.0.0.1:${port}/s3`, fields: { Key: `images/${g[1]}.${body.extension}`, Policy: "p" }, maxContentSize: 1_000_000, expiresAt: Date.now() + 60000 });
@@ -173,6 +196,13 @@ const server = createServer((req, res) => {
     return send(404, { error: "no route" });
   });
 });
+/** @type {Map<string, Buffer>} bytes the image host serves, by key */
+const stored = new Map();
+/** @type {Map<string, {bytes: Buffer, left: number}>} a key served stale for `left` more reads */
+const staleServes = new Map();
+/** @type {import("./fixtures/cdp-stub.mjs").Scene} */
+let scene = { states: [], snap: [], distinct: 40 };
+const cdpStub = attachCdp(server, () => scene);
 await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
 const port = /** @type {any} */ (server.address()).port;
 const BASE = `http://127.0.0.1:${port}`;
@@ -215,6 +245,9 @@ const env = {
   OPERA_PINBOARDS_AUDIT_PATH: AUDIT,
   OPERA_PINBOARDS_HTTP_TIMEOUT_MS: "5000",
   OPERA_CDP_URL: BASE,
+  OPERA_PINBOARDS_IMAGES: `${BASE}/img`,
+  OPERA_PINBOARDS_THUMB_SETTLE_MS: "30",
+  OPERA_PINBOARDS_THUMB_WAIT_MS: "3000",
   OPERA_PINBOARDS_USER_TOKEN: USER,
   STUB_BOOKMARKS_STATE: stateFile,
 };
@@ -393,6 +426,141 @@ r = await run(["ls", "Alpha board"], { OPERA_PINBOARDS_API: "http://127.0.0.1:9/
 check(r.code === 1 && /ECONNREFUSED|fetch failed/.test(r.stderr), "API unreachable: exit 1");
 r = await run(["boards"], { OPERA_PINBOARDS_BOOKMARKS_CLI: join(tmp, "no-such-cli") });
 check(r.code === 1 && /cannot run .* \(bookmarks\.cli\)/.test(r.stderr), "opera-bookmarks missing: exit 1, names the setting");
+
+// thumbs refresh: Opera's snapshot of the edit page in a background target, then the API
+const png = (/** @type {number} */ w, /** @type {number} */ h, /** @type {number} */ tag) => {
+  const b = Buffer.alloc(40);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b, 0);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  b[39] = tag;
+  return b;
+};
+const dataUrl = (/** @type {Buffer} */ b) => `data:image/png;base64,${b.toString("base64")}`;
+const sha = (/** @type {Buffer} */ b) => createHash("sha256").update(b).digest("hex");
+const OLD = png(320, 200, 1);
+const NEW = png(1280, 800, 2);
+const LOADING = { ready: "loading", n: 0, loaded: 0, pending: 0, broken: 0, marker: true, edit: true, snap: true };
+const PARTIAL = { ready: "complete", n: 3, loaded: 1, pending: 1, broken: 1, marker: true, edit: true, snap: true };
+const READY = { ready: "complete", n: 3, loaded: 3, pending: 0, broken: 0, marker: true, edit: true, snap: true };
+const beta = /** @type {any} */ (boards.get("bbbb-2222"));
+stored.set("thumbs/old-beta.png", OLD);
+beta.details.img = { thumb: "thumbs/old-beta.png" };
+const steps = () => cdpStub.calls.filter((c) => c.method === "Runtime.evaluate").map((c) => (String(c.params.expression).match(/^\/\*opb:(\w+)\*\//) || [])[1]);
+const leakFree = (/** @type {any} */ x) => !`${x.stdout}${x.stderr}`.includes(`${APP}/edit/`);
+
+r = await run(["thumbs", "refresh", "Beta board"], { OPERA_CDP_URL: "http://127.0.0.1:9" });
+check(r.code === 3 && /opera-cdp exec|remote-debugging-port/.test(r.stderr) && cdpStub.calls.length === 0, "thumbs refresh without live Opera: exit 3, no target");
+r = await run(["thumbs", "refresh"]);
+check(r.code === 64, "thumbs refresh with no board: usage");
+
+cdpStub.calls.length = 0;
+scene = { states: [LOADING, PARTIAL, READY], snap: [dataUrl(NEW)], distinct: 40 };
+let posts = log.length;
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+let row = r.json?.[0];
+check(r.code === 0 && row?.before?.sha256 === sha(OLD) && row.captured?.sha256 === sha(NEW) && row.captured.w === 1280 && row.captured.h === 800 && !row.applied, "preview: hash before and of the capture, sizes read from the image");
+check(!log.slice(posts).some((l) => l.method !== "GET"), "preview: no write to the API");
+const ct = cdpStub.calls.find((c) => c.method === "Target.createTarget");
+check(ct?.params?.background === true && String(ct.params.url).startsWith(`${APP}/edit/bbbb-2222/`) && !cdpStub.calls.some((c) => /activate|bringToFront/i.test(c.method)), "the board opens in a BACKGROUND target at its edit URL; nothing is activated");
+check(!steps().includes("scroll") && steps().filter((s) => s === "state").length >= 5 && /getBoundingClientRect/.test(String(cdpStub.calls.find((c) => c.method === "Runtime.evaluate")?.params.expression)), "waits until every image IN VIEW is loaded, stable for 3 readings; never scrolls");
+check(steps().slice(-3).join() === "snap,analyse,clear" && String(cdpStub.calls.filter((c) => c.method === "Runtime.evaluate").at(-1)?.params.expression).includes("thumb.bbbb-2222"), "captures, measures, then clears the app's own thumb.<id> cache");
+check(cdpStub.open.size === 0 && cdpStub.calls.some((c) => c.method === "Target.closeTarget"), "its own target is closed");
+check(leakFree(r) && !/eyJ/.test(r.stdout), "no edit URL or token printed");
+check(!cdpStub.calls.some((c) => c.method === "Emulation.setFocusEmulationEnabled") && row.focusEmulation === false, "no focus emulation when the snapshot answers");
+
+// --apply: the app's own writes (POST /images {type:"thumb"}, PATCH /boards {img:{thumb}}),
+// then Opera's local record in a background app tab. The image host serves the old bytes for
+// the first reads of the key (as a fixed key behind a cache would).
+/** @type {any} */
+let localArgs = null;
+cdpStub.calls.length = 0;
+staleServes.set("thumbs/bbbb-2222.png", { bytes: OLD, left: 2 });
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, onLocal: (x) => (localArgs = x) };
+posts = log.length;
+const bk0 = backups().length;
+r = await run(["thumbs", "refresh", "Beta board", "--apply", "--json"]);
+row = r.json?.[0];
+const writes = log.slice(posts).filter((l) => l.method !== "GET");
+const thumbPost = writes.find((l) => l.method === "POST" && l.path === "/v1/images");
+const patch = writes.find((l) => l.method === "PATCH" && l.path === "/v1/boards");
+check(r.code === 0 && thumbPost?.body?.type === "thumb" && thumbPost.body.extension === "png" && /^Bearer /.test(thumbPost.auth), "--apply: POST /images {type: thumb} with the board token");
+check(Object.keys(patch?.body || {}).join() === "img" && patch.body.img.thumb === "thumbs/bbbb-2222.png" && beta.details.img.thumb === patch.body.img.thumb, "--apply: PATCH /boards {img: {thumb: <key>}} only");
+check(writes.length === 3 && writes.indexOf(thumbPost) < writes.indexOf(patch), "--apply: exactly the app's writes, in its order (presign, S3, PATCH)");
+check(localArgs?.id === "bbbb-2222" && localArgs.token === TOK.b && localArgs.thumb === "thumbs/bbbb-2222.png" && Object.keys(localArgs).join() === "id,token,thumb" && steps().at(-1) === "local", "--apply: then Opera's local record gets {id, token, thumb} (saveRemotePinboard)");
+const targets = cdpStub.calls.filter((c) => c.method === "Target.createTarget").map((c) => c.params);
+check(targets.length === 2 && targets.every((t) => t.background === true) && targets[1].url === `${APP}/` && cdpStub.open.size === 0, "--apply: both tabs are background targets, both closed");
+check(row?.verified && row.before.sha256 === sha(OLD) && row.after?.sha256 === sha(NEW) && row.matchesCapture === true && row.local?.readBack === true, "--apply: polls past stale reads until the new bytes are served (hash verified); local record read back");
+check(backups().length === bk0 + 1 && steps().includes("clear"), "--apply: backup first; the app's own thumb.<id> cache is cleared");
+check(leakFree(r) && !r.stdout.includes(TOK.b), "--apply: no edit URL or token printed");
+check(row?.upload?.status === 204 && String(row.upload.host).startsWith("127.0.0.1:") && /^[A-Za-z,]+$/.test(row.upload.fields) && !JSON.stringify(row.upload).includes("p\""), "--apply: reports the S3 status and form field NAMES only");
+
+stored.set("thumbs/bbbb-2222.png", OLD);
+staleServes.set("thumbs/bbbb-2222.png", { bytes: OLD, left: 99 });
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 7))], distinct: 40 };
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /still serves the old one/.test(r.stderr), "the server keeps the old bytes: exit 1, said so (not verified)");
+staleServes.delete("thumbs/bbbb-2222.png");
+
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 8))], distinct: 40, local: { saved: false, why: "this Opera has no opr.pinboardPrivate.saveRemotePinboard" } };
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /Opera's own record was not updated \(this Opera has no/.test(r.stderr), "Opera's local record not written: exit 1, said so");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 9))], distinct: 40, local: { saved: true, readBack: false } };
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /reads back a different thumb/.test(r.stderr), "Opera's local record reads back a different thumb: exit 1");
+
+scene = { states: [{ ...READY, marker: false }], snap: [dataUrl(NEW)], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "Beta board"], { OPERA_PINBOARDS_THUMB_MARKER: "--my-style" });
+check(r.code === 1 && /--my-style \(thumbs\.marker\) is not set/.test(r.stderr) && !steps().includes("snap"), "thumbs.marker not on the page: no capture, exit 1");
+check(String(cdpStub.calls.find((c) => c.method === "Runtime.evaluate")?.params.expression).includes('"--my-style"'), "the marker is read from computed style (getPropertyValue), nothing is set");
+
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, navigations: 2 };
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(r.code === 0 && r.json?.[0]?.captured, "the page navigates while loading (context destroyed): keeps waiting, then captures");
+
+scene = { states: [READY], snap: [null, dataUrl(png(1280, 800, 3))], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(r.code === 0 && r.json?.[0]?.focusEmulation === true && cdpStub.calls.some((c) => c.method === "Emulation.setFocusEmulationEnabled" && c.params.enabled === true), "no snapshot at first: retried once with focus emulation, and says so");
+
+scene = { states: [READY], snap: [null], distinct: 40 };
+cdpStub.calls.length = 0;
+posts = log.length;
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /no image in a background tab/.test(r.stderr) && cdpStub.open.size === 0 && !log.slice(posts).some((l) => l.method !== "GET"), "no snapshot even with focus emulation: exit 1, nothing uploaded, target closed");
+
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 4))], distinct: 1 };
+posts = log.length;
+r = await run(["thumbs", "refresh", "Beta board", "--apply"]);
+check(r.code === 1 && /blank/.test(r.stdout + r.stderr) && !log.slice(posts).some((l) => l.method !== "GET"), "a blank snapshot is refused: exit 1, nothing uploaded");
+
+scene = { states: [{ ...READY, edit: false }], snap: [dataUrl(NEW)], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "Beta board"]);
+check(r.code === 1 && /left the edit page/.test(r.stderr) && !steps().includes("snap") && cdpStub.open.size === 0, "the app leaves the edit page: no capture, exit 1, target closed");
+
+scene = { states: [PARTIAL], snap: [dataUrl(NEW)], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "Beta board"]);
+check(r.code === 1 && /not ready .*1 of 3 images in view loaded, 1 pending, 1 broken/.test(r.stderr) && !steps().includes("snap"), "images never finish: no capture too early, exit 1");
+
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, throwOn: "analyse" };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "Beta board"]);
+check(r.code === 1 && /page script failed/.test(r.stderr) && cdpStub.open.size === 0, "a page script exception: exit 1, target closed");
+
+
+const gamma = /** @type {any} */ (boards.get("cccc-3333"));
+gamma.details.img = { cover: "covers/x.png" };
+stored.set("thumbs/old-alpha.png", OLD);
+/** @type {any} */ (boards.get("aaaa-1111")).details.img = { thumb: "thumbs/old-alpha.png" };
+scene = { states: [{ ...READY, n: 50, loaded: 50 }], snap: [dataUrl(png(1280, 800, 6))], distinct: 40 };
+cdpStub.calls.length = 0;
+r = await run(["thumbs", "refresh", "--all", "--json"]);
+const byId = Object.fromEntries((r.json || []).map((/** @type {any} */ x) => [x.board, x]));
+check(r.code === 0 && byId["cccc-3333"]?.skipped && byId["aaaa-1111"]?.captured && byId["bbbb-2222"]?.captured && cdpStub.calls.filter((c) => c.method === "Target.createTarget").length === 2, "--all: a custom-cover board is skipped (no target), the others previewed");
 
 // doctor
 r = await run(["doctor", "--json"]);
