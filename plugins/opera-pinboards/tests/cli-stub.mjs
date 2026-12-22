@@ -549,6 +549,24 @@ check(pr.code === 1 && /could not be cleared/.test(pr.stderr), "refresh --apply:
 stored.set("thumbs/bbbb-2222.png", png(1280, 800, 99));
 pr = await run(["thumbs", "verify", "Beta board", "--json"]);
 check(pr.code === 1 && pr.json?.[0]?.state === "overwritten", "thumbs verify: neither ours nor the previous image: OVERWRITTEN by another upload, not STALE");
+scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, tabs: [`${APP}/edit/bbbb-2222/tok-b`, `${APP}/edit/bbbb-2222/tok-b`, `${APP}/`] };
+pr = await run(["thumbs", "verify", "Beta board"]);
+check(pr.code === 1 && /OVERWRITTEN \(open tab\)/.test(pr.stdout) && !pr.stdout.includes("tok-b"), "thumbs verify: overwritten with the board's edit page open: OVERWRITTEN (open tab), no URL printed");
+
+// refresh: the operator's open edit tab of the board -> OPEN_TAB, skipped, exit 1; --force overrides
+cdpStub.calls.length = 0;
+pr = await run(["thumbs", "refresh", "Beta board", "--apply", "--json"]);
+check(pr.code === 1 && /^OPEN_TAB: 2 open edit tab/.test(pr.json?.[0]?.skipped ?? "") && pr.json[0].openTabs === 2 && !steps().includes("snap"), "refresh: 2 open edit tabs of the board: OPEN_TAB (count), skipped before any capture, exit 1");
+check(!cdpStub.calls.some((c) => /^OP/.test(String(c.params?.targetId ?? ""))) && !cdpStub.calls.some((c) => /activateTarget|Page\.reload/.test(c.method)), "refresh: the operator's tabs are listed only: never attached, activated, reloaded or closed");
+check(!pr.stdout.includes("tok-b") && !pr.stderr.includes("tok-b"), "OPEN_TAB names no URL or token");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 14))], distinct: 40, tabs: [`${APP}/edit/aaaa-1111/tok-a`] };
+pr = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(pr.code === 0 && pr.json?.[0]?.openTabs === 0 && !pr.json[0].skipped, "refresh: an open edit tab of ANOTHER board does not stop this one");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 15))], distinct: 40, tabs: [`${APP}/edit/bbbb-2222/tok-b`] };
+pr = await run(["thumbs", "refresh", "Beta board", "--apply", "--force", "--json"]);
+check(pr.code === 0 && pr.json?.[0]?.uploaded === true && pr.json[0].openTabs === 1, "refresh --force: uploads despite the open tab, still counts it");
+pr = await run(["thumbs", "pending", "--json"]);
+check(pr.code === 0 && pr.json?.open?.length === 1 && pr.json.open[0].kind === "edit" && pr.json.open[0].board === "bbbb-2222" && !JSON.stringify(pr.json).includes("tok-b"), "thumbs pending: lists the app's open pages by kind and board id, never the URL");
 
 scene = { states: [{ ...READY, marker: false }], snap: [dataUrl(NEW)], distinct: 40 };
 cdpStub.calls.length = 0;
