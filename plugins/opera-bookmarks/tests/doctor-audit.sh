@@ -79,8 +79,11 @@ fi
 kill "$srv" 2>/dev/null || true
 
 # Settings: config.json, env precedence, bad values.
-echo '{"cdp":{"port":9333}}' >"$XDG_CONFIG_HOME/opera-bookmarks/config.json"
-env -u OPERA_CDP_PORT "$bin" mode | grep -qF 'CDP port 9333' && ok "config.json sets cdp.port" || no "config file"
+# A free ephemeral port, never a fixed one: a browser already listening on a fixed port (a host
+# Chrome held 9333 on 2026-12-22) turns "no Opera on CDP port N" into "port N is Chrome".
+cfgport="$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+echo "{\"cdp\":{\"port\":$cfgport}}" >"$XDG_CONFIG_HOME/opera-bookmarks/config.json"
+env -u OPERA_CDP_PORT "$bin" mode | grep -qF "CDP port $cfgport" && ok "config.json sets cdp.port" || no "config file"
 OPERA_CDP_PORT=1 "$bin" mode | grep -qF 'CDP port 1;' && ok "env beats config.json" || no "env precedence"
 echo '{"cdp":{"port":"x"},"nope":1}' >"$XDG_CONFIG_HOME/opera-bookmarks/config.json"
 [ "$(rc doctor)" = 1 ] && ok "doctor: invalid config.json FAILS" || no "invalid config"
