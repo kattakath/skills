@@ -5,11 +5,13 @@ description: >-
   This skill should be used to read or change Opera's bookmarks, Speed Dial or Pinboards with
   the `opera-bookmarks` CLI: list, search, organise, file, move, remove, deduplicate or export
   them. Triggers: "bookmark this", "add to my bookmarks", "save these links in a folder",
-  "make a bookmark folder", "put it on Speed Dial", "add to a Pinboard", "organise / clean up
-  my bookmarks", "find the bookmark for", "move these bookmarks", "remove duplicate
-  bookmarks", "delete these bookmarks", "export my bookmarks", "what's in my Speed Dial",
-  "opera://bookmarks". Never for ad-hoc CDP or chrome.bookmarks scripts, or editing Opera's
-  Bookmarks file: the plugin's guard blocks both.
+  "make a bookmark folder", "put it on Speed Dial", "organise / clean up my bookmarks",
+  "find the bookmark for", "move these bookmarks", "remove duplicate bookmarks", "delete
+  these bookmarks", "export my bookmarks", "what's in my Speed Dial", "opera://bookmarks".
+  The PINS on a Pinboard live in Opera's Pinboards service, not in bookmarks: "add to a
+  Pinboard" and every other pin change belong to the opera-pinboards skill. Never for ad-hoc
+  CDP or chrome.bookmarks scripts, or editing Opera's Bookmarks file: the plugin's guard
+  blocks both.
 ---
 
 # opera-bookmarks — Opera's bookmark tree through fixed verbs

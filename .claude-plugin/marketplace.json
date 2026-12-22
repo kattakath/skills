@@ -634,6 +634,24 @@
       "source": "./plugins/opera-bookmarks"
     },
     {
+      "name": "opera-pinboards",
+      "description": "Opera Pinboards through one deterministic CLI (boards, ls, export, create, add, rm, restore, normalize, layout, doctor) over Opera's Pinboards API. Board ids and tokens come only from the pinboard bookmarks (via opera-bookmarks); tokens are never printed. Every write backs the board up first, add and create are idempotent, bulk edits preview until --apply. Ships a guard that keeps agents off raw API calls and ad-hoc CDP pinboard scripts.",
+      "author": {
+        "name": "Ismail Kattakath"
+      },
+      "category": "productivity",
+      "keywords": [
+        "opera",
+        "pinboards",
+        "bookmarks",
+        "cdp",
+        "hooks"
+      ],
+      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/opera-pinboards",
+      "license": "MIT",
+      "source": "./plugins/opera-pinboards"
+    },
+    {
       "name": "page-tools",
       "description": "Two browser rails for any MCP client: Playwright MCP drives the operator's real, logged-in Chrome tab by tab; chrome-devtools-mcp debugs in a throwaway, pinned Chrome for Testing.",
       "author": {

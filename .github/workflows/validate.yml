@@ -479,6 +479,13 @@ jobs:
       - name: opera-bookmarks cases
         run: bash plugins/opera-bookmarks/tests/run.sh
 
+      # opera-pinboards: every verb against a stub Pinboards API (no network), a stub
+      # opera-bookmarks and a stub converter, with token redaction asserted on every run; the
+      # guard's golden cases; the README settings table. The live suite skips without
+      # OPERA_PINBOARDS_LIVE=1. Needs Node 22 (fetch, FormData, WebSocket).
+      - name: opera-pinboards cases
+        run: bash plugins/opera-pinboards/tests/run.sh
+
       # canon-review's deterministic half: the state, the stable capped body, the window.
       - name: canon-review cases
         run: bash plugins/canon-review/skills/canon-review/tests/run.sh

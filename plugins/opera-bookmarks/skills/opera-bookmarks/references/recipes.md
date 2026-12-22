@@ -31,7 +31,10 @@ done
 ## Speed Dial and Pinboards
 
 They are bookmark folders: `speeddial` holds dials and dial groups (sub-folders), `pinboard`
-and `unsynced-pinboard` hold boards. The same verbs apply:
+and `unsynced-pinboard` hold boards. A board's bookmark is only its sidebar entry: its URL
+carries the board's token, and its pins live in the Pinboards service. Read and change
+boards and pins with `opera-pinboards` (its guard denies listing the `pinboard` root here).
+The same verbs apply to Speed Dial:
 
 ```sh
 G=$(opera-bookmarks mkdir speeddial "Work" | cut -f1)    # a Speed Dial group

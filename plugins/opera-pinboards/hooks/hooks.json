@@ -1,0 +1,17 @@
+{
+  "description": "opera-pinboards guard: Pinboards reads and writes only through the CLI's verbs; no raw API calls, no ad-hoc CDP pinboard code, no listing of the token-bearing pinboard bookmarks.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.js\" pre",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

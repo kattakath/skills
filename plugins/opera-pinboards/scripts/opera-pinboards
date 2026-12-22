@@ -1,0 +1,18 @@
+#!/bin/sh
+# opera-pinboards launcher. A packager may symlink it, so the link is resolved before ../lib
+# is found (same launcher shape as opera-bookmarks).
+# Node 22+ for the built-in fetch, FormData and WebSocket; no npm dependencies. lib/cli.mjs
+# checks the runtime itself and exits 64 with one clear line on an older Node.
+# OPERA_PINBOARDS_NODE pins the runtime (a packager sets it to a Node 22+) so a version
+# manager's older `node` first on PATH (fnm, nvm) cannot win; unset, the PATH `node` runs.
+# Shell builtins only, so it runs where no coreutils are on PATH (a Nix build sandbox).
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")" || exit 64
+  case "$link" in
+    /*) self="$link" ;;
+    *) case "$self" in */*) self="${self%/*}/$link" ;; *) self="$link" ;; esac ;;
+  esac
+done
+case "$self" in */*) dir="${self%/*}" ;; *) dir=. ;; esac
+exec "${OPERA_PINBOARDS_NODE:-node}" "$dir/../lib/cli.mjs" "$@"

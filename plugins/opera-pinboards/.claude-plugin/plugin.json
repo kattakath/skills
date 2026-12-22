@@ -1,0 +1,22 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "opera-pinboards",
+  "version": "1.0.0",
+  "description": "Opera Pinboards through one deterministic CLI (boards, ls, export, create, add, rm, restore, normalize, layout, doctor) over Opera's Pinboards API. Board ids and tokens come only from the pinboard bookmarks (via opera-bookmarks); tokens are never printed. Every write backs the board up first, add and create are idempotent, bulk edits preview until --apply. Ships a guard that keeps agents off raw API calls and ad-hoc CDP pinboard scripts.",
+  "author": {
+    "name": "Ismail Kattakath"
+  },
+  "homepage": "https://github.com/kattakath/skills/tree/main/plugins/opera-pinboards",
+  "repository": "https://github.com/kattakath/skills",
+  "license": "MIT",
+  "dependencies": [
+    "opera-bookmarks"
+  ],
+  "keywords": [
+    "opera",
+    "pinboards",
+    "bookmarks",
+    "cdp",
+    "hooks"
+  ]
+}

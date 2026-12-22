@@ -1,0 +1,796 @@
+// opera-pinboards: list, add, remove, normalise and restyle the pins on Opera's Pinboards
+// through fixed verbs. Built for agents and scripts: plain text with a --json form.
+//
+// THE SERVICE. Pinboards are a web app (api.app, pinboard.opera.com) over a REST API
+// (api.base, pinboard.opera-api.com/v1) with no public documentation. Every call this CLI
+// makes is one the app's own bundle makes (read from main.*.js, 2026-12-22):
+//   GET    /boards/<id>?reactions   public; {details:{id,name,product,theme,img}, items}
+//   POST   /boards {name, product}  Bearer USER token -> {id, token}
+//   PATCH  /boards {theme}          Bearer BOARD token; theme is a JSON STRING
+//   DELETE /boards                  Bearer BOARD token
+//   POST   /items {items}           Bearer board token -> {ids}
+//   PATCH  /items {items}           Bearer board token; FULL item shape (an omitted
+//                                   `title` deletes the headline: measured, see README)
+//   DELETE /items/<id>              Bearer board token
+//   POST   /images/<itemId> {extension}  -> S3 presigned POST {url, fields}; then
+//                                   img.src = fields.Key. JPEG and PNG only.
+//
+// ONE SOURCE for boards: the bookmarks under Opera's `pinboard` root, read with
+// `opera-bookmarks ls pinboard --json` (works without CDP). Each is
+// <app>/edit/<board id>/<board token>, which is also the board's sidebar entry. No token
+// file exists anywhere; tokens live in this process's memory only.
+//
+// NEVER PRINTED: a board token, the user token, an edit URL's token part, a Bearer header.
+// Every byte this CLI writes to stdout, stderr, the audit log or a backup goes through
+// redact(), and backups and the audit log are built without tokens in the first place.
+//
+// SAFE BY DEFAULT: every write snapshots the board first (backups.dir, files 0600);
+// `add` and `create` are idempotent (same link.href / same board name returns the existing
+// one); `normalize` and `restore` preview until --apply.
+//
+// Exit codes: 0 ok, 1 failure, 3 needs live Opera (CDP: `create` only), 64 usage.
+import { appendFileSync, accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import config from "./config.js";
+
+const { CONFIG_FILE, loadConfig } = config;
+const CFG = loadConfig();
+const V = CFG.values;
+const VERSION = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", ".claude-plugin", "plugin.json"), "utf8")).version;
+const API = String(V["api.base"]).replace(/\/+$/, "");
+const APP = String(V["api.app"]).replace(/\/+$/, "");
+const HTTP_MS = Number(V["api.timeoutMs"]);
+const LAYOUTS = ["default", "dense", "spacious"];
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const BATCH = 50;
+
+// ---------------------------------------------------------------- redaction ---------
+/** Every token this process has seen. Redacted literally, wherever it turns up. */
+const SECRETS = new Set();
+const JWT = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g;
+/** @param {unknown} s */
+function redact(s) {
+  let t = String(s);
+  for (const x of SECRETS) if (x && x.length >= 8) t = t.split(x).join("<redacted>");
+  return t
+    .replace(JWT, "<redacted>")
+    .replace(/(\/edit\/[^/\s"'<>]+\/)[^\s"'<>?#]+/g, "$1<redacted>")
+    .replace(/(Bearer\s+)[^\s"']+/gi, "$1<redacted>")
+    .replace(/("(?:token|user_token|authorization)"\s*:\s*")[^"]*"/gi, '$1<redacted>"');
+}
+const out = (/** @type {string} */ s) => process.stdout.write(`${redact(s)}\n`);
+const err = (/** @type {string} */ s) => process.stderr.write(`${redact(s)}\n`);
+
+// ---------------------------------------------------------------- errors ------------
+class UsageError extends Error {}
+class NeedsLive extends Error {}
+
+const USAGE = `usage: opera-pinboards <command> [args] [--json]
+  boards                                  every board: id, name, pin count, layout
+  ls <board>                              pins in reading order (section.order)
+  export <board>                          the board as JSON (details + items), to stdout
+  create <name>                           new board + its sidebar bookmark (idempotent by name)
+  add <board> <url> [--title T] [--thumb URL] [--referer R] [--section N]
+                                          one pin, organic shape (idempotent by link.href)
+  rm <board> <pin-id>...                  delete pins (backup first)
+  normalize <board>|--all [--apply]       headline -> link.title; preview until --apply
+  layout <board> default|dense|spacious   set the layout, verified on a fresh GET
+  restore <backup-file> [--apply]         put a backup's pins and theme back; preview until --apply
+  doctor                                  read-only health check (exit 1 on any FAIL)
+  config                                  resolved settings and where each came from
+  version                                 the CLI version
+<board> is a board id or its exact name (as \`boards\` prints it).
+Boards come from \`${V["bookmarks.cli"]} ls pinboard --json\`. Settings: ${CONFIG_FILE} or env.
+Every write saves a backup to ${V["backups.dir"]} first.
+Exit: 0 ok, 1 failure, 3 needs live Opera (create), 64 usage.`;
+
+// ---------------------------------------------------------------- audit -------------
+/** @type {null | {verb: string, board: string, ids: string[], counts: Record<string, number|boolean>}} */
+let audit = null;
+function writeAudit(/** @type {number} */ exit) {
+  if (!audit || !V["audit.enable"]) return;
+  try {
+    const p = V["audit.path"];
+    mkdirSync(dirname(p), { recursive: true, mode: 0o700 });
+    appendFileSync(p, `${redact(JSON.stringify({ ts: new Date().toISOString(), ...audit, exit }))}\n`, { mode: 0o600 });
+  } catch (e) {
+    err(`opera-pinboards: audit log not written: ${e.message}`);
+  }
+}
+
+// ---------------------------------------------------------------- HTTP --------------
+/**
+ * fetch with a REF'D timer: AbortSignal.timeout's timer is unref'd, and a stalled request
+ * with no other live handle lets Node exit 0 with nothing printed (measured in
+ * opera-bookmarks). The timer keeps the process alive until the race settles.
+ * @param {string} url @param {RequestInit} [init]
+ */
+async function http(url, init = {}) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), HTTP_MS);
+  try {
+    return await fetch(url, { ...init, signal: ac.signal });
+  } catch (e) {
+    const why = ac.signal.aborted ? `no answer within ${HTTP_MS} ms (api.timeoutMs)` : e.cause?.code || e.message;
+    throw new Error(`${init.method || "GET"} ${new URL(url).origin}${new URL(url).pathname}: ${why}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One API call. A non-2xx throws with the status and the start of the body, redacted.
+ * @param {string} method @param {string} path @param {{token?: string, body?: unknown}} [o]
+ */
+async function api(method, path, o = {}) {
+  /** @type {Record<string, string>} */
+  const headers = { "User-Agent": UA, Accept: "application/json" };
+  if (o.body !== undefined) headers["Content-Type"] = "application/json";
+  if (o.token) headers.Authorization = `Bearer ${o.token}`;
+  const r = await http(`${API}${path}`, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path.replace(/\?.*$/, "")}: HTTP ${r.status} ${text.slice(0, 200)}`.trim());
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${method} ${path}: the answer is not JSON`);
+  }
+}
+
+/** @param {string} id */
+async function getBoard(id) {
+  const d = await api("GET", `/boards/${encodeURIComponent(id)}?reactions`);
+  if (!d || typeof d !== "object" || !d.details || !Array.isArray(d.items)) throw new Error(`GET /boards/${id}: unexpected shape`);
+  return /** @type {{details: any, items: any[]}} */ (d);
+}
+
+/** The theme arrives as a JSON string (measured on every board, 2026-12-22) or an object. */
+function parseTheme(/** @type {unknown} */ t) {
+  if (t && typeof t === "object") return /** @type {Record<string, any>} */ ({ ...t });
+  if (typeof t === "string" && t) {
+    try {
+      const o = JSON.parse(t);
+      if (o && typeof o === "object") return o;
+    } catch {
+      /* fall through */
+    }
+  }
+  return {};
+}
+const layoutOf = (/** @type {any} */ details) => String(parseTheme(details?.theme).layout || "DEFAULT").toLowerCase();
+
+/** Reading order: section (pos.y), then order (pos.x). */
+const byPos = (/** @type {any} */ a, /** @type {any} */ b) => (a.pos?.y ?? 0) - (b.pos?.y ?? 0) || (a.pos?.x ?? 0) - (b.pos?.x ?? 0);
+
+/** The fields PATCH /items takes, as the app sends them. `title` only when present. */
+function full(/** @type {any} */ it) {
+  /** @type {Record<string, any>} */
+  const o = {};
+  for (const k of ["id", "pos", "title", "link", "img"]) if (it[k] !== undefined && it[k] !== null) o[k] = it[k];
+  return o;
+}
+const headline = (/** @type {any} */ it) => (it.title && typeof it.title === "object" ? String(it.title.v ?? "") : typeof it.title === "string" ? it.title : "");
+
+// ---------------------------------------------------------------- boards ------------
+/** @typedef {{id: string, name: string, bookmarkId: string}} Board */
+/** board id -> board token. Memory only. @type {Map<string, string>} */
+const TOKENS = new Map();
+
+/** @param {string[]} args */
+function bookmarksCli(args) {
+  const r = spawnSync(V["bookmarks.cli"], args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw new Error(`cannot run ${V["bookmarks.cli"]} (bookmarks.cli): ${/** @type {any} */ (r.error).code || r.error.message}`);
+  return r;
+}
+
+/** Boards from the `pinboard` bookmark root. Tokens go to TOKENS, never into the result. */
+function listBoards() {
+  const r = bookmarksCli(["ls", "pinboard", "--json"]);
+  if (r.status !== 0) throw new Error(`${V["bookmarks.cli"]} ls pinboard --json exited ${r.status}: ${r.stderr.trim().split("\n")[0] || ""}`);
+  let nodes;
+  try {
+    nodes = JSON.parse(r.stdout);
+  } catch {
+    throw new Error(`${V["bookmarks.cli"]} ls pinboard --json printed no JSON`);
+  }
+  const app = new URL(APP);
+  /** @type {Board[]} */
+  const boards = [];
+  for (const n of Array.isArray(nodes) ? nodes : []) {
+    if (!n || typeof n.url !== "string") continue;
+    let u;
+    try {
+      u = new URL(n.url);
+    } catch {
+      continue;
+    }
+    const m = u.host === app.host && u.pathname.match(/^\/edit\/([^/]+)\/([^/]+)\/?$/);
+    if (!m) continue;
+    const id = decodeURIComponent(m[1]);
+    const token = decodeURIComponent(m[2]);
+    SECRETS.add(token);
+    TOKENS.set(id, token);
+    boards.push({ id, name: String(n.title ?? ""), bookmarkId: String(n.id) });
+  }
+  return boards;
+}
+
+/** @param {Board[]} boards @param {string | undefined} arg */
+function resolveBoard(boards, arg) {
+  if (!arg) throw new UsageError("missing <board>");
+  const hit =
+    boards.find((b) => b.id === arg) ||
+    boards.find((b) => b.name === arg) ||
+    (() => {
+      const ci = boards.filter((b) => b.name.toLowerCase() === arg.toLowerCase());
+      if (ci.length > 1) throw new Error(`${ci.length} boards are named "${arg}" (ignoring case): use the id`);
+      return ci[0];
+    })();
+  if (!hit) throw new Error(`no such board: ${arg} (\`opera-pinboards boards\` lists them)`);
+  return hit;
+}
+
+const tokenOf = (/** @type {Board} */ b) => {
+  const t = TOKENS.get(b.id);
+  if (!t) throw new Error(`no token for board ${b.id}`);
+  return t;
+};
+
+// ---------------------------------------------------------------- backups -----------
+/** Snapshot a board before a write: id, name, details, items. Never a token. */
+function backup(/** @type {Board} */ b, /** @type {{details: any, items: any[]}} */ data, /** @type {string} */ verb) {
+  const dir = V["backups.dir"];
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const ts = new Date().toISOString().replace(/[:.]/g, "-");
+  const file = join(dir, `${ts}-${b.id}-${verb}.json`);
+  const body = { format: "opera-pinboards-backup", version: 1, verb, takenAt: new Date().toISOString(), board: { id: b.id, name: b.name }, details: data.details, items: data.items };
+  writeFileSync(file, redact(JSON.stringify(body, null, 1)), { mode: 0o600, flag: "wx" });
+  err(`backup: ${file}`);
+  return file;
+}
+
+// ---------------------------------------------------------------- thumbnails --------
+/** @param {Buffer} b @returns {"jpeg" | "png" | null} */
+const sniff = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "jpeg" : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "png" : null);
+
+/** Fetch a thumbnail as JPEG or PNG: by magic bytes, converting anything else to JPEG. */
+async function fetchThumb(/** @type {string} */ url, /** @type {string | undefined} */ referer) {
+  /** @type {Record<string, string>} */
+  const headers = { "User-Agent": UA, Accept: "image/jpeg,image/png;q=0.9,image/*;q=0.5" };
+  if (referer) headers.Referer = referer;
+  const r = await http(url, { headers, redirect: "follow" });
+  if (!r.ok) throw new Error(`thumbnail ${new URL(url).host}: HTTP ${r.status}`);
+  let buf = Buffer.from(await r.arrayBuffer());
+  let kind = sniff(buf);
+  if (!kind) {
+    const conv = V["thumbs.convert"];
+    if (!conv || conv === "none") throw new Error(`thumbnail is not JPEG or PNG (${r.headers.get("content-type") || "unknown type"}) and thumbs.convert is none`);
+    const d = mkdtempSync(join(tmpdir(), "opera-pinboards-"));
+    const src = join(d, "in");
+    const dst = join(d, "out.jpg");
+    writeFileSync(src, buf);
+    const c = spawnSync(conv, ["-s", "format", "jpeg", src, "--out", dst], { encoding: "utf8" });
+    if (c.error || c.status !== 0 || !existsSync(dst)) throw new Error(`thumbnail conversion with ${conv} (thumbs.convert) failed: ${c.error ? /** @type {any} */ (c.error).code : (c.stderr || "").trim().slice(0, 200)}`);
+    buf = readFileSync(dst);
+    kind = sniff(buf);
+    if (kind !== "jpeg") throw new Error(`${conv} (thumbs.convert) did not produce a JPEG`);
+  }
+  return { buf, kind };
+}
+
+/** Upload to the item's presigned S3 POST; returns the key for img.src. No Bearer to S3. */
+async function uploadThumb(/** @type {string} */ token, /** @type {string} */ itemId, /** @type {{buf: Buffer, kind: string}} */ t) {
+  const pre = await api("POST", `/images/${encodeURIComponent(itemId)}`, { token, body: { extension: t.kind } });
+  if (!pre?.url || !pre?.fields?.Key) throw new Error("POST /images: no presigned form in the answer");
+  if (pre.maxContentSize && t.buf.length > pre.maxContentSize) throw new Error(`thumbnail is ${t.buf.length} bytes, over the service's ${pre.maxContentSize}`);
+  const form = new FormData();
+  for (const [k, v] of Object.entries(pre.fields)) form.append(k, String(v));
+  const ct = `image/${t.kind}`;
+  form.append("Content-Type", ct);
+  form.append("file", new Blob([t.buf], { type: ct }), `t.${t.kind}`);
+  const r = await http(pre.url, { method: "POST", body: form });
+  if (!r.ok) throw new Error(`thumbnail upload: HTTP ${r.status}`);
+  return String(pre.fields.Key);
+}
+
+// ---------------------------------------------------------------- CDP (create) ------
+/** The CDP endpoint: cdp.url (OPERA_CDP_URL, which `opera-cdp exec` exports) or 127.0.0.1:cdp.port. */
+function cdpBase() {
+  if (V["cdp.url"]) {
+    const u = new URL(V["cdp.url"]);
+    if (!/^https?:$/.test(u.protocol) || !u.port) throw new Error(`cdp.url ${V["cdp.url"]} is not http(s)://host:port`);
+    return `${u.protocol}//${u.host}`;
+  }
+  return `http://127.0.0.1:${V["cdp.port"]}`;
+}
+const hasOperaCdp = () => (process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, "opera-cdp")));
+const liveRemedy = () =>
+  hasOperaCdp()
+    ? "re-run it under a lease: `opera-cdp exec -- opera-pinboards create <name>`"
+    : `start Opera with --remote-debugging-port=${V["cdp.port"]} --remote-debugging-address=127.0.0.1`;
+
+async function cdpVersion() {
+  try {
+    const r = await http(`${cdpBase()}/json/version`);
+    if (!r.ok) return null;
+    const v = await r.json();
+    return String(v["User-Agent"] || "").includes("OPR/") ? v : { notOpera: true, Browser: v.Browser };
+  } catch {
+    return null;
+  }
+}
+
+/** One CDP connection; every call settles (answer, error, close, or cdp.timeoutMs). */
+class Cdp {
+  constructor(/** @type {string} */ wsUrl) {
+    this.ms = Number(V["cdp.timeoutMs"]);
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    /** @type {string | null} */
+    this.broken = null;
+    /** @type {Map<number, {resolve: Function, reject: Function, timer: any, method: string}>} */
+    this.pending = new Map();
+    this.ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(String(ev.data));
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      clearTimeout(p.timer);
+      m.error ? p.reject(new Error(`CDP ${p.method}: ${m.error.message}`)) : p.resolve(m.result);
+    });
+    this.ws.addEventListener("close", () => this.fail("CDP connection closed"));
+    this.ws.addEventListener("error", () => this.fail("CDP connection error"));
+  }
+  fail(/** @type {string} */ why) {
+    if (this.broken) return;
+    this.broken = why;
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error(`${why} before ${p.method} answered`));
+    }
+    this.pending.clear();
+    try {
+      this.ws.close();
+    } catch {
+      /* closed */
+    }
+  }
+  open() {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => (this.fail("CDP connection did not open"), rej(new Error("CDP connection did not open"))), this.ms);
+      this.ws.addEventListener("open", () => (clearTimeout(t), res(undefined)), { once: true });
+      this.ws.addEventListener("error", () => (clearTimeout(t), rej(new Error("CDP connection failed"))), { once: true });
+    });
+  }
+  send(/** @type {string} */ method, params = {}, /** @type {string} */ sessionId = "") {
+    if (this.broken) return Promise.reject(new Error(`${this.broken}; ${method} not sent`));
+    return new Promise((resolve, reject) => {
+      const id = ++this.id;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Opera did not answer ${method} within ${this.ms} ms (cdp.timeoutMs)`));
+        this.fail(`CDP call ${method} timed out`);
+      }, this.ms);
+      this.pending.set(id, { resolve, reject, timer, method });
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  close() {
+    this.broken ||= "closed by the CLI";
+    this.ws.close();
+  }
+}
+
+/**
+ * The signed-in user's Pinboards token: `.token` of the JSON in the app's
+ * localStorage.user_token (sending the whole JSON is a 401). Read in a background tab that is
+ * closed again; an app tab already open is reused and left open.
+ */
+async function userToken(/** @type {any} */ ep) {
+  const cdp = new Cdp(ep.webSocketDebuggerUrl);
+  await cdp.open();
+  /** @type {string | null} */
+  let created = null;
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    let t = targetInfos.find((/** @type {any} */ x) => x.type === "page" && String(x.url).startsWith(`${APP}/`));
+    if (!t) {
+      const { targetId } = await cdp.send("Target.createTarget", { url: `${APP}/`, background: true });
+      created = targetId;
+      t = { targetId };
+    }
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
+    for (let i = 0; i < 40; i++) {
+      const r = await cdp.send("Runtime.evaluate", { expression: "(() => { try { return localStorage.getItem('user_token'); } catch (e) { return null; } })()", returnByValue: true }, sessionId);
+      const raw = r?.result?.value;
+      if (typeof raw === "string" && raw) {
+        let tok = "";
+        try {
+          tok = String(JSON.parse(raw).token || "");
+        } catch {
+          /* not JSON */
+        }
+        if (!tok) throw new Error("the Pinboards app's user_token has no .token field");
+        SECRETS.add(tok);
+        return tok;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error(`no Pinboards user token in Opera: open ${APP}/ once in Opera so the app signs in, then re-run`);
+  } finally {
+    if (created) await cdp.send("Target.closeTarget", { targetId: created }).catch(() => {});
+    cdp.close();
+  }
+}
+
+// ---------------------------------------------------------------- output helpers ----
+const pinLine = (/** @type {any} */ i) =>
+  [i.id, `${i.pos?.y ?? "?"}.${i.pos?.x ?? "?"}`, i.link?.href ?? "", i.link?.title ?? "", i.img?.src ? "img" : "-", headline(i) ? "headline" : ""].join("\t").replace(/\t$/, "");
+
+function parse(/** @type {string[]} */ argv) {
+  /** @type {string[]} */
+  const pos = [];
+  /** @type {Record<string, any>} */
+  const opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--json" || a === "--apply" || a === "--all") opt[a.slice(2)] = true;
+    else if (["--title", "--thumb", "--referer", "--section"].includes(a)) {
+      if (argv[i + 1] === undefined) throw new UsageError(`${a} needs a value`);
+      opt[a.slice(2)] = argv[++i];
+    } else if (a.startsWith("--")) throw new UsageError(`unknown flag ${a}`);
+    else pos.push(a);
+  }
+  return { cmd: pos.shift(), pos, opt };
+}
+
+// ---------------------------------------------------------------- commands ----------
+async function main(/** @type {string[]} */ argv) {
+  const { cmd, pos, opt } = parse(argv);
+  if (!cmd || cmd === "help" || cmd === "-h") {
+    out(USAGE);
+    return cmd ? 0 : 64;
+  }
+  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "doctor", "config", "version"];
+  if (!known.includes(cmd)) throw new UsageError(`unknown command ${cmd}`);
+  const emit = (/** @type {string} */ human, /** @type {unknown} */ json) => out(opt.json ? JSON.stringify(json, null, 2) : human);
+  if (cmd === "version") return emit(VERSION, { version: VERSION }), 0;
+  if (cmd === "config") {
+    const rows = config.leaves().map((l) => ({ key: l.key, value: V[l.key], source: CFG.sources[l.key] }));
+    emit(rows.map((r) => `${r.key}\t${JSON.stringify(r.value)}\t${r.source}`).join("\n"), { file: CONFIG_FILE, settings: rows, errors: CFG.errors });
+    return CFG.errors.length ? 1 : 0;
+  }
+  if (cmd === "doctor") return doctor(Boolean(opt.json));
+  if (typeof fetch === "undefined" || typeof FormData === "undefined" || typeof WebSocket === "undefined") {
+    err(`opera-pinboards: this node (${process.execPath}, ${process.version}) lacks the global fetch/FormData/WebSocket; Node 22 or newer is required. Run 'opera-pinboards doctor' for details.`);
+    return 64;
+  }
+
+  if (cmd === "restore") return restore(pos, opt, emit);
+  const boards = listBoards();
+
+  switch (cmd) {
+    case "boards": {
+      const rows = await Promise.all(
+        boards.map(async (b) => {
+          try {
+            const d = await getBoard(b.id);
+            return { ...b, pins: d.items.length, layout: layoutOf(d.details) };
+          } catch (e) {
+            return { ...b, pins: null, layout: null, error: String(e.message) };
+          }
+        }),
+      );
+      emit(rows.map((r) => `${r.id}\t${r.name}\t${r.pins ?? "?"} pins\t${r.layout ?? r.error}`).join("\n"), rows);
+      return rows.some((r) => r.error) ? 1 : 0;
+    }
+    case "ls": {
+      const b = resolveBoard(boards, pos[0]);
+      const items = (await getBoard(b.id)).items.sort(byPos);
+      emit(items.map(pinLine).join("\n"), items);
+      return 0;
+    }
+    case "export": {
+      const b = resolveBoard(boards, pos[0]);
+      const d = await getBoard(b.id);
+      d.items.sort(byPos);
+      out(JSON.stringify({ board: { id: b.id, name: b.name }, details: d.details, items: d.items }, null, 2));
+      return 0;
+    }
+    case "create":
+      return create(boards, pos, emit);
+    case "add": {
+      if (pos.length !== 2) throw new UsageError("add needs <board> <url>");
+      const b = resolveBoard(boards, pos[0]);
+      const href = pos[1];
+      let host;
+      try {
+        host = new URL(href).hostname;
+      } catch {
+        throw new UsageError(`not a URL: ${href}`);
+      }
+      const token = tokenOf(b);
+      const d = await getBoard(b.id);
+      audit = { verb: "add", board: b.id, ids: [], counts: {} };
+      let item = d.items.find((i) => i.link?.href === href);
+      const created = !item;
+      const needThumb = Boolean(opt.thumb) && !item?.img?.src;
+      if (!created && !needThumb) {
+        audit = null; // nothing written
+        emit(`${item.id}\texists`, { id: item.id, created: false, thumb: Boolean(item.img?.src) });
+        return 0;
+      }
+      backup(b, d, "add");
+      if (created) {
+        const ys = d.items.map((i) => Number(i.pos?.y ?? 1));
+        const y = opt.section !== undefined ? Number(opt.section) : ys.length ? Math.min(...ys) : 1;
+        if (!Number.isInteger(y)) throw new UsageError("--section takes an integer");
+        const xs = d.items.filter((i) => Number(i.pos?.y) === y).map((i) => Number(i.pos?.x ?? 0));
+        // ORGANIC shape, as Opera's own "add to Pinboard" makes it: no headline (`title`);
+        // the page title goes in link.title.
+        item = { pos: { x: xs.length ? Math.max(...xs) + 1 : 0, y }, link: { href, title: opt.title ?? host } };
+        const r = await api("POST", "/items", { token, body: { items: [item] } });
+        if (!Array.isArray(r.ids) || r.ids.length !== 1) throw new Error("POST /items: no id in the answer");
+        item.id = String(r.ids[0]);
+      }
+      audit.ids = [String(item.id)];
+      audit.counts = { created };
+      let thumb = Boolean(item.img?.src);
+      if (needThumb) {
+        try {
+          const key = await uploadThumb(token, item.id, await fetchThumb(opt.thumb, opt.referer));
+          item.img = { src: key };
+          await api("PATCH", "/items", { token, body: { items: [full(item)] } });
+          thumb = true;
+        } catch (e) {
+          audit.counts.thumb = false;
+          throw new Error(`pin ${item.id} ${created ? "created" : "exists"}, but its thumbnail failed: ${e.message}. Re-running the same add retries only the thumbnail`);
+        }
+      }
+      audit.counts.thumb = thumb;
+      emit(`${item.id}\t${created ? "created" : "exists"}${needThumb ? "\tthumb" : ""}`, { id: item.id, created, thumb });
+      return 0;
+    }
+    case "rm": {
+      if (pos.length < 2) throw new UsageError("rm needs <board> <pin-id>...");
+      const b = resolveBoard(boards, pos[0]);
+      const ids = pos.slice(1);
+      const token = tokenOf(b);
+      const d = await getBoard(b.id);
+      const have = new Set(d.items.map((i) => String(i.id)));
+      const missing = ids.filter((id) => !have.has(id));
+      if (missing.length) throw new Error(`not on this board: ${missing.join(", ")}`);
+      audit = { verb: "rm", board: b.id, ids: [], counts: {} };
+      const file = backup(b, d, "rm");
+      for (const id of ids) {
+        await api("DELETE", `/items/${encodeURIComponent(id)}`, { token });
+        audit.ids.push(id);
+      }
+      audit.counts = { deleted: ids.length };
+      emit(`deleted ${ids.length} pin(s); backup ${file}`, { deleted: ids, backup: file });
+      return 0;
+    }
+    case "normalize": {
+      const targets = opt.all ? boards : [resolveBoard(boards, pos[0])];
+      if (opt.all && pos.length) throw new UsageError("normalize takes <board> or --all, not both");
+      const rows = [];
+      for (const b of targets) {
+        const d = await getBoard(b.id);
+        const todo = d.items.filter((i) => headline(i) && i.link?.href);
+        const contentOnly = d.items.filter((i) => headline(i) && !i.link?.href).length;
+        const row = { board: b.id, name: b.name, headlines: todo.length, skipped: contentOnly, ids: todo.map((i) => String(i.id)), applied: false, left: /** @type {number | null} */ (null) };
+        if (opt.apply && todo.length) {
+          audit ||= { verb: "normalize --apply", board: opt.all ? "*" : b.id, ids: [], counts: { moved: 0 } };
+          backup(b, d, "normalize");
+          const token = tokenOf(b);
+          // Full shape without `title`: the headline goes, link.title carries the text.
+          const patched = todo.map((i) => {
+            const { title, ...rest } = full(i);
+            return { ...rest, link: { ...i.link, title: headline(i) } };
+          });
+          for (let k = 0; k < patched.length; k += BATCH) await api("PATCH", "/items", { token, body: { items: patched.slice(k, k + BATCH) } });
+          const after = await getBoard(b.id);
+          row.left = after.items.filter((i) => row.ids.includes(String(i.id)) && headline(i)).length;
+          row.applied = true;
+          audit.ids.push(...row.ids);
+          audit.counts.moved = Number(audit.counts.moved) + todo.length - row.left;
+        }
+        rows.push(row);
+      }
+      const human = rows
+        .map((r) => `${r.board}\t${r.name}\t${r.headlines} headline(s)${r.skipped ? `, ${r.skipped} without a link (kept)` : ""}${r.applied ? `\tmoved, ${r.left} left` : ""}`)
+        .join("\n");
+      const total = rows.reduce((s, r) => s + r.headlines, 0);
+      emit(`${human}${opt.apply ? "" : `\n${total} headline(s) to move; preview only, --apply writes`}`, rows);
+      return rows.some((r) => r.left) ? 1 : 0;
+    }
+    case "layout": {
+      if (pos.length !== 2 || !LAYOUTS.includes(String(pos[1]).toLowerCase())) throw new UsageError(`layout needs <board> ${LAYOUTS.join("|")}`);
+      const b = resolveBoard(boards, pos[0]);
+      const want = pos[1].toLowerCase();
+      const d = await getBoard(b.id);
+      if (layoutOf(d.details) === want) return emit(`${b.id}\t${want}\tunchanged`, { board: b.id, layout: want, changed: false }), 0;
+      audit = { verb: "layout", board: b.id, ids: [], counts: {} };
+      backup(b, d, "layout");
+      // PATCH /boards replaces the whole theme: keep color and background, change layout only.
+      const theme = { ...parseTheme(d.details.theme), layout: want.toUpperCase() };
+      await api("PATCH", "/boards", { token: tokenOf(b), body: { theme: JSON.stringify(theme) } });
+      const now = layoutOf((await getBoard(b.id)).details);
+      audit.counts = { verified: now === want };
+      if (now !== want) throw new Error(`the service accepted the layout but a fresh GET still says ${now}`);
+      emit(`${b.id}\t${want}\tverified`, { board: b.id, layout: want, changed: true, verified: true });
+      return 0;
+    }
+  }
+  return 0;
+}
+
+/** create: idempotent by exact name; needs live Opera for the user token and the bookmark. */
+async function create(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Function} */ emit) {
+  if (pos.length !== 1 || !pos[0].trim()) throw new UsageError("create needs <name>");
+  const name = pos[0];
+  const have = boards.find((b) => b.name === name);
+  if (have) return emit(`${have.id}\texists`, { id: have.id, name, created: false }), 0;
+  // Everything that can refuse is checked BEFORE the POST: the board token exists only in
+  // its answer, so a board created without its bookmark would be orphaned.
+  const mode = bookmarksCli(["mode", "--json"]);
+  let live = false;
+  try {
+    live = JSON.parse(mode.stdout).mode === "live";
+  } catch {
+    /* not live */
+  }
+  const ep = await cdpVersion();
+  if (!live || !ep || ep.notOpera)
+    throw new NeedsLive(`create needs the running Opera over CDP (for the user token and the sidebar bookmark): ${liveRemedy()}`);
+  const user = process.env.OPERA_PINBOARDS_USER_TOKEN || (await userToken(ep));
+  SECRETS.add(user);
+  audit = { verb: "create", board: "", ids: [], counts: {} };
+  const r = await api("POST", "/boards", { token: user, body: { name, product: "desktop" } });
+  if (!r?.id || !r?.token) throw new Error("POST /boards: no id or token in the answer");
+  const id = String(r.id);
+  SECRETS.add(String(r.token));
+  audit.board = id;
+  const add = bookmarksCli(["add", "pinboard", name, `${APP}/edit/${encodeURIComponent(id)}/${r.token}`]);
+  if (add.status !== 0) {
+    const undo = await api("DELETE", "/boards", { token: String(r.token) }).then(
+      () => "the new board was deleted again",
+      (e) => `deleting the new board ALSO failed (${e.message}): board ${id} is orphaned`,
+    );
+    audit.counts = { created: false, rolledBack: !/ALSO/.test(undo) };
+    throw new Error(`${V["bookmarks.cli"]} add pinboard failed (exit ${add.status}: ${add.stderr.trim().split("\n")[0] || ""}); ${undo}`);
+  }
+  const bookmarkId = add.stdout.split("\t")[0].trim();
+  audit.counts = { created: true };
+  emit(`${id}\tcreated`, { id, name, created: true, bookmarkId });
+  return 0;
+}
+
+/** restore: a backup's pins and theme back onto its board. Never deletes a pin. */
+async function restore(/** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  if (pos.length !== 1) throw new UsageError("restore needs <backup-file>");
+  let bk;
+  try {
+    bk = JSON.parse(readFileSync(pos[0], "utf8"));
+  } catch (e) {
+    throw new Error(`cannot read backup ${pos[0]}: ${e.message}`);
+  }
+  if (bk?.format !== "opera-pinboards-backup" || bk.version !== 1 || !bk.board?.id || !Array.isArray(bk.items)) throw new Error(`${pos[0]} is not an opera-pinboards backup`);
+  const boards = listBoards();
+  const b = boards.find((x) => x.id === bk.board.id);
+  if (!b) throw new Error(`board ${bk.board.id} is not under the pinboard bookmarks root any more`);
+  const d = await getBoard(b.id);
+  const live = new Map(d.items.map((i) => [String(i.id), i]));
+  const same = (/** @type {any} */ a, /** @type {any} */ c) => JSON.stringify(full(a)) === JSON.stringify(full(c));
+  // A pin restored earlier came back with a new id: one whose link is on the board already
+  // counts as present, so a second restore creates nothing twice.
+  const liveHrefs = new Set(d.items.map((i) => i.link?.href).filter(Boolean));
+  const missing = bk.items.filter((i) => !live.has(String(i.id)) && !(i.link?.href && liveHrefs.has(i.link.href)));
+  const changed = bk.items.filter((i) => live.has(String(i.id)) && !same(i, live.get(String(i.id))));
+  const backupIds = new Set(bk.items.map((i) => String(i.id)));
+  const extra = d.items.filter((i) => !backupIds.has(String(i.id))).map((i) => String(i.id));
+  const themeDiff = layoutOf(bk.details) !== layoutOf(d.details) || JSON.stringify(parseTheme(bk.details?.theme)) !== JSON.stringify(parseTheme(d.details.theme));
+  const plan = { board: b.id, recreate: missing.length, update: changed.length, theme: themeDiff, extra, applied: false, newIds: /** @type {string[]} */ ([]) };
+  const human = () =>
+    `${b.id}\t${b.name}\trecreate ${plan.recreate}, update ${plan.update}${plan.theme ? ", theme" : ""}${extra.length ? `; ${extra.length} pin(s) not in the backup are left alone` : ""}`;
+  if (!opt.apply) return emit(`${human()}\npreview only, --apply writes`, plan), 0;
+  if (!missing.length && !changed.length && !themeDiff) return emit(`${human()}\nnothing to do`, plan), 0;
+  audit = { verb: "restore", board: b.id, ids: [], counts: {} };
+  backup(b, d, "restore");
+  const token = tokenOf(b);
+  for (let k = 0; k < changed.length; k += BATCH) await api("PATCH", "/items", { token, body: { items: changed.slice(k, k + BATCH).map(full) } });
+  // A deleted pin cannot keep its id: it comes back as a new item, created without img (as
+  // the app does) and then patched with the backup's img.src key.
+  for (let k = 0; k < missing.length; k += BATCH) {
+    const chunk = missing.slice(k, k + BATCH);
+    const r = await api("POST", "/items", { token, body: { items: chunk.map((i) => {
+      const { id, img, ...rest } = full(i);
+      return rest;
+    }) } });
+    if (!Array.isArray(r.ids) || r.ids.length !== chunk.length) throw new Error("POST /items: the answer has the wrong number of ids");
+    const withImg = chunk.map((i, n) => ({ ...full(i), id: String(r.ids[n]) })).filter((i) => i.img);
+    if (withImg.length) await api("PATCH", "/items", { token, body: { items: withImg } });
+    plan.newIds.push(...r.ids.map(String));
+  }
+  if (themeDiff) await api("PATCH", "/boards", { token, body: { theme: JSON.stringify(parseTheme(bk.details?.theme)) } });
+  plan.applied = true;
+  audit.ids = [...changed.map((i) => String(i.id)), ...plan.newIds];
+  audit.counts = { recreated: missing.length, updated: changed.length, theme: themeDiff };
+  emit(`${human()}\nrestored`, plan);
+  return 0;
+}
+
+// ---------------------------------------------------------------- doctor ------------
+async function doctor(/** @type {boolean} */ json) {
+  /** @type {{check: string, status: "ok"|"warn"|"fail", detail: string}[]} */
+  const rows = [];
+  const add = (/** @type {string} */ check, /** @type {"ok"|"warn"|"fail"} */ status, /** @type {string} */ detail) => rows.push({ check, status, detail });
+  add("version", "ok", VERSION);
+  const nodeOk = typeof fetch !== "undefined" && typeof FormData !== "undefined" && typeof WebSocket !== "undefined";
+  add("node", nodeOk ? "ok" : "fail", `${process.execPath} ${process.version}${nodeOk ? "" : ": no global fetch/FormData/WebSocket, Node 22+ required"}`);
+  add("config", CFG.errors.length ? "fail" : "ok", CFG.errors.length ? CFG.errors.join("; ") : existsSync(CONFIG_FILE) ? CONFIG_FILE : "defaults (no config.json)");
+  /** @type {Board[]} */
+  let boards = [];
+  try {
+    boards = listBoards();
+    add("boards", boards.length ? "ok" : "warn", boards.length ? `${boards.length} board(s) under the pinboard bookmarks root` : "no board bookmarks under the pinboard root");
+  } catch (e) {
+    add("boards", "fail", e.message);
+  }
+  if (nodeOk && boards.length) {
+    try {
+      const d = await getBoard(boards[0].id);
+      add("api", "ok", `${API} answers (${d.items.length} pins on the first board)`);
+    } catch (e) {
+      add("api", "fail", e.message);
+    }
+  } else add("api", "warn", "not checked (no board to read, or Node too old)");
+  const ep = nodeOk ? await cdpVersion() : null;
+  add("cdp.live", ep && !ep.notOpera ? "ok" : "warn", ep && !ep.notOpera ? `Opera on ${cdpBase()}` : `no Opera on ${cdpBase()}: only \`create\` needs it; ${liveRemedy()}`);
+  const conv = V["thumbs.convert"];
+  const convOk = conv && conv !== "none" && (conv.includes("/") ? existsSync(conv) : (process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, conv))));
+  add("thumbs.convert", convOk ? "ok" : "warn", convOk ? conv : `${conv || "(empty)"} not found: WebP/AVIF thumbnails will fail (JPEG and PNG still work)`);
+  for (const [check, p] of [["backups", V["backups.dir"]], ["audit", dirname(V["audit.path"])]]) {
+    let dir = p;
+    while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+    let w = true;
+    try {
+      accessSync(dir, constants.W_OK);
+    } catch {
+      w = false;
+    }
+    add(check, w ? "ok" : "fail", w ? p : `cannot write under ${dir}`);
+  }
+  if (!V["audit.enable"]) add("audit.enable", "warn", "audit.enable is false: writes leave no trail");
+  const fails = rows.filter((r) => r.status === "fail").length;
+  out(json ? JSON.stringify({ ok: fails === 0, rows }, null, 2) : rows.map((r) => `${r.status.padEnd(4)}  ${r.check.padEnd(14)} ${r.detail}`).join("\n"));
+  return fails ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- exit --------------
+// Exit only after stdout and stderr drain (a piped export is cut otherwise; measured in
+// opera-bookmarks). A reader that stops early (EPIPE) is the reader's choice, not a failure.
+for (const s of [process.stdout, process.stderr])
+  s.on("error", (e) => {
+    if (/** @type {any} */ (e).code === "EPIPE") process.exit(process.exitCode ?? 0);
+    throw e;
+  });
+function finish(/** @type {number} */ code) {
+  process.exitCode = code;
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+
+main(process.argv.slice(2)).then(
+  (code) => (writeAudit(code ?? 0), finish(code ?? 0)),
+  (e) => {
+    err(`opera-pinboards: ${e.message}${audit ? ". Every write snapshots the board first; `restore <backup>` puts it back" : ""}`);
+    if (e instanceof UsageError) err(USAGE);
+    const code = e instanceof UsageError ? 64 : e instanceof NeedsLive ? 3 : 1;
+    writeAudit(code);
+    finish(code);
+  },
+);

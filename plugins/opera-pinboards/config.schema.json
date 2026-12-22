@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kattakath/skills/tree/main/plugins/opera-pinboards/config.schema.json",
+  "title": "opera-pinboards settings",
+  "description": "The ONE schema for every opera-pinboards knob. Read by lib/config.js (CLI, guard hook, doctor) and rendered into the README settings table by scripts/settings-doc.js. Stable path for external packagers: every leaf has type, default, description and x-env. Precedence: the x-env variable, then $XDG_CONFIG_HOME/opera-pinboards/config.json, then this default.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opera's Pinboards service.",
+      "properties": {
+        "base": {
+          "type": "string",
+          "default": "https://pinboard.opera-api.com/v1",
+          "description": "API base URL. Change it only to point the CLI at a test server.",
+          "x-env": "OPERA_PINBOARDS_API"
+        },
+        "app": {
+          "type": "string",
+          "default": "https://pinboard.opera.com",
+          "description": "The Pinboards web app origin: board edit URLs live under it, and `create` reads the signed-in user's token from its localStorage.",
+          "x-env": "OPERA_PINBOARDS_APP"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000,
+          "default": 60000,
+          "description": "Longest wait, in milliseconds, for one HTTP request (API, thumbnail or upload).",
+          "x-env": "OPERA_PINBOARDS_HTTP_TIMEOUT_MS"
+        }
+      }
+    },
+    "bookmarks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The opera-bookmarks CLI: the single source of board ids and tokens (the bookmarks under its `pinboard` root).",
+      "properties": {
+        "cli": {
+          "type": "string",
+          "default": "opera-bookmarks",
+          "description": "Command that runs opera-bookmarks (name on PATH, or a path).",
+          "x-env": "OPERA_PINBOARDS_BOOKMARKS_CLI"
+        }
+      }
+    },
+    "cdp": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opera's Chrome DevTools Protocol endpoint. Only `create` (the user token) and a UI fallback need it.",
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 9222,
+          "description": "Port Opera listens on (--remote-debugging-port).",
+          "x-env": "OPERA_CDP_PORT"
+        },
+        "url": {
+          "type": "string",
+          "default": "",
+          "description": "Full endpoint, http://host:port, as `opera-cdp exec` exports it. When set, it overrides cdp.port.",
+          "x-env": "OPERA_CDP_URL"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 600000,
+          "default": 30000,
+          "description": "Longest wait, in milliseconds, for Opera to answer one CDP call.",
+          "x-env": "OPERA_PINBOARDS_CDP_TIMEOUT_MS"
+        }
+      }
+    },
+    "thumbs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Thumbnail upload. The API accepts JPEG and PNG only (anything else returned 400).",
+      "properties": {
+        "convert": {
+          "type": "string",
+          "default": "sips",
+          "description": "Converter for other formats (WebP, AVIF, …) to JPEG, run as `<convert> -s format jpeg <in> --out <out>` (macOS sips's arguments). `none` = no conversion: such a thumbnail fails with a clear error.",
+          "x-env": "OPERA_PINBOARDS_CONVERT"
+        }
+      }
+    },
+    "backups": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Every write snapshots the board first (id, theme, items; never a token).",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "default": "",
+          "description": "Backup directory (mode 0700, files 0600). Empty = $XDG_STATE_HOME/opera-pinboards/backups (~/.local/state when unset).",
+          "x-env": "OPERA_PINBOARDS_BACKUP_DIR"
+        }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The PreToolUse guard hook.",
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the guard. Off = every tool call passes it.",
+          "x-env": "OPERA_PINBOARDS_GUARD_ENABLE"
+        }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One JSON line per write: {ts, verb, board, ids, counts, exit}. Never names, URLs or tokens.",
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append to the audit log on every write.",
+          "x-env": "OPERA_PINBOARDS_AUDIT_ENABLE"
+        },
+        "path": {
+          "type": "string",
+          "default": "",
+          "description": "Audit log file. Empty = $XDG_STATE_HOME/opera-pinboards/audit.jsonl (~/.local/state when unset).",
+          "x-env": "OPERA_PINBOARDS_AUDIT_PATH"
+        }
+      }
+    }
+  }
+}

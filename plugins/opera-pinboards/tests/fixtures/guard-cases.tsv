@@ -1,0 +1,36 @@
+# want<TAB>name<TAB>tool<TAB>tool_input (JSON)
+# Golden cases for scripts/guard.js pre. deny = exit 2 + "opera-pinboards guard:" on stderr; allow = exit 0, no output.
+# Synthetic only: every URL is *.example.invalid or the API's public host, every id a placeholder.
+# (ii) raw API calls
+deny	ii: curl GET a board	Bash	{"command":"curl -s https://pinboard.opera-api.com/v1/boards/x-1?reactions | jq ."}
+deny	ii: curl PATCH items	Bash	{"command":"curl -X PATCH -H \"Authorization: Bearer $T\" https://pinboard.opera-api.com/v1/items -d @items.json"}
+deny	ii: wget	Bash	{"command":"wget -qO- https://pinboard.opera-api.com/v1/boards/x-1"}
+deny	ii: node -e fetch	Bash	{"command":"node -e 'fetch(\"https://pinboard.opera-api.com/v1/boards/x-1\").then(r=>r.json()).then(console.log)'"}
+deny	ii: python heredoc	Bash	{"command":"python3 - <<'PY'\nimport urllib.request\nurllib.request.urlopen('https://pinboard.opera-api.com/v1/items')\nPY"}
+deny	ii: via bash -c	Bash	{"command":"bash -c 'curl https://pinboard.opera-api.com/v1/boards/x-1'"}
+deny	ii: script written to disk	Write	{"file_path":"/tmp/fill.py","content":"API = 'https://pinboard.opera-api.com/v1'\n"}
+deny	ii: MCP evaluate_script	mcp__plugin_page-tools_chrome-devtools__evaluate_script	{"function":"() => fetch('https://pinboard.opera-api.com/v1/items', {method:'PATCH'})"}
+allow	ii: grep for the host	Bash	{"command":"grep -rn pinboard.opera-api.com plugins/"}
+allow	ii: git log mentioning the host	Bash	{"command":"git log --grep pinboard.opera-api.com"}
+allow	ii: the CLI itself	Bash	{"command":"opera-pinboards ls x-1 --json"}
+allow	ii: notes in markdown	Write	{"file_path":"/tmp/notes.md","content":"The API is https://pinboard.opera-api.com/v1"}
+allow	ii: this plugin's own source	Edit	{"file_path":"/w/plugins/opera-pinboards/lib/cli.mjs","old_string":"a","new_string":"https://pinboard.opera-api.com/v1"}
+allow	ii: unrelated curl	Bash	{"command":"curl -s https://api.example.invalid/x"}
+# (iii) ad-hoc CDP pinboard code
+deny	iii: user_token read	Bash	{"command":"node -e 'localStorage.getItem(\"user_token\") // pinboard'"}
+deny	iii: CDP layout script	Bash	{"command":"node setlayout.mjs ws://127.0.0.1:9222/devtools/browser/x https://pinboard.opera.com/edit/x-1/T Dense"}
+deny	iii: Input.dispatchMouseEvent on a pinboard	Write	{"file_path":"/tmp/x.mjs","content":"// pinboard\nawait call('Input.dispatchMouseEvent', {type:'mousePressed'})"}
+deny	iii: MCP user_token	mcp__plugin_page-tools_playwright__browser_evaluate	{"function":"() => JSON.parse(localStorage.user_token).token","url":"https://pinboard.opera.com/"}
+allow	iii: CDP with no pinboard	Bash	{"command":"node probe.mjs ws://127.0.0.1:9222/devtools/browser/x https://site.example.invalid/"}
+allow	iii: opening the app in a browser tool	mcp__plugin_page-tools_playwright__browser_navigate	{"url":"https://pinboard.opera.com/"}
+# (iv) the token-bearing bookmark root
+deny	iv: opera-bookmarks ls pinboard	Bash	{"command":"opera-bookmarks ls pinboard --json"}
+deny	iv: tree pinboard	Bash	{"command":"opera-bookmarks tree pinboard"}
+deny	iv: under a lease	Bash	{"command":"opera-cdp exec -- opera-bookmarks export pinboard"}
+allow	iv: ls another root	Bash	{"command":"opera-bookmarks ls bar --json"}
+allow	iv: add to the pinboard root	Bash	{"command":"opera-bookmarks add pinboard x https://app.example.invalid/"}
+# (i) the plugin's own state
+deny	i: redirect into a backup	Bash	{"command":"echo '{}' > \"$XDG_STATE_HOME/opera-pinboards/backups/x.json\""}
+deny	i: rm the audit log	Bash	{"command":"rm \"$XDG_STATE_HOME/opera-pinboards/audit.jsonl\""}
+deny	i: Write a backup	Write	{"file_path":"/STATE/opera-pinboards/backups/x.json","content":"{}"}
+allow	i: read a backup	Bash	{"command":"cat \"$XDG_STATE_HOME/opera-pinboards/backups/x.json\""}

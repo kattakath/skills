@@ -1,0 +1,378 @@
+// opera-pinboards: every verb against a stub Pinboards API. $1 = the binary under test.
+//
+// The stub is a real HTTP server on 127.0.0.1 that models the API calls the CLI makes
+// (GET/POST/PATCH/DELETE /boards, POST/PATCH /items, DELETE /items/<id>, POST /images/<id>,
+// the presigned S3 POST) with the semantics measured on the real service: PATCH /items
+// REPLACES an item (an omitted `title` deletes the headline), the theme is a JSON string,
+// and every write needs the right Bearer. Board discovery runs through a stub opera-bookmarks
+// (fixtures/bookmarks-stub.mjs), thumbnail conversion through a stub sips.
+//
+// After EVERY run: no token appears in stdout or stderr; at the end, none in the backups or
+// the audit log either. Synthetic data only (*.example.invalid). Node 22+, no dependencies.
+import { spawn } from "node:child_process";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const bin = process.argv[2];
+const here = dirname(fileURLToPath(import.meta.url));
+let fail = 0;
+let n = 0;
+const ok = (/** @type {string} */ m) => (n++, console.log(`ok   ${m}`));
+const no = (/** @type {string} */ m) => (n++, fail++, console.error(`FAIL ${m}`));
+const check = (/** @type {boolean} */ c, /** @type {string} */ m) => (c ? ok(m) : no(m));
+
+// ---------------------------------------------------------------- tokens ---------------
+// JWT-shaped like the real board tokens, plus distinct literal markers to search for.
+const jwt = (/** @type {string} */ tag) => `eyJhbGciOiJIUzI1NiJ9.eyJ${tag}xxxxxxxx.sig${tag}SECRETxxxx`;
+const USER = jwt("USER");
+const TOK = { a: jwt("BOARDA"), b: jwt("BOARDB") };
+const SECRET_MARKS = () => [USER, ...Object.values(TOK), ...created.map((c) => c.token)];
+/** @type {{id: string, token: string}[]} */
+const created = [];
+
+// ---------------------------------------------------------------- the model -----------
+/** @type {Map<string, {token: string, details: any, items: any[], next: number, ignoreTheme?: boolean}>} */
+const boards = new Map();
+function reset() {
+  boards.clear();
+  boards.set("aaaa-1111", {
+    token: TOK.a,
+    next: 10,
+    details: { id: "aaaa-1111", name: "Alpha board", product: "desktop", theme: JSON.stringify({ layout: "DEFAULT", color: "GX", background: null }), img: {} },
+    items: [
+      { id: "1", pos: { x: 0, y: 1 }, link: { href: "https://one.example.invalid/", title: "one.example.invalid" } },
+      { id: "2", pos: { x: 1, y: 1 }, link: { href: "https://two.example.invalid/", title: "two" }, img: { src: "images/2.jpg" } },
+      { id: "3", pos: { x: 2, y: 1 }, title: { v: "Headline three" }, link: { href: "https://three.example.invalid/", title: "three.example.invalid" } },
+      { id: "4", pos: { x: 3, y: 1 }, title: { v: "A note with no link" } },
+    ],
+  });
+  boards.set("bbbb-2222", {
+    token: TOK.b,
+    next: 10,
+    details: { id: "bbbb-2222", name: "Beta board", product: "desktop", theme: { layout: "DENSE", color: "DEFAULT", background: null }, img: {} },
+    items: [{ id: "1", pos: { x: 0, y: 2 }, title: { v: "B headline" }, link: { href: "https://b.example.invalid/", title: "b" } }],
+  });
+}
+/** Requests the stub saw, for asserting what was (not) sent. */
+/** @type {{method: string, path: string, auth: string, body: any}[]} */
+let log = [];
+/** One-shot injected failures: "METHOD /path-prefix" -> {status, body}. */
+/** @type {Map<string, {status: number, body: string}>} */
+const failNext = new Map();
+let s3Auth = "unset";
+let s3Body = Buffer.alloc(0);
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+
+const boardByToken = (/** @type {string} */ auth) => [...boards.values()].find((b) => `Bearer ${b.token}` === auth);
+const server = createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    const raw = Buffer.concat(chunks);
+    const url = new URL(req.url || "/", "http://x");
+    const path = url.pathname;
+    const auth = String(req.headers.authorization || "");
+    let body = null;
+    try {
+      body = raw.length && /json/.test(String(req.headers["content-type"])) ? JSON.parse(raw.toString()) : null;
+    } catch {
+      /* not JSON */
+    }
+    log.push({ method: req.method || "", path, auth, body });
+    const send = (/** @type {number} */ status, /** @type {unknown} */ obj, type = "application/json") => {
+      res.writeHead(status, { "content-type": type });
+      res.end(Buffer.isBuffer(obj) ? obj : obj === undefined ? "" : JSON.stringify(obj));
+    };
+    for (const [k, v] of failNext)
+      if (`${req.method} ${path}`.startsWith(k)) {
+        failNext.delete(k);
+        return send(v.status, v.body, "text/plain");
+      }
+    // thumbnails
+    if (path === "/thumb.jpg") return send(200, JPEG, "image/jpeg");
+    if (path === "/thumb.png") return send(200, PNG, "image/png");
+    if (path === "/thumb.webp") return send(200, WEBP, "image/webp");
+    if (path === "/needs-referer.jpg") return req.headers.referer ? send(200, JPEG, "image/jpeg") : send(403, "no referer", "text/plain");
+    if (path === "/s3" && req.method === "POST") {
+      s3Auth = auth;
+      s3Body = raw;
+      return send(204, undefined);
+    }
+    // CDP discovery, for create's pre-check
+    if (path === "/json/version") return send(200, { Browser: "Opera/141.0", "User-Agent": "Mozilla/5.0 OPR/141.0", webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/browser/x" });
+    const m = path.match(/^\/v1(\/.*)$/);
+    if (!m) return send(404, { error: "no route" });
+    const p = m[1];
+    let g;
+    if (req.method === "GET" && (g = p.match(/^\/boards\/([^/]+)$/))) {
+      const b = boards.get(decodeURIComponent(g[1]));
+      return b ? send(200, { details: b.details, items: b.items }) : send(404, { error: "no board" });
+    }
+    if (req.method === "POST" && p === "/boards") {
+      if (auth !== `Bearer ${USER}`) return send(401, { error: "unauthorized" });
+      const id = `new-${created.length + 1}`;
+      const token = jwt(`NEW${created.length + 1}`);
+      created.push({ id, token });
+      boards.set(id, { token, next: 1, details: { id, name: body.name, product: body.product, theme: JSON.stringify({ layout: "DEFAULT", color: "DEFAULT", background: null }), img: {} }, items: [] });
+      return send(200, { id, token });
+    }
+    const b = boardByToken(auth);
+    if (!b) return send(401, { error: `unauthorized: ${auth}` }); // echoes the header, as a hostile server might
+    if (req.method === "PATCH" && p === "/boards") {
+      if (body.theme !== undefined && typeof body.theme !== "string") return send(400, { error: "theme must be a string" });
+      if (!b.ignoreTheme && body.theme) b.details.theme = body.theme;
+      return send(200, {});
+    }
+    if (req.method === "DELETE" && p === "/boards") {
+      boards.delete(b.details.id);
+      return send(200, {});
+    }
+    if (req.method === "POST" && p === "/items") {
+      const ids = body.items.map((/** @type {any} */ it) => {
+        const id = String(b.next++);
+        b.items.push({ ...it, id });
+        return id;
+      });
+      return send(200, { ids });
+    }
+    if (req.method === "PATCH" && p === "/items") {
+      for (const it of body.items) {
+        const i = b.items.findIndex((x) => x.id === String(it.id));
+        if (i < 0) return send(404, { error: "no item" });
+        b.items[i] = { ...it }; // REPLACE: an omitted title deletes the headline
+      }
+      return send(200, {});
+    }
+    if (req.method === "DELETE" && (g = p.match(/^\/items\/([^/]+)$/))) {
+      const before = b.items.length;
+      b.items = b.items.filter((x) => x.id !== g[1]);
+      return before === b.items.length ? send(404, { error: "no item" }) : send(200, {});
+    }
+    if (req.method === "POST" && (g = p.match(/^\/images\/([^/]+)$/))) {
+      if (!["jpeg", "png"].includes(body.extension)) return send(400, { error: "bad extension" });
+      return send(200, { url: `http://127.0.0.1:${port}/s3`, fields: { Key: `images/${g[1]}.${body.extension}`, Policy: "p" }, maxContentSize: 1_000_000, expiresAt: Date.now() + 60000 });
+    }
+    return send(404, { error: "no route" });
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+const port = /** @type {any} */ (server.address()).port;
+const BASE = `http://127.0.0.1:${port}`;
+
+// ---------------------------------------------------------------- the CLI -------------
+const tmp = mkdtempSync(join(tmpdir(), "opb-test-"));
+const stateFile = join(tmp, "bookmarks.json");
+const APP = "https://app.example.invalid";
+function resetBookmarks(mode = "live") {
+  writeFileSync(
+    stateFile,
+    JSON.stringify({
+      mode,
+      nodes: [
+        { id: "301", parentId: "7", title: "Alpha board", url: `${APP}/edit/aaaa-1111/${TOK.a}` },
+        { id: "302", parentId: "7", title: "Beta board", url: `${APP}/edit/bbbb-2222/${TOK.b}` },
+        { id: "303", parentId: "7", title: "Somewhere else", url: "https://elsewhere.example.invalid/" },
+      ],
+    }),
+  );
+}
+const stub = join(here, "fixtures", "bookmarks-stub.mjs");
+const conv = join(here, "fixtures", "convert-stub.mjs");
+chmodSync(stub, 0o755);
+chmodSync(conv, 0o755);
+const BK = join(tmp, "state", "backups");
+const AUDIT = join(tmp, "state", "audit.jsonl");
+const env = {
+  PATH: process.env.PATH,
+  HOME: join(tmp, "home"),
+  XDG_CONFIG_HOME: join(tmp, "config"),
+  XDG_STATE_HOME: join(tmp, "state"),
+  OPERA_PINBOARDS_NODE: process.execPath,
+  OPERA_PINBOARDS_API: `${BASE}/v1`,
+  OPERA_PINBOARDS_APP: APP,
+  OPERA_PINBOARDS_BOOKMARKS_CLI: stub,
+  OPERA_PINBOARDS_CONVERT: conv,
+  OPERA_PINBOARDS_BACKUP_DIR: BK,
+  OPERA_PINBOARDS_AUDIT_PATH: AUDIT,
+  OPERA_PINBOARDS_HTTP_TIMEOUT_MS: "5000",
+  OPERA_CDP_URL: BASE,
+  OPERA_PINBOARDS_USER_TOKEN: USER,
+  STUB_BOOKMARKS_STATE: stateFile,
+};
+
+/** @param {string[]} args @param {Record<string, string>} [extra] */
+function run(args, extra = {}) {
+  return new Promise((resolve) => {
+    const c = spawn(bin, args, { env: { ...env, ...extra } });
+    let stdout = "";
+    let stderr = "";
+    c.stdout.on("data", (d) => (stdout += d));
+    c.stderr.on("data", (d) => (stderr += d));
+    c.on("close", (code) => {
+      const leaked = SECRET_MARKS().filter((t) => stdout.includes(t) || stderr.includes(t));
+      if (leaked.length || /eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(stdout + stderr)) no(`token printed by \`${args.join(" ")}\``);
+      resolve({ code, stdout, stderr, json: (() => { try { return JSON.parse(stdout); } catch { return null; } })() });
+    });
+  });
+}
+const backups = () => (existsSync(BK) ? readdirSync(BK) : []);
+const items = (/** @type {string} */ id) => /** @type {any} */ (boards.get(id)).items;
+
+// ---------------------------------------------------------------- cases ---------------
+reset();
+resetBookmarks();
+let r;
+
+r = await run([]);
+check(r.code === 64 && /usage:/.test(r.stdout), "no command: usage, exit 64");
+r = await run(["ls", "--bogus"]);
+check(r.code === 64, "unknown flag: exit 64");
+r = await run(["version"]);
+check(r.code === 0 && /^\d+\.\d+\.\d+\n$/.test(r.stdout), "version");
+r = await run(["config", "--json"]);
+check(r.code === 0 && r.json?.settings?.some((/** @type {any} */ s) => s.key === "api.base" && s.source.startsWith("env")), "config: api.base from env");
+
+// reads
+r = await run(["boards", "--json"]);
+check(r.code === 0 && r.json?.length === 2 && r.json[0].pins === 4 && r.json[1].layout === "dense", "boards: two boards from the pinboard root, pins and layout (string and object theme)");
+check(!JSON.stringify(r.json).includes("token"), "boards --json carries no token field");
+r = await run(["ls", "Alpha board", "--json"]);
+check(r.code === 0 && r.json?.map((/** @type {any} */ i) => i.id).join() === "1,2,3,4", "ls by name, reading order");
+r = await run(["ls", "alpha BOARD"]);
+check(r.code === 0 && r.stdout.split("\n")[0].startsWith("1\t1.0\thttps://one.example.invalid/"), "ls by case-insensitive name, text form");
+r = await run(["ls", "nope"]);
+check(r.code === 1 && /no such board/.test(r.stderr), "ls of an unknown board: exit 1");
+r = await run(["export", "bbbb-2222"]);
+check(r.code === 0 && r.json?.board?.id === "bbbb-2222" && r.json.items.length === 1, "export by id: JSON to stdout");
+
+// add: organic shape, idempotent, backup + audit
+r = await run(["add", "Alpha board", "https://new.example.invalid/page", "--title", "New page", "--json"]);
+let it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://new.example.invalid/page");
+check(r.code === 0 && r.json?.created === true && it && !("title" in it) && it.link.title === "New page", "add: organic pin (no headline, page title in link.title)");
+check(it?.pos?.y === 1 && it?.pos?.x === 4, "add: appended at the end of the first section");
+check(backups().length === 1, "add: one backup taken first");
+const bkFile = join(BK, backups()[0]);
+check((statSync(bkFile).mode & 0o777) === 0o600 && (statSync(BK).mode & 0o777) === 0o700, "backup is 0600 in a 0700 dir");
+r = await run(["add", "Alpha board", "https://new.example.invalid/page", "--json"]);
+check(r.code === 0 && r.json?.created === false && backups().length === 1, "add again: exists, no write, no backup");
+r = await run(["add", "Alpha board", "https://host-only.example.invalid/x"]);
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://host-only.example.invalid/x");
+check(r.code === 0 && it?.link?.title === "host-only.example.invalid", "add without --title: link.title is the host");
+
+// thumbnails
+r = await run(["add", "Alpha board", "https://one.example.invalid/", "--thumb", `${BASE}/thumb.jpg`, "--json"]);
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.id === "1");
+check(r.code === 0 && r.json?.created === false && it?.img?.src === "images/1.jpeg" && !("title" in it), "add --thumb on an existing pin without one: uploaded, item patched whole");
+check(s3Auth === "", "the S3 upload carries no Authorization header");
+check(s3Body.includes(Buffer.from('name="Policy"')) && s3Body.includes(JPEG), "the S3 form carries the presigned fields and the JPEG");
+r = await run(["add", "Alpha board", "https://webp.example.invalid/", "--thumb", `${BASE}/thumb.webp`, "--json"]);
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://webp.example.invalid/");
+check(r.code === 0 && r.json?.thumb === true && it?.img?.src?.endsWith(".jpeg"), "add --thumb WebP: converted to JPEG (by magic bytes) and uploaded");
+r = await run(["add", "Alpha board", "https://png.example.invalid/", "--thumb", `${BASE}/thumb.png`, "--json"]);
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://png.example.invalid/");
+check(r.code === 0 && it?.img?.src?.endsWith(".png"), "add --thumb PNG: uploaded as PNG");
+r = await run(["add", "Alpha board", "https://webp2.example.invalid/", "--thumb", `${BASE}/thumb.webp`], { OPERA_PINBOARDS_CONVERT: "none" });
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://webp2.example.invalid/");
+check(r.code === 1 && /thumbs\.convert is none/.test(r.stderr) && it && !it.img, "add --thumb WebP with no converter: pin kept, exit 1, clear reason");
+r = await run(["add", "Alpha board", "https://webp2.example.invalid/", "--thumb", `${BASE}/thumb.jpg`]);
+it = items("aaaa-1111").find((/** @type {any} */ i) => i.link?.href === "https://webp2.example.invalid/");
+check(r.code === 0 && it?.img?.src && items("aaaa-1111").filter((/** @type {any} */ i) => i.link?.href === "https://webp2.example.invalid/").length === 1, "re-running add retries only the thumbnail");
+r = await run(["add", "Alpha board", "https://ref.example.invalid/", "--thumb", `${BASE}/needs-referer.jpg`]);
+check(r.code === 1 && /HTTP 403/.test(r.stderr), "a thumbnail host that needs a Referer: 403 without it");
+r = await run(["add", "Alpha board", "https://ref.example.invalid/", "--thumb", `${BASE}/needs-referer.jpg`, "--referer", "https://ref.example.invalid/"]);
+check(r.code === 0, "--referer is sent");
+
+// rm + restore
+const before = items("aaaa-1111").map((/** @type {any} */ i) => i.id);
+r = await run(["rm", "Alpha board", "2", "999"]);
+check(r.code === 1 && /not on this board: 999/.test(r.stderr) && items("aaaa-1111").length === before.length, "rm with an unknown id: refuses, deletes nothing");
+const nBk = backups().length;
+r = await run(["rm", "Alpha board", "1", "2", "--json"]);
+check(r.code === 0 && r.json?.deleted?.join() === "1,2" && !items("aaaa-1111").some((/** @type {any} */ i) => ["1", "2"].includes(i.id)), "rm: two pins deleted");
+check(backups().length === nBk + 1 && r.json.backup && existsSync(r.json.backup), "rm: backup first, path reported");
+const rmBackup = r.json.backup;
+r = await run(["restore", rmBackup, "--json"]);
+check(r.code === 0 && r.json?.recreate === 2 && r.json.applied === false && items("aaaa-1111").length === before.length - 2, "restore: preview only by default");
+r = await run(["restore", rmBackup, "--apply", "--json"]);
+const back = items("aaaa-1111").filter((/** @type {any} */ i) => ["https://one.example.invalid/", "https://two.example.invalid/"].includes(i.link?.href));
+check(r.code === 0 && r.json?.applied && back.length === 2 && back.every((/** @type {any} */ i) => i.img?.src), "restore --apply: deleted pins back (new ids) with their img.src keys");
+r = await run(["restore", rmBackup, "--apply", "--json"]);
+check(r.code === 0 && r.json?.recreate === 0, "restore is idempotent by content: a second run recreates nothing new");
+r = await run(["restore", join(tmp, "nope.json")]);
+check(r.code === 1, "restore of a missing file: exit 1");
+
+// normalize
+r = await run(["normalize", "Alpha board", "--json"]);
+check(r.code === 0 && r.json?.[0]?.headlines === 1 && r.json[0].skipped === 1 && items("aaaa-1111").find((/** @type {any} */ i) => i.id === "3")?.title, "normalize: preview counts (headline-only pin skipped), no write");
+r = await run(["normalize", "--all", "--json"]);
+check(r.code === 0 && r.json?.length === 2 && r.json[1].headlines === 1, "normalize --all: preview over every board");
+r = await run(["normalize", "--all", "--apply", "--json"]);
+const i3 = items("aaaa-1111").find((/** @type {any} */ i) => i.id === "3");
+const i4 = items("aaaa-1111").find((/** @type {any} */ i) => i.id === "4");
+check(r.code === 0 && i3 && !i3.title && i3.link.title === "Headline three" && i4?.title?.v, "normalize --apply: headline moved to link.title, a pin with no link keeps its text");
+check(!items("bbbb-2222")[0].title && items("bbbb-2222")[0].link.title === "B headline", "normalize --apply --all: the other board too");
+
+// layout
+r = await run(["layout", "Alpha board", "dense", "--json"]);
+const th = JSON.parse(/** @type {any} */ (boards.get("aaaa-1111")).details.theme);
+check(r.code === 0 && r.json?.verified && th.layout === "DENSE" && th.color === "GX", "layout: verified on a fresh GET; color kept");
+r = await run(["layout", "Alpha board", "dense", "--json"]);
+check(r.code === 0 && r.json?.changed === false, "layout again: unchanged, no write");
+/** @type {any} */ (boards.get("bbbb-2222")).ignoreTheme = true;
+r = await run(["layout", "Beta board", "spacious"]);
+check(r.code === 1 && /fresh GET still says dense/.test(r.stderr), "layout the service drops: exit 1");
+r = await run(["layout", "Alpha board", "huge"]);
+check(r.code === 64, "layout with an unknown value: exit 64");
+
+// create
+r = await run(["create", "Alpha board", "--json"]);
+check(r.code === 0 && r.json?.created === false && !log.some((l) => l.method === "POST" && l.path === "/v1/boards"), "create an existing name: exists, no POST");
+r = await run(["create", "Gamma board", "--json"]);
+let st = JSON.parse(readFileSync(stateFile, "utf8"));
+check(r.code === 0 && r.json?.created && st.nodes.some((/** @type {any} */ x) => x.title === "Gamma board" && x.url === `${APP}/edit/new-1/${created[0].token}`), "create: board + its sidebar bookmark (edit URL with the board token)");
+r = await run(["boards", "--json"]);
+check(r.json?.some((/** @type {any} */ b) => b.name === "Gamma board"), "create: the new board lists");
+resetBookmarks("file");
+log = [];
+r = await run(["create", "Delta board"]);
+check(r.code === 3 && !log.some((l) => l.path === "/v1/boards"), "create without live Opera: exit 3 before any POST");
+resetBookmarks("live");
+st = JSON.parse(readFileSync(stateFile, "utf8"));
+st.failAdd = true;
+writeFileSync(stateFile, JSON.stringify(st));
+r = await run(["create", "Delta board"]);
+check(r.code === 1 && /deleted again/.test(r.stderr) && !boards.has("new-2"), "create whose bookmark fails: the new board is deleted again");
+resetBookmarks("live");
+
+// errors are redacted
+failNext.set("PATCH /v1/items", { status: 500, body: `internal error for Bearer ${TOK.a} on ${APP}/edit/aaaa-1111/${TOK.a}` });
+r = await run(["add", "Alpha board", "https://err.example.invalid/", "--thumb", `${BASE}/thumb.jpg`]);
+check(r.code === 1 && /HTTP 500/.test(r.stderr) && /<redacted>/.test(r.stderr), "a 500 echoing the token: exit 1, token redacted");
+r = await run(["rm", "Alpha board", "3"], { OPERA_PINBOARDS_API: `${BASE}/v1-wrong` });
+check(r.code === 1 && /HTTP 404/.test(r.stderr), "a 404 from the API: exit 1");
+r = await run(["ls", "Alpha board"], { OPERA_PINBOARDS_API: "http://127.0.0.1:9/v1" });
+check(r.code === 1 && /ECONNREFUSED|fetch failed/.test(r.stderr), "API unreachable: exit 1");
+r = await run(["boards"], { OPERA_PINBOARDS_BOOKMARKS_CLI: join(tmp, "no-such-cli") });
+check(r.code === 1 && /cannot run .* \(bookmarks\.cli\)/.test(r.stderr), "opera-bookmarks missing: exit 1, names the setting");
+
+// doctor
+r = await run(["doctor", "--json"]);
+check(r.code === 0 && r.json?.ok && r.json.rows.some((/** @type {any} */ x) => x.check === "boards" && x.status === "ok"), "doctor: ok against the stubs");
+r = await run(["doctor"], { OPERA_PINBOARDS_BOOKMARKS_CLI: join(tmp, "no-such-cli") });
+check(r.code === 1 && /^fail\s+boards/m.test(r.stdout), "doctor: missing opera-bookmarks FAILS");
+
+// nothing at rest carries a token
+const rest = [...backups().map((f) => readFileSync(join(BK, f), "utf8")), existsSync(AUDIT) ? readFileSync(AUDIT, "utf8") : ""].join("\n");
+check(!SECRET_MARKS().some((t) => rest.includes(t)) && !/eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(rest), "no token in any backup or the audit log");
+const lines = readFileSync(AUDIT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+check(lines.length > 5 && lines.every((l) => l.ts && l.verb && "exit" in l) && !/example\.invalid|board"/.test(JSON.stringify(lines.map((l) => l.counts))), "audit: one JSON line per write, ids and counts only");
+
+server.close();
+console.log(`${n - fail}/${n} opera-pinboards stub-API cases pass`);
+process.exit(fail ? 1 : 0);
