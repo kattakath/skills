@@ -8,7 +8,9 @@ import sys, collections
 from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTChar
 
-BOX = set("─│┌┐└┘┬┴▼▲→")
+from common import STYLE
+
+BOX = set(STYLE["doc"]["diagram_glyphs"])  # the measured set the Doc gate allows
 for n, page in enumerate(extract_pages(sys.argv[1]), 1):
     fonts = collections.defaultdict(lambda: collections.defaultdict(set))
     stack = [page]

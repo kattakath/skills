@@ -1,0 +1,30 @@
+// The Markdown rules for a native Google Doc (house-style's gate: doc_md.py --check runs
+// markdownlint-cli2 with this file). Only rules a Doc import cares about are on.
+// code_block_line_length MUST equal style.json's doc.diagram_max_cols (a test checks it):
+// measured 2026-12-22, a Doc code block fits 82 columns before it wraps; 78 keeps a margin.
+{
+  "config": {
+    "default": false,
+    // a diagram wider than the Doc page wraps and breaks its borders; strict: also a line
+    // with no space past the limit (a run of ─ is exactly that)
+    "MD013": {
+      "line_length": 100000,
+      "code_blocks": true,
+      "code_block_line_length": 78,
+      "headings": false,
+      "tables": false,
+      "strict": true
+    },
+    "MD001": true, // heading levels go up one at a time
+    "MD003": { "style": "atx" }, // # headings only
+    "MD018": true, // a space after the #
+    "MD019": true, // one space after the #
+    "MD023": true, // headings start at the line's beginning
+    "MD025": true, // one # Title
+    "MD041": true, // the first line is the # Title
+    "MD031": true, // blank lines around fences
+    "MD040": true, // every fence names a language (text for a diagram)
+    "MD046": { "style": "fenced" }, // no indented code blocks
+    "MD048": { "style": "backtick" } // ``` fences only
+  }
+}

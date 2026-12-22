@@ -28,7 +28,9 @@ All under `skills/house-style/`:
 | `typst/local/house-style/1.0.0/` | A Typst package. `style.json` is **the style**; `base.typ` turns it into tokens (colours, fonts, the Material 3 print scale, spacing); `document.typ` is the long-form layout |
 | `fonts/` | Google Sans and JetBrains Mono static files, each with its `OFL.txt` |
 | `scripts/common.py` | Loads the style and the identity config; Title Case |
-| `scripts/doc_md.py` | Markdown → Title-Cased Markdown, sent as `textContent` (`text/markdown`) to `drive_create_file` |
+| `scripts/doc_md.py` | Markdown → Title-Cased Markdown, sent as `textContent` (`text/markdown`) to `drive_create_file`; `--check` says whether a text is ready to import |
+| `scripts/doc-gate.py` + `hooks/hooks.json` (plugin root) | A `PreToolUse` hook on `drive_create_file`: **denies** a `text/markdown` Doc that `doc_md.py --check` refuses, with the reasons; fails closed |
+| `doc.markdownlint-cli2.jsonc` | The Doc's Markdown rules for `markdownlint-cli2`: diagram width, heading levels, fences |
 | `scripts/pdf.py` | `Markdown -> PDF/UA-1` through pandoc and Typst |
 | `scripts/font_probe.py` | Reads a PDF and reports which font drew each diagram character, and at what width |
 
@@ -42,6 +44,18 @@ keeping a copy.
   `contentMimeType: text/markdown` returned a `application/vnd.google-apps.document` owned by
   the Workspace account. Headings, both tables, a box-drawing diagram in a fenced block and a
   list came back intact in the Doc's own Markdown export.
+- **A Doc's code block** (2026-12-22; a test Doc of column rulers and every glyph, exported as
+  PDF and read with pdfminer):
+
+  | Measure | Value |
+  |---|---|
+  | Font | Roboto Mono, 7.201 pt advance |
+  | Columns before a wrap | **82** fit, 84 wrap → `diagram_max_cols` **78** (4-column margin) |
+  | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all fall back to Courier New **at the same 7.201 advance**: aligned |
+  | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console` and `mermaid` alike, so Markdown cannot remove it |
+
+  A Doc that shipped with broken diagrams had been drawn to the terminal's 80 columns with
+  no check at all, which is why the gate exists.
 - **Known gap, kept on purpose:** the connector's Docs server answers "Document not found or
   unavailable" for every Doc, including a hand-made one (2026-11-28). Its scope covers all
   Docs, so the cause is the account's existing grant, which the operator keeps as it is. So
@@ -70,7 +84,8 @@ keeping a copy.
 
 ## Requirements
 
-- **Doc:** Python 3 and the `kattakath-workspace` plugin's connector. Its hook refuses the
+- **Doc:** Python 3, `markdownlint-cli2` (the gate fails closed without it; CI pins the
+  version nixpkgs ships) and the `kattakath-workspace` plugin's connector. Its hook refuses the
   other Google connectors' writes: one upload through the claude.ai Google Drive connector
   landed in a different account (2026-11-28).
 - **PDF:** `pandoc`; `typst` (command or Python package); `pdfminer.six` for the probe.
