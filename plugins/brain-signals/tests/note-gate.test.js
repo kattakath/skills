@@ -97,6 +97,10 @@ test('render (Critic): contrast, line-height, italics, serif body, overflow, col
   let p = probe(); p.width = 375; p.overflowX = true; has(G.gateRender(p), /375px light: horizontal page overflow/);
   p = probe(); p.labelCollisions = [['Root', 'Resolver']]; has(G.gateRender(p), /labels collide/);
   p = probe(); p.dimOpacity = 0.5; has(G.gateRender(p), /lit\/dim opacity ratio 2.0 < 4/);
+  // both found on the first real note at 375 px (2026-12-23), invisible to the fixture
+  p = probe(); p.width = 375; p.svgLabelMinPx = 8.1; p.svgLabelMinText = 'ticks'; has(G.gateRender(p), /smallest SVG label renders at 8.1px < 12px \("ticks"\)/);
+  p = probe(); p.width = 375; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1 }]; has(G.gateRender(p), /step 1 lights 1 part\(s\) scrolled out of the map's view/);
+  p = probe(); p.svgLabelMinPx = 13.3; assert.deepStrictEqual(G.gateRender(p), [], 'a 13px label passes');
 });
 
 test('quiz (Cold Reader): >= 7/8 answered, every evidence cell linked, no gaps, no banned rationale', () => {
@@ -109,10 +113,13 @@ test('quiz (Cold Reader): >= 7/8 answered, every evidence cell linked, no gaps, 
   has(G.gateQuiz(cr, page.replace('</main>', '<p>Built for a visual learner.</p></main>')), /banned rationale/);
 });
 
-test('shell: structure only, and fill() touches only its five slots', () => {
+test('shell: structure only, and fill() touches only its six slots', () => {
   const shell = fs.readFileSync(path.join(__dirname, '..', 'skills', 'note', 'assets', 'note-shell.html'), 'utf8');
-  for (const slot of ['{{TITLE}}', '{{HEAD_FONT_LINK}}', '/*{{SKIN_CSS}}*/', '{{SVG}}', '{{NOTE_JSON}}']) assert.ok(shell.includes(slot), slot);
-  assert.ok(!/<text\b|<td>(?!\$\{)|claude:search/.test(shell),'the shell carries no SVG labels, table rows or page metadata');
+  for (const slot of ['{{TITLE}}', '{{SEARCH}}', '{{HEAD_FONT_LINK}}', '/*{{SKIN_CSS}}*/', '{{SVG}}', '{{NOTE_JSON}}']) assert.ok(shell.includes(slot), slot);
+  assert.ok(!/<text\b|<td>(?!\$\{)/.test(shell), 'the shell carries no SVG labels or table rows');
+  assert.deepStrictEqual(shell.match(/<meta name="claude:search"[^>]*>/g), ['<meta name="claude:search" content="{{SEARCH}}">'], 'page metadata is a slot, never a source page\'s text');
+  const meta = page.match(/<meta name="claude:search" content="([^"]*)">/)[1];
+  assert.ok(meta.length > 0 && meta.length < 600 && meta.startsWith(spec.h1), 'fill() writes a claude:search line under 600 chars from the spec');
   assert.ok(/prefers-reduced-motion/.test(shell) && /min-height:44px/.test(shell) && /16px\/1\.55/.test(shell), 'fixed accessibility floor');
   assert.ok(!/\{\{[A-Z_]+\}\}/.test(page), 'every slot filled');
   assert.ok(page.includes('--head:"Space Grotesk"') && page.includes('family=Space+Grotesk'), 'the heading face is the only font that varies');

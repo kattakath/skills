@@ -24,7 +24,19 @@ The style's rules are accessibility rules backed by published standards and meas
 ### /note: what is measured and what is not
 
 - **Gates run in CI** on a synthetic fixture (a DNS lookup): `node --test plugins/brain-signals/tests/note-gate.test.js`.
-- **The browser gates were run live** (2026-12-23, headless Chromium through page-tools) on the fixture page with the full probe at **1240 px light** and **375 px dark**: `dom` and `render` passed both. 375 light and 1240 dark were not probed. Publishing through claude-artifacts was not exercised. That run caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key the probe sent.
+- **Proved end to end on one real note** (2026-12-23): spec to private artifact, all 4 probes (375 and 1240 px, light and dark), a cold read by a fresh subagent, the ledger row and 3 revisit Tasks. What the fixture never showed, and the run fixed:
+
+  | Found | Where | Fix |
+  |---|---|---|
+  | Evidence table 40 px wider than a 375 px screen (long API names) | shell | `overflow-wrap:anywhere` on cells |
+  | Phone labels about 8 px | shell + probe | map scrolls at 720 px; `render` fails labels under 12 px |
+  | A lit part scrolled out of the map's view | shell + probe | `show()` scrolls to the lit parts; `render` counts any left out |
+  | No `claude:search` meta, which the artifact server asks of every page | shell | a sixth slot, filled from the spec |
+  | 12 undefined terms; 2 claims beyond their source | content | Planner rules: define on first use, claim no more than the source |
+  | The peg read as fact | shell | tagged illustrative |
+
+- **The fixture's first live run** caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key.
+- **Agents installed mid-session do not dispatch** until the session restarts: the run played the 8 roles in the main session, with a fresh subagent as the cold reader.
 - **Per-reader data never enters the repo:** the tone dial, the ledger sheet id and the Tasks list id live in `$XDG_CONFIG_HOME/brain-signals/config.json`; the ledger itself is a Google Sheet.
 - **Untested:** whether a distinct look per note improves recall (the skill's weakest assumption, with the trial that would settle it).
 

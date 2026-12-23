@@ -178,6 +178,10 @@ function gateRender(...probes) {
     }
     if (pr.overflowX) p.push(`${w}px ${pr.mode}: horizontal page overflow`);
     for (const c of pr.labelCollisions || []) p.push(`${w}px ${pr.mode}: SVG labels collide: "${c[0]}" / "${c[1]}"`);
+    // a wide viewBox scaled onto a phone shrinks its labels below reading size (first real
+    // note, 2026-12-23: 13-unit captions rendered at about 8px at 375 px)
+    (pr.steps || []).forEach((s, i) => { if (s.litOffscreen > 0) p.push(`${w}px ${pr.mode}: step ${i} lights ${s.litOffscreen} part(s) scrolled out of the map's view`); });
+    if (pr.svgLabelMinPx && pr.svgLabelMinPx < 12) p.push(`${w}px ${pr.mode}: smallest SVG label renders at ${pr.svgLabelMinPx}px < 12px ("${pr.svgLabelMinText}")`);
     if (pr.litOpacity && pr.dimOpacity && pr.litOpacity / pr.dimOpacity < 4) p.push(`${w}px ${pr.mode}: lit/dim opacity ratio ${(pr.litOpacity / pr.dimOpacity).toFixed(1)} < 4`);
   }
   return p;
@@ -222,7 +226,12 @@ function fill(spec, skin, svg, hooks, peg, cut) {
   };
   const safe = JSON.stringify(note).replace(/</g, '\\u003c');
   // function replacers: a string one would expand $& $' $` $$ inside a note about shell or regex
-  return read(SHELL).replace('{{TITLE}}', () => spec.h1.replace(/[<&]/g, '')).replace('{{HEAD_FONT_LINK}}', () => font)
+  // claude:search (the artifact server asks every page for one): 2-4 plain sentences, < 600
+  // chars, from the spec's own words, so it names nothing the page does not show.
+  const n = (spec.steps || []).length;
+  const search = (spec.search || `${spec.h1} ${spec.hook || ''} A stepped explainer page: a diagram whose parts light up one step at a time${n ? `, ${n} steps` : ''}, with recall cards and an interview summary.`)
+    .replace(/\s+/g, ' ').trim().slice(0, 590).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return read(SHELL).replace('{{TITLE}}', () => spec.h1.replace(/[<&]/g, '')).replace('{{SEARCH}}', () => search).replace('{{HEAD_FONT_LINK}}', () => font)
     .replace('/*{{SKIN_CSS}}*/', () => `:root{${vars.join(';')}}`).replace('{{SVG}}', () => svg.trim()).replace('{{NOTE_JSON}}', () => safe);
 }
 

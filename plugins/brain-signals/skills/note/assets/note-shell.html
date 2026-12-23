@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <!-- note-shell 1: the FIXED grammar of a /note page. Extracted from two stepped diagram pages
-     (structure only: no text, rows or labels of theirs). The Builder replaces the five {{...}}
+     (structure only: no text, rows or labels of theirs). The Builder replaces the six {{...}}
      slots and nothing else; everything outside them is the shell the DOM gate checks. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
+<meta name="claude:search" content="{{SEARCH}}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 {{HEAD_FONT_LINK}}
@@ -35,7 +36,7 @@ svg text{fill:currentColor}
 .focus [data-k]{opacity:.15}.focus [data-k].on{opacity:1}
 .cap{font-size:14px;color:var(--mute);margin-top:6px}
 table{border-collapse:collapse;width:100%}
-td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
 th{font-size:14px;color:var(--mute);font-weight:600}
 tr.on td{background:color-mix(in srgb,var(--hot) 14%,transparent)}
 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -46,7 +47,7 @@ summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:p
 .card b{display:block;font-family:var(--head),Inter,sans-serif;font-size:17px;margin-bottom:4px}
 .tag{font-size:13px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){[data-k]{transition:none}}
-@media(max-width:600px){svg{min-width:560px}}
+@media(max-width:600px){svg{min-width:720px}}
 </style>
 </head>
 <body>
@@ -63,7 +64,7 @@ summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:p
 </div>
 <figcaption class="cap" id="cap">Pick a step: its parts stay bright and the rest fades. "Whole picture" shows everything. Keys: ← → and 0-9.</figcaption>
 </figure>
-<section id="peg" hidden><h2>Memory peg</h2><table><thead><tr><th>Peg part</th><th>Real part</th></tr></thead><tbody id="pegmap"></tbody></table>
+<section id="peg" hidden><h2>Memory peg</h2><p class="tag">Illustrative: an analogy to remember by, not evidence.</p><table><thead><tr><th>Peg part</th><th>Real part</th></tr></thead><tbody id="pegmap"></tbody></table>
 <p><b>Where it breaks:</b></p><ul id="pegbreaks"></ul></section>
 <section id="ev" hidden><h2>Evidence</h2><table><thead><tr><th>Claim</th><th>State</th><th>Source</th></tr></thead><tbody id="evrows"></tbody></table></section>
 <section id="open" hidden><h2>What's still open</h2><div class="grid" id="opencards"></div></section>
@@ -91,7 +92,11 @@ if(N.cards?.length){$('recall').hidden=false;$('cards').innerHTML=N.cards.map(c=
 if(N.cut){$('cut').hidden=false;$('cutv').textContent=N.cut.verdict;$('cutpts').innerHTML=N.cut.points.map(p=>`<li>${esc(p.point)} <span class="tag">Proof: ${esc(p.slot)}</span></li>`).join('');$('cutdrills').innerHTML=N.cut.drills.map(d=>`<li>${esc(d.q)}</li>`).join('')}
 let cur=0;
 function show(i){cur=(i+S.length)%S.length;const s=S[cur];
- if(map){map.classList.toggle('focus',s.k.length>0);map.querySelectorAll('[data-k]').forEach(g=>g.classList.toggle('on',s.k.includes(g.dataset.k)))}
+ if(map){map.classList.toggle('focus',s.k.length>0);map.querySelectorAll('[data-k]').forEach(g=>g.classList.toggle('on',s.k.includes(g.dataset.k)));
+  // a phone scrolls the map sideways: bring the lit parts into view (they never move; the view does)
+  const w=map.closest('.wrap'),lit=[...map.querySelectorAll('[data-k].on')];
+  if(w&&lit.length&&w.scrollWidth>w.clientWidth+1){const o=map.getBoundingClientRect().left,l=Math.min(...lit.map(g=>g.getBoundingClientRect().left))-o,r=Math.max(...lit.map(g=>g.getBoundingClientRect().right))-o;
+   w.scrollTo({left:Math.max(0,(l+r)/2-w.clientWidth/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
  bar.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===cur)));
  document.querySelectorAll('#evrows tr').forEach(r=>r.classList.toggle('on',(s.ev||[]).includes(+r.dataset.e)));
  $('nt').textContent=s.t;$('nb').innerHTML=(s.b||[]).map(x=>`<li>${esc(x)}</li>`).join('')}
