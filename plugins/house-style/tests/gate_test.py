@@ -188,7 +188,7 @@ out = json.loads(r.stdout) if r.returncode == 0 else {}
 reqs = out.get("requests", [])
 ranges = [(q["updateTextStyle"]["range"]["startIndex"], q["updateTextStyle"]["range"]["endIndex"]) for q in reqs if "updateTextStyle" in q]
 check(r.returncode == 0 and "2 code block(s) -> 4 request(s)" in r.stderr, "doc_style: runs under -I, 2 blocks -> 4 requests")
-check(ranges == [(16, 43), (68, 81)], "doc_style: consecutive code paragraphs merge; a mixed inline-code paragraph is left alone")
+check(ranges == [(17, 43), (68, 81)], "doc_style: consecutive code paragraphs merge from the first code run; a mixed inline-code paragraph is left alone")
 check(all(q["updateTextStyle"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "JetBrains Mono", "weight": 400}
           and q["updateTextStyle"]["fields"] == "weightedFontFamily" for q in reqs if "updateTextStyle" in q),
       "doc_style: the family always carries weight 400 (a bare family erases bold)")
@@ -246,6 +246,62 @@ check(r.returncode == 1 and "matches no heading" in r.stderr, "heading-colors: b
 r = colours(["green"])
 check(r.returncode == 1 and r.stdout == "", "heading-colors: a map that is not an object fails")
 check(base.returncode == 0 and "heading" not in base.stderr, "doc_style without --heading-colors: unchanged output and message")
+
+# ---- doc_style.py: Docs' U+E907 code-block markers, and the --check read-back ---------------
+# read-doc-markers.json has the SHAPE of a real read (2026-12-23), placeholder text: a block's
+# first paragraph opens with a fontless U+E907 run, and a marker paragraph closes it. 2.8.1
+# counted that run, skipped every first line, and nothing noticed (doc_check skips code fonts).
+import copy  # noqa: E402
+MFIX = FIX / "read-doc-markers.json"
+mdoc = json.loads(MFIX.read_text(encoding="utf-8"))["content"]
+paras = mdoc["tabs"][0]["documentTab"]["body"]["content"]
+check(all(sum(len(e["textRun"]["content"]) for e in p["paragraph"]["elements"]) == p["endIndex"] - p["startIndex"] for p in paras),
+      "markers fixture: every paragraph's text length equals its index span")
+r = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(MFIX)], capture_output=True, text=True)
+mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q]
+check([(g["startIndex"], g["endIndex"]) for g in fonts] == [(27, 54), (69, 128)],
+      "markers: each block's range starts at its first code run (after the marker) and covers the first line")
+
+
+def apply(doc, reqs):
+    """A model of documents.batchUpdate for these two request types: a font on every run inside
+    the range, lineSpacing on every paragraph the range overlaps."""
+    doc = copy.deepcopy(doc)
+    for p in doc["tabs"][0]["documentTab"]["body"]["content"]:
+        for q in reqs:
+            if "updateTextStyle" in q and "weightedFontFamily" in q["updateTextStyle"]["textStyle"]:
+                g = q["updateTextStyle"]["range"]
+                for e in p["paragraph"]["elements"]:
+                    if g["startIndex"] <= e["startIndex"] and e["endIndex"] <= g["endIndex"]:
+                        e["textRun"]["textStyle"]["weightedFontFamily"] = q["updateTextStyle"]["textStyle"]["weightedFontFamily"]
+            if "updateParagraphStyle" in q:
+                g = q["updateParagraphStyle"]["range"]
+                if g["startIndex"] < p["endIndex"] and p["startIndex"] < g["endIndex"]:
+                    p["paragraph"]["paragraphStyle"]["lineSpacing"] = 100
+    return doc
+
+
+def readback(doc):
+    return subprocess.run([sys.executable, "-I", str(STYLE_PY), "--check", "-"], input=json.dumps({"content": doc}), capture_output=True, text=True)
+
+
+r = readback(apply(mdoc, mreqs))
+check(r.returncode == 0 and "PASS: 2 code block(s), 0 problem(s)" in r.stderr, "--check: the batch applied in full passes, both blocks counted")
+r = readback(mdoc)
+check(r.returncode == 1 and "FAIL: 2 code block(s)" in r.stderr and "[27,36) code run is Roboto Mono 400" in r.stderr,
+      "--check: an unstyled Doc fails and names the run")
+# The 2026-12-23 failure: block 1 styled from its 2nd line, block 2 not at all (font request ignored)
+partial = apply(mdoc, [{"updateTextStyle": {"range": {"startIndex": 36, "endIndex": 54}, "textStyle": {"weightedFontFamily": {"fontFamily": "JetBrains Mono", "weight": 400}}}},
+                       {"updateParagraphStyle": {"range": {"startIndex": 36, "endIndex": 54}}},
+                       {"updateParagraphStyle": {"range": {"startIndex": 84, "endIndex": 128}}}])
+r = readback(partial)
+check(r.returncode == 1 and "[27,36) code run is Roboto Mono" in r.stderr and "[69,84) code run is Roboto Mono" in r.stderr
+      and "[36,45)" not in r.stderr and "[26,36) code paragraph lineSpacing is default" in r.stderr,
+      "--check: the partial styling of 2026-12-23 fails on exactly the missed runs and paragraphs")
+r = readback({"documentId": "x", "body": {"content": [{"startIndex": 1, "endIndex": 6, "paragraph": {"elements": [
+    {"startIndex": 1, "endIndex": 6, "textRun": {"content": "text\n", "textStyle": {}}}], "paragraphStyle": {}}}]}})
+check(r.returncode == 0 and "NOTHING CHECKED: 0 code block(s)" in r.stderr, "--check: a Doc with no code blocks says nothing was checked, not PASS")
 shutil.rmtree(tmp)
 
 # ---- doc_md: angle-bracket lint, --prepare, --meta ---------------------------------------

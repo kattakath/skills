@@ -68,6 +68,11 @@ keeping a copy.
   `lineSpacing` 100 on every code block, guarded by the read's `requiredRevisionId`); the
   agent makes the two calls. Headings and body keep Google's import styles, so the PDF is
   still the fully styled output.
+- **Code-block read-back** (2026-12-23): `doc_style.py --check after.json` fails unless
+  every run between Docs' `U+E907` code-block markers is JetBrains Mono 400 with
+  `lineSpacing` 100. It exists because 2.8.1 skipped each block's first line (it counted the
+  fontless marker run), and because one live `docs_update_doc` ignored a block's font request
+  without an error (cause unknown, not reproduced). `doc_check.py` skips code fonts.
 - **Heading colours** (2026-12-23, Doc only): `doc_style.py doc.json --heading-colors
   map.json` adds one `foregroundColor`-only `updateTextStyle` per mapped heading to the same
   batch. `map.json` is `{"heading text": "category key"}`; the keys are style.json's
