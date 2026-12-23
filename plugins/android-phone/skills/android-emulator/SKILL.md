@@ -166,7 +166,9 @@ Measured once, 2026-12-23 (account and app counts matched afterwards).
   Setting a PIN alone does not clear the block. Removing and re-adding the account does.
 - `mobile-mcp`'s device id is the AVD **name** (for example `pixel`), not `emulator-5554`.
   In the fleet, `pixel` is the emulator and `samsung` the phone (renamed from `pixel_play`
-  2026-12-23; the PIN handle stays `android-emu:<avd>:pin`).
+  2026-12-23; the PIN handle stays `android-emu:<avd>:pin`). `android-emu` with no name boots
+  `pixel`. A NEW AVD gets the Google Play image unless its name contains `apis`. The live adb id:
+  `adb -s "$(android-phone resolve pixel)" …`.
 - **"Is it running?" — ask adb, not `pgrep`.** A broad `pgrep -f 'qemu-system|emulator.*-avd'`
   gave a false yes by matching the checking shell itself (inferred, 2026-12-23). Check
   `adb devices` for an `emulator-*` row.
