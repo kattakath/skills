@@ -145,9 +145,15 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     H1 weight 400 and H2/H3 weight 500 with bold off; H1/H2 in `primary`, H3 and text black;
     links `0000EE` and underlined; tables with a `border` grid, a `tint` header row, 9 pt
     text; code JetBrains Mono bold, line spacing 100; 72 pt margins.
-  - **Every value is sent explicitly, never cleared.** An unset field falls back to the named
-    style, and the import's differ from the benchmark's: its HEADING_3 is grey and its
-    HEADING_1 has 20 pt above (measured). A font family always carries its weight.
+  - **Every profiled value is sent explicitly, never cleared.** An unset field falls back to
+    the named style, and the import's differ from the benchmark's: its HEADING_3 is grey and
+    its HEADING_1 has 20 pt above (measured). A font family always carries its weight. The
+    one clear: HEADING_4+/TITLE/SUBTITLE (no profile rule) get spacing, font, size and colour
+    cleared back to their named style, never bold.
+  - **`--check` reads a missing default as the default** (2.10.2). Docs leaves a cell field at
+    its documented default out of the read: 122 cells styled `contentAlignment` TOP read back
+    with none (live, 2026-12-23). `API_DEFAULTS` in `doc_style.py` (TOP, SOLID) normalises both
+    the read and the profile, so "missing" and "default" compare equal.
   - **Prose keeps its emphasis.** Bold in body text and table bodies is never touched; a
     link gets the link colour and underline; an inline code span gets JetBrains Mono at the
     prose size (the benchmark has none, so this is a choice).

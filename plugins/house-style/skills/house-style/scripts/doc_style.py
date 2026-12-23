@@ -92,6 +92,17 @@ def mag(d):
 DEFAULTS = {"lineSpacing": 100, "spaceAbove": 0, "spaceBelow": 0, "font": ("Arial", 400), "size": 11, "color": "000000", "bold": False}
 
 
+# A table-cell field at its documented API default is left out of documents.get, so a read
+# never shows it (measured 2026-12-23: 122 cells styled TOP read back with no
+# contentAlignment). Both sides normalise through this map: missing == the default.
+API_DEFAULTS = {"contentAlignment": "TOP", "dashStyle": "SOLID"}
+
+
+def api_value(field, v):
+    return API_DEFAULTS[field] if v in (None, "", f"{field.upper()}_UNSPECIFIED", "CONTENT_ALIGNMENT_UNSPECIFIED",
+                                        "DASH_STYLE_UNSPECIFIED") else v
+
+
 def named_styles(tab):
     return {s["namedStyleType"]: s for s in ((tab.get("documentTab") or {}).get("namedStyles") or {}).get("styles", [])}
 
@@ -384,7 +395,7 @@ def requests_for(doc):
             if u[0] == "restore":  # fields named, no values: they fall back to the named style
                 reqs.append({"updateParagraphStyle": {"range": _rng(tid, u[1], u[2]), "paragraphStyle": {}, "fields": ",".join(PARA_FIELDS)}})
                 reqs.append({"updateTextStyle": {"range": _rng(tid, u[1], u[2]), "textStyle": {},
-                                                 "fields": "weightedFontFamily,fontSize,foregroundColor,bold"}})
+                                                 "fields": "weightedFontFamily,fontSize,foregroundColor"}})  # never bold: the author's
     for tab_id, el, kind in tables(doc):
         tid = None if single else tab_id
         row0 = el["table"]["tableRows"][0]["tableCells"]
@@ -481,10 +492,10 @@ def check_styled(doc):
                 w = f"table@{el['startIndex']} cell({ri},{ci})"
                 for k in ("borderTop", "borderBottom", "borderLeft", "borderRight"):
                     b = cs.get(k) or {}
-                    want(w, k, (hex_read(b.get("color")), mag(b.get("width")), b.get("dashStyle")),
+                    want(w, k, (hex_read(b.get("color")), mag(b.get("width")), api_value("dashStyle", b.get("dashStyle")) if b else None),
                          (hexof(tb["border"]["color"]), tb["border"]["width"], tb["border"]["dash"]))
                 want(w, "padding", tuple(mag(cs.get(k)) for k in ("paddingTop", "paddingBottom", "paddingLeft", "paddingRight")), tuple(tb["padding"]))
-                want(w, "contentAlignment", cs.get("contentAlignment"), tb["align"])
+                want(w, "contentAlignment", api_value("contentAlignment", cs.get("contentAlignment")), api_value("contentAlignment", tb["align"]))
                 tinted = (ci == 0 and ri > 0) if kind == "details" else ri == 0
                 fill = (G["details"]["fill"] if kind == "details" else G["table_header"]["fill"]) if tinted else None
                 want(w, "fill", hex_read(cs.get("backgroundColor")), hexof(fill))

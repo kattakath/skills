@@ -85,9 +85,9 @@ def profile(doc):
             for ci, cell in enumerate(row["tableCells"]):
                 cs = cell.get("tableCellStyle") or {}
                 b = cs.get("borderTop") or {}
-                cells["border"].append((name(D.hex_read(b.get("color"))), D.mag(b.get("width")), b.get("dashStyle")))
+                cells["border"].append((name(D.hex_read(b.get("color"))), D.mag(b.get("width")), D.api_value("dashStyle", b.get("dashStyle")) if b else None))
                 cells["padding"].append(tuple(D.mag(cs.get(k)) for k in ("paddingTop", "paddingBottom", "paddingLeft", "paddingRight")))
-                cells["align"].append(cs.get("contentAlignment"))
+                cells["align"].append(D.api_value("contentAlignment", cs.get("contentAlignment")))
                 fill = name(D.hex_read(cs.get("backgroundColor")))
                 if col0_tinted and ci == 0:
                     details_fill.append(fill)  # a details table: label column tinted (benchmark: no empty header row)
