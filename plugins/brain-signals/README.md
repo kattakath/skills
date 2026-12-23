@@ -36,6 +36,7 @@ The style's rules are accessibility rules backed by published standards and meas
   | The peg read as fact | shell | tagged illustrative |
   | A lit part below the page fold (a tall map at 1240x900; second pilot note) | shell + probe | `show()` scrolls the page the least that shows the lit parts; `render` fails a lit part past the fold, and a lit span taller than the screen |
   | A judgement call in the open list passed as a finding (second pilot note) | `spec` gate | every open item has a kind: inferred, judgement, unknown or todo, shown as a tag; the Cold Reader checks the open list too |
+  | A jump between steps left a lit part below the fold at 375 px (8 of 64 jumps; third pilot note) | shell + probe | `show()` swaps the caption before it measures, since the caption's height moves the map; the probe tries every jump; the caption's top and the lit parts show together when they fit |
   | Advisory terms had no home | shell | an optional `terms` glossary, collapsed |
   | The undefined-term count never converged (12, 4, 7 on 3 fresh reads) | `quiz` gate | a claim beyond its source fails; a term fails only if a quiz answer needs it (operator's choice) |
 

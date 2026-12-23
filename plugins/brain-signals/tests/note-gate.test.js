@@ -104,6 +104,8 @@ test('render (Critic): contrast, line-height, italics, serif body, overflow, col
   p = probe(); p.width = 375; p.svgLabelMinPx = 8.1; p.svgLabelMinText = 'ticks'; has(G.gateRender(p), /smallest SVG label renders at 8.1px < 12px \("ticks"\)/);
   p = probe(); p.width = 375; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1 }]; has(G.gateRender(p), /step 1 lights 1 part\(s\) out of view \(scrolled out of the map, or past the page fold\)/);
   p = probe(); p.height = 900; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0, litSpan: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1, litSpan: 1880 }]; has(G.gateRender(p), /step 1's lit parts span 1880px, taller than the 900px screen: draw them closer/);
+  p = probe(); p.jumpsOffscreen = [[2, 5, 1]]; has(G.gateRender(p), /a jump from step 2 to step 5 leaves 1 lit part\(s\) out of view/);
+  p = probe(); p.motionReducedNow = false; has(G.gateRender(p), /without prefers-reduced-motion: reduce emulated/);
   p = probe(); p.svgLabelMinPx = 13.3; assert.deepStrictEqual(G.gateRender(p), [], 'a 13px label passes');
 });
 

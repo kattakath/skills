@@ -192,6 +192,9 @@ function gateRender(...probes) {
       if (pr.height && s.litSpan > pr.height - 32) p.push(`${w}px ${pr.mode}: step ${i}'s lit parts span ${s.litSpan}px, taller than the ${pr.height}px screen: draw them closer`);
       else if (s.litOffscreen > 0) p.push(`${w}px ${pr.mode}: step ${i} lights ${s.litOffscreen} part(s) out of view (scrolled out of the map, or past the page fold)`);
     });
+    for (const [a, b, k] of pr.jumpsOffscreen || []) p.push(`${w}px ${pr.mode}: a jump from step ${a} to step ${b} leaves ${k} lit part(s) out of view`);
+    // a smooth scroll still moving when measured reads as a pass or a fail at random
+    if (pr.motionReducedNow === false) p.push(`${w}px ${pr.mode}: probe ran without prefers-reduced-motion: reduce emulated, so the scroll was still moving`);
     if (pr.svgLabelMinPx && pr.svgLabelMinPx < 12) p.push(`${w}px ${pr.mode}: smallest SVG label renders at ${pr.svgLabelMinPx}px < 12px ("${pr.svgLabelMinText}")`);
     if (pr.litOpacity && pr.dimOpacity && pr.litOpacity / pr.dimOpacity < 4) p.push(`${w}px ${pr.mode}: lit/dim opacity ratio ${(pr.litOpacity / pr.dimOpacity).toFixed(1)} < 4`);
   }
