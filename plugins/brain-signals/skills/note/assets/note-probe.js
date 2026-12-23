@@ -10,8 +10,12 @@
   for (let i = 0; i < n; i++) {
     window.__note.show(i);
     const s = { lit: 0, dimmed: 0, boxes: groups.map(g => { const b = g.getBBox(); return [b.x, b.y, b.width, b.height].map(v => Math.round(v)); }) };
+    const view = (svg.closest('.wrap') || svg).getBoundingClientRect();
+    s.litOffscreen = 0;  // a lit part the reader cannot see without scrolling the map
     for (const g of groups) {
       const on = g.classList.contains('on'), dim = svg.classList.contains('focus') && !on;
+      const r = g.getBoundingClientRect();
+      if (on && (r.right <= view.left || r.left >= view.right)) s.litOffscreen++;
       if (on) s.lit++;
       if (dim) s.dimmed++;
     }
@@ -45,8 +49,14 @@
     const [a, A] = boxes[i], [b, B] = boxes[j];
     if (A.x < B.x + B.width - 1 && B.x < A.x + A.width - 1 && A.y < B.y + B.height - 1 && B.y < A.y + A.height - 1) labelCollisions.push([a, b]);
   }
+  // rendered label size: font size in user units times the SVG's on-screen scale
+  let svgLabelMinPx = 0, svgLabelMinText = '';
+  for (const t of labels) {
+    const m = t.getScreenCTM(), px = m ? +(parseFloat(getComputedStyle(t).fontSize) * Math.hypot(m.a, m.b)).toFixed(1) : 0;
+    if (px && (!svgLabelMinPx || px < svgLabelMinPx)) { svgLabelMinPx = px; svgLabelMinText = t.textContent.trim().slice(0, 30); }
+  }
   return {
-    width: innerWidth, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
+    width: innerWidth, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
     reducedMotion: /prefers-reduced-motion/.test(css), autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
     text, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, labelCollisions, litOpacity, dimOpacity,
   };

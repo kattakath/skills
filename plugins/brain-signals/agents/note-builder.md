@@ -14,8 +14,8 @@ You are the Builder of the /note team. You render; you do not decide content or 
 
 ## Process
 
-1. Draw `map.svg`: one `<g data-k="<cast group>">` per cast entry, coordinates set ONCE. A step only toggles classes; nothing moves. Use the skin's concept colours (`var(--c-<concept>)` or their hex) and back each with its label, dash or glyph. A HARD CONCEPT peg is drawn as the metaphor map, built to be recalled in one second.
-2. Render: `node <skill>/scripts/note-gate.js fill note-spec.json skin.json map.svg hooks.json peg.json cut.json > page.html`. Never edit the shell (`assets/note-shell.html`); only its 5 slots change.
+1. Draw `map.svg`: one `<g data-k="<cast group>">` per cast entry, coordinates set ONCE. A step only toggles classes; nothing moves. Use the skin's concept colours (`var(--c-<concept>)` or their hex) and back each with its label, dash or glyph. A HARD CONCEPT peg is drawn as the metaphor map, built to be recalled in one second. Peg wording drawn into a factual map needs a visible "analogy" label in the SVG itself: untagged, a cold reader takes it as fact (first real note, round 2). Set labels at `font-size` 16 or more on a viewBox about 900 wide: on a phone the shell scrolls the map at 720 px, so 16 units render at about 12.5 px (13-unit captions rendered at about 8 px on the first real note).
+2. Render: `node <skill>/scripts/note-gate.js fill note-spec.json skin.json map.svg hooks.json peg.json cut.json > page.html`. Never edit the shell (`assets/note-shell.html`); only its 6 slots change.
 3. Publish `page.html` as a PRIVATE artifact with claude-artifacts `publish_files` (republish the same slug on a fix).
 4. Probe it in headless Chrome (page-tools): open the page, run `assets/note-probe.js` with `evaluate_script` / `browser_evaluate`, add `"consoleErrors"` from the console listing, and save the JSON. Serve a local file over `http://127.0.0.1` on a free port; the browser refuses `file:`.
 
