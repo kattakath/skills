@@ -272,6 +272,13 @@ imp = json.loads(IMPORT.read_text(encoding="utf-8"))["content"]
 styled = apply(imp, reqs)
 r = style_run("--check", "-", inp=json.dumps({"content": styled}))
 check(r.returncode == 0 and "PASS" in r.stderr and "0 problem(s)" in r.stderr, "--check: the import with the batch applied passes the whole profile")
+def strip_defaults(o):
+    """What documents.get returns: a field at its API default left out (live, 2026-12-23)."""
+    if isinstance(o, dict):
+        return {k: strip_defaults(v) for k, v in o.items() if not (k == "contentAlignment" and v == "TOP") and not (k == "dashStyle" and v == "SOLID")}
+    return [strip_defaults(v) for v in o] if isinstance(o, list) else o
+r = style_run("--check", "-", inp=json.dumps({"content": strip_defaults(styled)}))
+check(r.returncode == 0 and "0 problem(s)" in r.stderr, "--check: a read that leaves out contentAlignment TOP and dashStyle SOLID still passes")
 r = style_run("--check", str(IMPORT))
 check(r.returncode == 1 and "FAIL" in r.stderr, "--check: the raw import fails")
 for want, label in [(r"heading_3 run colour is 6750A4, profile says 000000", "a 2.8 heading colour is a difference"),
