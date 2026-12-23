@@ -4,8 +4,10 @@ compatibility: "macOS. Requires the `android-phone` CLI (kattakath/nix-config pa
 description: >-
   Operate a PHYSICAL Android device over ADB from this Mac — wired or wireless —
   using the fleet `android-phone` CLI (packages/android-phone.nix): pair, connect,
-  disconnect, bootstrap USB→TCP/IP, and mirror via scrcpy. Use when the user asks
-  to "connect my phone", "pair my android", "adb over wifi", "wireless debugging",
+  disconnect, bootstrap USB→TCP/IP, mirror via scrcpy, and open one app in its own
+  window (`android-phone app`). Use when the user asks to "connect my phone",
+  "open WhatsApp from samsung in its own window", "open Clock on pixel", "show me
+  one app from my phone", "list the apps on my phone", "pair my android", "adb over wifi", "wireless debugging",
   "mirror my phone screen", "scrcpy", "adb can't see my device", "Escrcpy can't
   find my phone", "Escrcpy auto discover not working", "QR pairing keeps spinning",
   or any ADB connectivity/diagnosis task. Also covers the traps of automating apps
@@ -32,13 +34,15 @@ makes you re-learn every time. The wrapper resolves `adb` and `scrcpy` at run ti
 | --- | --- |
 | `android-phone list` | Three labeled sections: USB, connected wireless, mDNS-discoverable (paired-connectable vs pairing-mode, each with the exact next command to run) |
 | `android-phone pair <ip:port> [code]` | Pair with the code from *Settings → Wireless debugging → Pair device with pairing code* |
-| `android-phone connect [ip:port]` | Connect to an already-paired device; with no arg it auto-resolves the sole mDNS-advertised device (errors with a pick-list if >1) |
+| `android-phone connect [ip:port\|name]` | Connect to an already-paired device; with no arg it auto-resolves the sole mDNS-advertised device (errors with a pick-list if >1) |
 | `android-phone disconnect [ip:port]` | Drop one wireless connection, or all if omitted |
 | `android-phone unpair [serial]` | Best-effort: disconnect + open the device's Wireless-debugging settings so the user can tap Forget |
 | `android-phone tcpip [serial] [port]` | USB-connected device → TCP/IP mode (default 5555) + connect, **no** mirror — for `adb shell`/install workflows |
 | `android-phone wireless [serial]` | USB device → wireless bootstrap **and** mirroring in one step (`scrcpy --tcpip`) |
 | `android-phone mirror [serial] [-- scrcpy-args…]` | Start scrcpy; auto-picks the sole authorized device; pass-through args after `--` (e.g. `-- --stay-awake --turn-screen-off`). Adds `--keep-active` by default; `ANDROID_PHONE_KEEP_ACTIVE=0` leaves it out |
 | `android-phone kdeconnect-grants [serial]` | Grant KDE Connect READ_LOGS and the overlay app-op, exempt it from battery optimisation, restart it, and verify all three (exit 1 if any is missing) |
+| `android-phone app <device> <app> [-- scrcpy-args…]` | **The default way to open one app in its own window** (not raw scrcpy). Connects a named device first, then opens the app on a NEW virtual display. `<app>` is a package or a name: exact package, then exact name, then name prefix. Several or no matches list the candidates and exit 1. An open window for that app is brought forward, not doubled. Exit 0 only once the device shows the app on the new display. Log: `~/.local/state/android-phone/app-<device>-<pkg>.log` |
+| `android-phone apps <device>` | List the device's launchable apps (name, package) |
 | `android-phone resolve <name\|adb-id>` | Print the live adb id for a device name: `adb -s "$(android-phone resolve pixel)" shell …` |
 | `android-phone doctor` | Tool paths, `adb mdns check`, then the full `list` — **run this first when anything misbehaves** |
 
@@ -53,9 +57,33 @@ a wireless port changes on reboot, and an emulator's port depends on start order
   because a serial is a device identifier.
 - **An unknown or disconnected name exits 1** and lists the known names. It never falls
   through to another device.
-- **For the emulator,** use `resolve pixel` with raw adb. The phone-only commands (`pair`,
-  `connect`, `tcpip`, `wireless`, `unpair`, `kdeconnect-grants`) don't apply to it.
-  `mirror pixel` resolves, but it hasn't been tried on the emulator.
+- **`connect <name>`:** a phone name connects that phone; `connect pixel` boots the emulator
+  through `android-emu` if it is not running (never creates an AVD). Pairing and unlocking stay
+  manual. **Untested:** connecting `samsung` from fully disconnected, and a cold boot of `pixel`
+  through `connect` (checked only with a fake adb, or in part), and `app`'s lock-screen error.
+- **For the emulator,** `connect pixel`, `app pixel <app>`, `apps pixel` and `resolve pixel`
+  apply (`app pixel Clock` measured 2026-12-23). The phone-only commands (`pair`, `tcpip`,
+  `wireless`, `unpair`, `kdeconnect-grants`) don't. `mirror pixel` resolves, but it hasn't been
+  tried on the emulator.
+
+## Driving an app by device name — mobile-mcp, on the MAIN display
+
+Use the plugin's `mobile-mcp` server; write no per-app tap scripts. Measured 2026-12-23 with
+`@mobilenext/mobile-mcp` 1.0.15 (`mobile_list_available_devices`):
+
+| Fleet name | mobile-mcp device id |
+| --- | --- |
+| `pixel` (emulator) | `pixel`, the AVD name, not `emulator-5554` |
+| `samsung` (phone) | its adb id: exactly what `android-phone resolve samsung` prints |
+
+**mobile-mcp works on the main display only,** so it cannot drive an app that
+`android-phone app` put on a virtual display. Read in its `lib/android.js`: screenshots use the
+first internal display, taps are `input tap` with no display id, and the element tree is a default
+`uiautomator dump`. Measured: with Clock open on a virtual display, `mobile_get_foreground_app`
+still named another window's app, and `screencap -d <virtual display id>` failed (SurfaceFlinger
+lists only the physical display). To drive an app with mobile-mcp, open it on the main screen
+(`mobile_launch_app`, seen in `android-phone mirror`); use `app` for a window you only watch or
+use by hand.
 
 ## The footguns the wrapper absorbs (don't fight them manually)
 
@@ -164,10 +192,10 @@ accept the loss. Passkeys usually do not survive an export.
 ## Routing to neighbors
 
 - **Driving app UIs** (tap/type/screenshot inside apps): use the `mobile-mcp`
-  server *after* this skill gets the device connected.
-- **Virtual emulator**: boot it with `android-emu` (no name boots `pixel`) or the
-  "Android Emulator" Spotlight app. Of `android-phone`, use only `resolve pixel` there
-  (see Device names). Unlocking and fingerprint enrollment there are the
+  server *after* this skill gets the device connected, on the main display (see Driving an
+  app by device name).
+- **Virtual emulator**: boot it with `android-emu` (no name boots `pixel`), `android-phone
+  connect pixel`, or the "Android Emulator" Spotlight app (see Device names for what applies). Unlocking and fingerprint enrollment there are the
   sibling `android-emulator` skill.
 - **Modifying the tooling itself**: that's a kattakath/nix-config session
   (`packages/android-phone.nix`), rebuilt via `darwin-rebuild switch`.
