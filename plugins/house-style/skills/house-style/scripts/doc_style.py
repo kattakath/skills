@@ -33,7 +33,7 @@ left alone. HEADING_4..6, TITLE and SUBTITLE are not in the benchmark and are le
 The output carries the read's revisionId for writeControl.requiredRevisionId. The script
 makes no MCP call itself: the agent does both calls (kattakath-workspace is the only route).
 """
-import json, os, sys
+import collections, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # siblings import under `python3 -I` too
 from common import STYLE  # noqa: E402
@@ -53,7 +53,14 @@ def family(v):
 
 
 def rgb(h):
-    return {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255, "blue": int(h[4:6], 16) / 255}
+    """0-1 floats to 3 places (the 8-bit value survives: 0.0005 * 255 < 0.5); a 0
+    channel is left out (the API reads a missing channel as 0)."""
+    out = {}
+    for k, i in (("red", 0), ("green", 2), ("blue", 4)):
+        v = round(int(h[i:i + 2], 16) / 255, 3)
+        if v:
+            out[k] = v
+    return out
 
 
 def color_json(h):
@@ -248,21 +255,152 @@ def border():
     return {"color": color_json(hexof(b["color"])), "width": pt(b["width"]), "dashStyle": b["dash"]}
 
 
-def requests_for(doc):
-    reqs, overrides = [], []
-    groups = []  # consecutive same-role paragraphs of one container -> one range
-    for tab_id, container, el, role, runs, _named in paragraphs(doc):
-        s, e = runs[0][0], el["endIndex"]
-        g = groups[-1] if groups else None
-        if g and g["tab"] == tab_id and g["container"] == container and g["role"] == role and g["end"] == el["startIndex"]:
-            g["end"] = e
+def _para_key(rule):
+    return tuple(rule[f] for f in PARA_FIELDS)
+
+
+def _text_key(rule):
+    return (rule["font"], rule["weight"], rule["size"], rule["color"], rule.get("bold"))
+
+
+def units(doc):
+    """Per tab, (tab_id, units, body end): the body's top-level elements in order, as merge units:
+    ("para", role, para_start, text_start, end) for a styled body paragraph,
+    ("table", el) for a table, ("gap",) for an empty paragraph (a range may run across it),
+    ("restore", start, end) for HEADING_4+, TITLE, SUBTITLE (it ends a range),
+    ("barrier",) for anything else a range must not cover (a closing code marker, a section break)."""
+    styled = {el["startIndex"]: (role, runs) for _t, c, el, role, runs, _n in paragraphs(doc) if c == ("body",)}
+    out = []
+    for tab in tabs(doc):
+        tab_id = (tab.get("tabProperties") or {}).get("tabId")
+        seq, last = [], 0
+        for el in ((tab.get("documentTab") or {}).get("body") or {}).get("content", []):
+            last = max(last, el.get("endIndex", 0))
+            p = el.get("paragraph")
+            texts = [(r.get("textRun") or {}).get("content", "") for r in (p or {}).get("elements", [])]
+            if "table" in el:
+                seq.append(("table", el))
+            elif p is not None and el["startIndex"] in styled:
+                role, runs = styled[el["startIndex"]]
+                seq.append(("para", role, el["startIndex"], runs[0][0], el["endIndex"]))
+            elif p is not None and not any(is_marker(t) for t in texts) and not "".join(texts).strip():
+                seq.append(("gap",))
+            elif p is not None and (p.get("paragraphStyle") or {}).get("namedStyleType", "NORMAL_TEXT") != "NORMAL_TEXT" \
+                    and not any(is_marker(t) for t in texts):
+                seq.append(("restore", el["startIndex"], el["endIndex"]))
+            else:
+                seq.append(("barrier",))
+        out.append((tab_id, seq, last))
+    return out
+
+
+def _merged(seq, key):
+    """Coalesce consecutive units with the same key (gaps between them allowed) into
+    [(key, start, end)]. key(unit) -> (key, start, end), or None for a unit it skips."""
+    out, cur = [], None
+    for u in seq:
+        if u[0] == "gap":
+            continue
+        k = key(u) if u[0] not in ("barrier", "restore") else None
+        if k is None:
+            cur = None
+            continue
+        if cur and cur[0] == k[0]:
+            cur[2] = k[2]
         else:
-            groups.append({"tab": tab_id, "container": container, "role": role, "start": s, "pstart": el["startIndex"], "end": e})
-        g = groups[-1]
-        rule = role_of(role)
+            cur = [k[0], k[1], k[2]]
+            out.append(cur)
+    return [tuple(x) for x in out]
+
+
+def _diff_para(tid, s, e, rule, base):
+    f = [x for x in PARA_FIELDS if rule[x] != base[x]]
+    ps = {x: rule[x] if x == "lineSpacing" else pt(rule[x]) for x in f}
+    return {"updateParagraphStyle": {"range": _rng(tid, s, e), "paragraphStyle": ps, "fields": ",".join(f)}}
+
+
+def _diff_text(tid, s, e, rule, base):
+    ts, f = {}, []
+    if (rule["font"], rule["weight"]) != (base["font"], base["weight"]):  # never a family without its weight
+        ts["weightedFontFamily"] = {"fontFamily": family(rule["font"]), "weight": rule["weight"]}
+        f.append("weightedFontFamily")
+    if rule["size"] != base["size"]:
+        ts["fontSize"] = pt(rule["size"]); f.append("fontSize")
+    if hexof(rule["color"]) != hexof(base["color"]):
+        ts["foregroundColor"] = color_json(hexof(rule["color"])); f.append("foregroundColor")
+    if "bold" in rule:
+        ts["bold"] = rule["bold"]; f.append("bold")
+    return {"updateTextStyle": {"range": _rng(tid, s, e), "textStyle": ts, "fields": ",".join(f)}}
+
+
+def requests_for(doc):
+    """The batch, coalesced (2.10.1), in this order (later wins):
+    1. per tab, a default paragraph style and a default text style over the whole body: each
+       the one most units want (a table counts as one unit);
+    2. overrides carrying only the fields that differ from the default, where a unit wants
+       other values; consecutive units wanting the same values share one range; a
+       HEADING_4+/TITLE/SUBTITLE gets its fields cleared back to its named style (the
+       profile has no rule for it);
+    3. header-row bold, code inside a cell, links, inline code;
+    4. per table, the cell style and the fill.
+    A model copies the batch into the tool call, so its size is the cost: on a 230-paragraph
+    Doc, one request per range was 329 requests / 101 KB."""
+    reqs, overrides = [], []
+    single = len(tabs(doc)) == 1  # one tab: tabId may be omitted (the API targets the first tab)
+    tb_body = role_of("table_body")
+    for tab_id, seq, last in units(doc):
+        tid = None if single else tab_id
+        rules = [(tb_body if u[0] == "table" else role_of(u[1])) for u in seq if u[0] in ("para", "table")]
+        if not rules or last <= 2:
+            continue
+        defaults = {}
+        # The text default never comes from a role with a bold rule: the default request
+        # carries no bold (prose bold is the author's), so a bold role always needs its override.
+        for kf, cands in ((_para_key, rules), (_text_key, [r for r in rules if "bold" not in r] or [role_of("body")])):
+            counts = collections.Counter(kf(r) for r in cands)
+            defaults[kf] = next(r for r in cands if kf(r) == counts.most_common(1)[0][0])
+        dp, dt = defaults[_para_key], defaults[_text_key]
+        reqs.append(para_request(tid, 1, last, dp))
+        reqs.append(text_request(tid, 1, last, dt))
+        by = {}
+
+        def keyed(u, kf, text):
+            if u[0] == "restore":
+                return None
+            rule = tb_body if u[0] == "table" else role_of(u[1])
+            k = kf(rule)
+            if k == kf(defaults[kf]):
+                return None
+            by[k] = rule
+            if u[0] == "table":
+                return (k, u[1]["startIndex"], u[1]["endIndex"])
+            return (k, u[3] if text else u[2], u[4])
+
+        for k, s, e in _merged(seq, lambda u: keyed(u, _para_key, False)):
+            reqs.append(_diff_para(tid, s, e, by[k], dp))
+        for k, s, e in _merged(seq, lambda u: keyed(u, _text_key, True)):
+            reqs.append(_diff_text(tid, s, e, by[k], dt))
+        for u in seq:
+            if u[0] == "restore":  # fields named, no values: they fall back to the named style
+                reqs.append({"updateParagraphStyle": {"range": _rng(tid, u[1], u[2]), "paragraphStyle": {}, "fields": ",".join(PARA_FIELDS)}})
+                reqs.append({"updateTextStyle": {"range": _rng(tid, u[1], u[2]), "textStyle": {},
+                                                 "fields": "weightedFontFamily,fontSize,foregroundColor,bold"}})
+    for tab_id, el, kind in tables(doc):
+        tid = None if single else tab_id
+        row0 = el["table"]["tableRows"][0]["tableCells"]
+        if kind == "grid" and G["table_header"].get("bold") is not None:
+            overrides.append({"updateTextStyle": {"range": _rng(tid, row0[0]["startIndex"], row0[-1]["endIndex"]),
+                                                  "textStyle": {"bold": G["table_header"]["bold"]}, "fields": "bold"}})
+    for tab_id, container, el, role, runs, _named in paragraphs(doc):
+        tid = None if single else tab_id
+        if container != ("body",) and role not in ("table_header", "table_body"):
+            rule = role_of(role)  # code inside a cell: its own rule over the table's
+            overrides.append(para_request(tid, runs[0][0], el["endIndex"], rule))
+            overrides.append(text_request(tid, runs[0][0], el["endIndex"], rule))
         if role == "code":
             continue
         for rs, re_, content, ts in runs:
+            tab_id = tid
             if ts.get("link"):
                 overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": {
                     "foregroundColor": color_json(hexof(G["link"]["color"])), "underline": G["link"]["underline"]},
@@ -271,13 +409,10 @@ def requests_for(doc):
                 overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": {
                     "weightedFontFamily": {"fontFamily": family(G["code"]["font"]), "weight": G["code"]["weight"]}},
                     "fields": "weightedFontFamily"}})
-    for g in groups:
-        rule = role_of(g["role"])
-        reqs.append(para_request(g["tab"], g["start"], g["end"], rule))
-        reqs.append(text_request(g["tab"], g["start"], g["end"], rule))
     reqs += overrides
     tb = G["table"]
     for tab_id, el, kind in tables(doc):
+        tab_id = None if single else tab_id
         loc = {"index": el["startIndex"], **({"tabId": tab_id} if tab_id else {})}
         pad = dict(zip(("paddingTop", "paddingBottom", "paddingLeft", "paddingRight"), tb["padding"]))
         cs = {**{k: border() for k in ("borderTop", "borderBottom", "borderLeft", "borderRight")},
@@ -381,14 +516,14 @@ def main():
     raw = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))
     doc = raw.get("content", raw)  # the connector wraps documents.get in {"content": ...}
     reqs = requests_for(doc)
-    json.dump({"documentId": doc.get("documentId"), "requests": reqs,
-               "writeControl": {"requiredRevisionId": doc.get("revisionId")}}, sys.stdout, ensure_ascii=False)
-    sys.stdout.write("\n")
+    body = json.dumps({"documentId": doc.get("documentId"), "requests": reqs,
+                       "writeControl": {"requiredRevisionId": doc.get("revisionId")}}, ensure_ascii=False, separators=(",", ":"))
+    sys.stdout.write(body + "\n")
     roles = {}
     for _t, _c, _e, role, _r, _n in paragraphs(doc):
         roles[role] = roles.get(role, 0) + 1
     detail = ", ".join(f"{v} {k}" for k, v in sorted(roles.items())) or "no paragraphs"
-    sys.stderr.write(f"doc_style: {detail}, {len(tables(doc))} table(s) -> {len(reqs)} request(s)\n")
+    sys.stderr.write(f"doc_style: {detail}, {len(tables(doc))} table(s) -> {len(reqs)} request(s), {len(body.encode()) / 1024:.1f} KB\n")
 
 
 if __name__ == "__main__":

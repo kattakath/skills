@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "house-style",
-  "version": "2.10.0",
+  "version": "2.10.1",
   "dependencies": [
     { "name": "brain-signals", "version": "^1.7.0" }
   ],

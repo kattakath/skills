@@ -117,7 +117,14 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   2. `python3 -I scripts/doc_style.py doc.json > batch.json`. It gives every paragraph a role
      (`heading_1`–`heading_3`, `body`, `bullet`, `code`, `table_header`, `table_body`) and
      sends that role's paragraph style and run style, then the table cell styles. stderr
-     prints the role counts and `-> N request(s)`.
+     prints the role counts and `-> N request(s), K KB`.
+     - **The batch is coalesced, because the model copies it into the tool call** (2.10.1).
+       First a body-wide default paragraph style and text style (each the one most units
+       want; the text default never carries bold, so prose bold survives). Then overrides
+       carrying only the differing fields, one range per run of units that want the same
+       values (a table is one unit). Then links, inline code, header bold, cell styles. Floor:
+       about 2 per heading, 4 per table, 1 per link or inline-code span. Measured on a
+       230-paragraph Doc: 329 requests / 101 KB per-range, 79 / 22 KB coalesced.
   3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
