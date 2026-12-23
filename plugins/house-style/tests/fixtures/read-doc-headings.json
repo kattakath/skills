@@ -1,0 +1,30 @@
+{
+  "content": {
+    "documentId": "DOC-HEADINGS",
+    "revisionId": "REV-HEADINGS",
+    "tabs": [
+      {
+        "tabProperties": {"tabId": "t.0", "title": "Tab 1", "index": 0},
+        "documentTab": {
+          "body": {
+            "content": [
+              {"startIndex": 1, "endIndex": 13, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_1"},
+                "elements": [{"textRun": {"content": "A Skim Note\n", "textStyle": {}}}]}},
+              {"startIndex": 13, "endIndex": 30, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_2"},
+                "elements": [{"textRun": {"content": "Agent: ", "textStyle": {"bold": true}}},
+                             {"textRun": {"content": "What Runs\n", "textStyle": {}}}]}},
+              {"startIndex": 30, "endIndex": 40, "paragraph": {"paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                "elements": [{"textRun": {"content": "Box: body\n", "textStyle": {}}}]}},
+              {"startIndex": 40, "endIndex": 59, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_3"},
+                "elements": [{"textRun": {"content": "Box: Where It Runs\n", "textStyle": {}}}]}},
+              {"startIndex": 59, "endIndex": 72, "paragraph": {"paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                "elements": [{"textRun": {"content": "echo restyle\n", "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto Mono", "weight": 400}}}}]}},
+              {"startIndex": 72, "endIndex": 81, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_2"},
+                "elements": [{"textRun": {"content": "Unmapped\n", "textStyle": {}}}]}}
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

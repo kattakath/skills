@@ -68,6 +68,11 @@ keeping a copy.
   `lineSpacing` 100 on every code block, guarded by the read's `requiredRevisionId`); the
   agent makes the two calls. Headings and body keep Google's import styles, so the PDF is
   still the fully styled output.
+- **Heading colours** (2026-12-23, Doc only): `doc_style.py doc.json --heading-colors
+  map.json` adds one `foregroundColor`-only `updateTextStyle` per mapped heading to the same
+  batch. `map.json` is `{"heading text": "category key"}`; the keys are style.json's
+  `categories`, six colours at 6.28 to 6.54:1 on white (WCAG AA needs 4.5), asserted in
+  `tests/gate_test.py`. An unknown key, or an entry that matches no heading, exits 1.
 - **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
   nothing else; every diagram character comes from one font at one width; no table that fits
   on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).

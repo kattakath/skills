@@ -15,8 +15,8 @@ description: >-
 
 # House style: native Google Docs and PDF from one Markdown source
 
-The style is data. `typst/local/house-style/1.0.0/style.json` holds the two fonts and five
-colours; `scripts/pdf.py` applies them to a PDF, and `scripts/doc_md.py` prepares the Markdown a
+The style is data. `typst/local/house-style/1.0.0/style.json` holds the two fonts, five
+colour roles and the heading-category palette; `scripts/pdf.py` applies them to a PDF, and `scripts/doc_md.py` prepares the Markdown a
 Google Doc is imported from. Do not restate the style in a prompt and do not build a PDF another
 way.
 
@@ -118,6 +118,34 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
   - The script makes no Google call itself, and a second run is a harmless restyle.
+- **Colour the headings by category, when the caller asks: same script, same batch.** Write
+  a sidecar map from heading text to a category key, then add `--heading-colors` to step 2:
+
+  ```bash
+  python3 -I scripts/doc_style.py doc.json --heading-colors map.json > batch.json
+  ```
+
+  ```json
+  {"Agent: What Runs": "green", "Box: Where It Runs": "red"}
+  ```
+
+  - **The keys are style.json's `categories`:** `green`, `red`, `purple`, `orange`, `teal`,
+    `magenta` (hex values in `style.json` only). Each is 6.28 to 6.54:1 as text on white,
+    above WCAG AA's 4.5; `tests/gate_test.py` computes and asserts it for every entry.
+  - **Matching:** a `HEADING_1`–`HEADING_6` paragraph whose text equals the map key, or the
+    key's Title Case (so the source Markdown's spelling works). A heading not in the map is
+    untouched.
+  - **Each match gets ONE `updateTextStyle`, `fields: "foregroundColor"`, no font field**,
+    so the bold-erasing trap below cannot fire. The requests follow the code-block ones, under
+    the same `requiredRevisionId`.
+  - **It fails loudly** (exit 1, nothing on stdout): an unknown category key, or a map entry
+    that matches no heading. A typo would otherwise ship an uncoloured Doc with exit 0.
+  - **Rejected: a text tag in the heading** (`## Agent {.green}`, the operator's other
+    option). Drive's import would show the tag as text, the gate and Title Case would need a
+    second syntax, and the colour would live in the content rather than in `style.json`.
+  - **Doc only.** The PDF's headings pass through pandoc and the Typst package's per-level
+    show rules, so matching by text there is not a few lines. A PDF keeps its primary-blue
+    titles.
 - **Check the render: ONE check, on the HTML export.** `drive_download_file_content` with
   `exportMimeType` `text/html`; save the reply as `export.json`, then:
 
@@ -155,10 +183,10 @@ retired **last**: twice in one session an old Doc was trashed before its replace
 
 ### What the Doc does NOT get
 
-- **The house fonts and colours outside code blocks.** The styling step changes only code
-  blocks; headings and body keep Google's import styles. The same `docs_update_doc` could
-  restyle them, but nothing builds that batch yet: do not hand-style it, and never fall back
-  to a .docx.
+- **The house fonts and colours outside code blocks.** The styling step changes code
+  blocks and, with `--heading-colors`, only the colour of the mapped headings; heading fonts
+  and the body keep Google's import styles. Any other restyle goes into `doc_style.py`, never
+  a hand-built batch, and never a fallback to a .docx.
 - **Page numbers.** The Docs API has no request that inserts a page-number field.
 - **The "None" chip** above every code block (above). Markdown cannot remove it.
 - **Two Docs API traps** for any batch: a font family set without a weight **erases bold**
@@ -204,6 +232,7 @@ set. Without a config no author is set.
 |---|---|---|
 | Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` (PDF) |
 | Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
+| Heading categories | six named colours under `categories`, each WCAG AA on white | `style.json` (Doc, `doc_style.py --heading-colors`) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
 | Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |
 | Diagrams | Monospace bold, no background, centred as a block, kept on one page | the Typst package |
