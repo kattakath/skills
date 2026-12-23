@@ -18,6 +18,9 @@ test('spec (Planner): fixture passes; label H1, 4 steps, >4 chunks, unknown grou
   assert.deepStrictEqual(G.gateSpec(spec), []);
   let s = clone(spec); s.h1 = 'DNS lookups'; has(G.gateSpec(s), /label, not a takeaway/);
   s = clone(spec); s.steps.pop(); has(G.gateSpec(s), /4 steps; must be 0/);
+  s = clone(spec); delete s.open[0].kind; has(G.gateSpec(s), /open item 1 \("Synthetic"\) needs a kind: inferred, judgement, unknown, todo/);
+  s = clone(spec); s.open[0].kind = 'opinion'; has(G.gateSpec(s), /open item 1 .* needs a kind/);
+  s = clone(spec); s.terms = [{ term: 'TTL' }]; has(G.gateSpec(s), /term 1 needs both term and def/);
   s = clone(spec); s.steps = []; assert.deepStrictEqual(G.gateSpec(s), [], 'a simple topic may have 0 steps');
   s = clone(spec); s.steps[0].chunks = ['a', 'b', 'c', 'd', 'e']; has(G.gateSpec(s), /5 chunks; at most 4/);
   s = clone(spec); s.steps[1].lights = ['nowhere']; has(G.gateSpec(s), /not in the cast/);
@@ -99,7 +102,8 @@ test('render (Critic): contrast, line-height, italics, serif body, overflow, col
   p = probe(); p.dimOpacity = 0.5; has(G.gateRender(p), /lit\/dim opacity ratio 2.0 < 4/);
   // both found on the first real note at 375 px (2026-12-23), invisible to the fixture
   p = probe(); p.width = 375; p.svgLabelMinPx = 8.1; p.svgLabelMinText = 'ticks'; has(G.gateRender(p), /smallest SVG label renders at 8.1px < 12px \("ticks"\)/);
-  p = probe(); p.width = 375; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1 }]; has(G.gateRender(p), /step 1 lights 1 part\(s\) scrolled out of the map's view/);
+  p = probe(); p.width = 375; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1 }]; has(G.gateRender(p), /step 1 lights 1 part\(s\) out of view \(scrolled out of the map, or past the page fold\)/);
+  p = probe(); p.height = 900; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0, litSpan: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1, litSpan: 1880 }]; has(G.gateRender(p), /step 1's lit parts span 1880px, taller than the 900px screen: draw them closer/);
   p = probe(); p.svgLabelMinPx = 13.3; assert.deepStrictEqual(G.gateRender(p), [], 'a 13px label passes');
 });
 

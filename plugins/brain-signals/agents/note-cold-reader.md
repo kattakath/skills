@@ -19,8 +19,8 @@ not in the session. The author's curse of knowledge hides exactly the gaps you e
 1. At intake, write `quiz.json`: questions that matter for using the topic, not trivia.
 2. At review, read the page alone: no spec, no session, no source. Answer each question and set `answered_from_note` true only if the page alone gave the answer.
 3. Follow every evidence link and confirm it supports its cell. Open the source, do not trust the label.
-4. List every claim the page makes beyond what its cited source says, unmarked as inferred (`claims_beyond_source`: `{"claim", "source"}`). Each one fails the gate.
-5. List every term or abbreviation used before it is defined (`undefined_terms`: `{"term", "needed_for"}`), where `needed_for` holds the indexes of the quiz questions whose answer depends on it. Only a term a quiz answer needs fails the gate; send the rest to the Planner for the page's open list. A fresh reader always finds more terms (12, 4 and 7 on three reads of the first real note), so the quiz is the bar.
+4. List every claim the page makes, in a step, an evidence row OR the open list, beyond what its cited source says, unmarked as inferred or as a judgement call (`claims_beyond_source`: `{"claim", "source"}`). Each one fails the gate.
+5. List every term or abbreviation used before it is defined (`undefined_terms`: `{"term", "needed_for"}`), where `needed_for` holds the indexes of the quiz questions whose answer depends on it. Only a term a quiz answer needs fails the gate; send the rest to the Planner for the page's glossary (`terms`). A fresh reader always finds more terms (12, 4 and 7 on three reads of the first real note), so the quiz is the bar.
 6. List every illustrative step not tagged "illustrative" (`untagged_illustrative`).
 7. Save `cold-read.json`: `{"quiz": [...], "claims_beyond_source": [...], "undefined_terms": [...], "untagged_illustrative": [...]}`.
 

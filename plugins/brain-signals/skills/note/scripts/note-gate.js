@@ -42,6 +42,8 @@ function contrast(a, b) {
 }
 
 // ---- gates -----------------------------------------------------------------------------
+const OPEN_KINDS = ['inferred', 'judgement', 'unknown', 'todo'];
+
 function gateSpec(spec) {
   const p = [];
   const steps = spec.steps || [];
@@ -66,6 +68,10 @@ function gateSpec(spec) {
   });
   for (const m of spec.metaphors || []) if (!(m.breaks || []).length) p.push(`metaphor "${m.name}" has no breaks[]`);
   for (const [i, e] of (spec.evidence || []).entries()) if (!e.url) p.push(`evidence row ${i + 1} ("${e.claim}") has no source url`);
+  // an open item states what KIND of claim it is, so a judgement never passes as a finding
+  // (a pilot note: "the biggest risk is data leaving through hosts I allowed", untagged)
+  for (const [i, o] of (spec.open || []).entries()) if (!OPEN_KINDS.includes(o.kind)) p.push(`open item ${i + 1} ("${o.title}") needs a kind: ${OPEN_KINDS.join(', ')}`);
+  for (const [i, t] of (spec.terms || []).entries()) if (!t.term || !t.def) p.push(`term ${i + 1} needs both term and def`);
   return p;
 }
 
@@ -180,7 +186,12 @@ function gateRender(...probes) {
     for (const c of pr.labelCollisions || []) p.push(`${w}px ${pr.mode}: SVG labels collide: "${c[0]}" / "${c[1]}"`);
     // a wide viewBox scaled onto a phone shrinks its labels below reading size (first real
     // note, 2026-12-23: 13-unit captions rendered at about 8px at 375 px)
-    (pr.steps || []).forEach((s, i) => { if (s.litOffscreen > 0) p.push(`${w}px ${pr.mode}: step ${i} lights ${s.litOffscreen} part(s) scrolled out of the map's view`); });
+    (pr.steps || []).forEach((s, i) => {
+      // lit parts taller together than the screen: no scroll shows them all, so the Builder
+      // draws them closer (the shell scrolls only as far as the top of the lit parts)
+      if (pr.height && s.litSpan > pr.height - 32) p.push(`${w}px ${pr.mode}: step ${i}'s lit parts span ${s.litSpan}px, taller than the ${pr.height}px screen: draw them closer`);
+      else if (s.litOffscreen > 0) p.push(`${w}px ${pr.mode}: step ${i} lights ${s.litOffscreen} part(s) out of view (scrolled out of the map, or past the page fold)`);
+    });
     if (pr.svgLabelMinPx && pr.svgLabelMinPx < 12) p.push(`${w}px ${pr.mode}: smallest SVG label renders at ${pr.svgLabelMinPx}px < 12px ("${pr.svgLabelMinText}")`);
     if (pr.litOpacity && pr.dimOpacity && pr.litOpacity / pr.dimOpacity < 4) p.push(`${w}px ${pr.mode}: lit/dim opacity ratio ${(pr.litOpacity / pr.dimOpacity).toFixed(1)} < 4`);
   }
@@ -227,7 +238,7 @@ function fill(spec, skin, svg, hooks, peg, cut) {
   const font = skin.heading && skin.heading !== 'Inter'
     ? `<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(skin.heading).replace(/%20/g, '+')}:wght@600;700&display=swap" rel="stylesheet">` : '';
   const note = {
-    h1: spec.h1, lead: spec.lead, whole: spec.whole, steps: spec.steps, evidence: spec.evidence, open: spec.open,
+    h1: spec.h1, lead: spec.lead, whole: spec.whole, steps: spec.steps, evidence: spec.evidence, open: spec.open, terms: spec.terms,
     predict: hooks && hooks.predict, cards: hooks && (hooks.cards || []).map(c => ({ q: c.q, a: c.a })),
     peg: peg && { map: peg.map, breaks: peg.breaks },
     cut: cut && { verdict: cut.verdict, points: cut.points, drills: cut.drills },

@@ -20,5 +20,6 @@
   ],
   "metaphors": [{"name": "asking for directions", "breaks": ["Real referrals are cached for a set time; a person's memory is not."]}],
   "evidence": [{"claim": "Answers carry a time to live", "state": "Specified", "source": "RFC 1035 section 3.2.1", "url": "https://www.rfc-editor.org/rfc/rfc1035"}],
-  "open": [{"title": "Synthetic", "text": "This fixture exists only for the tests."}]
+  "open": [{"title": "Synthetic", "kind": "todo", "text": "This fixture exists only for the tests."}],
+  "terms": [{"term": "TTL", "def": "time to live: how long an answer may be cached"}]
 }
