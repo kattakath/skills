@@ -67,7 +67,10 @@ function gateSpec(spec) {
     }
   });
   for (const m of spec.metaphors || []) if (!(m.breaks || []).length) p.push(`metaphor "${m.name}" has no breaks[]`);
-  for (const [i, e] of (spec.evidence || []).entries()) if (!e.url) p.push(`evidence row ${i + 1} ("${e.claim}") has no source url`);
+  for (const [i, e] of (spec.evidence || []).entries()) {
+    if (!e.url) p.push(`evidence row ${i + 1} ("${e.claim}") has no source url`);
+    for (const a of [].concat(e.also || [])) if (!a || !a.url) p.push(`evidence row ${i + 1} ("${e.claim}") has an \`also\` source with no url`);
+  }
   // an open item states what KIND of claim it is, so a judgement never passes as a finding
   // (a pilot note: "the biggest risk is data leaving through hosts I allowed", untagged)
   for (const [i, o] of (spec.open || []).entries()) if (!OPEN_KINDS.includes(o.kind)) p.push(`open item ${i + 1} ("${o.title}") needs a kind: ${OPEN_KINDS.join(', ')}`);
@@ -154,9 +157,15 @@ function gateCut(cut, spec) {
   return p;
 }
 
-function gateDom(pr) {
+// every source url the spec names, the evidence row's own and each `also` source
+const specUrls = spec => (spec.evidence || []).flatMap(e => [e.url, ...[].concat(e.also || []).map(a => a && a.url)]).filter(Boolean);
+
+function gateDom(pr, spec) {
   const p = [], st = pr.steps || [];
   if (!st.length) return ['the probe saw no steps'];
+  // a source the spec cites but the page never links is invisible to the reader, and to the
+  // cold reader's "every cell linked" check (a pilot note: a row's second source was dropped)
+  if (spec) { const on = new Set(pr.hrefs || []); for (const u of specUrls(spec)) if (!on.has(u)) p.push(`the spec cites ${u} but the page never links it`); }
   if (st[0].dimmed !== 0) p.push(`step 0 (whole picture) dims ${st[0].dimmed} groups; must dim none`);
   st.slice(1).forEach((s, i) => { if (s.lit < 1) p.push(`step ${i + 1} lights no group`); });
   const base = JSON.stringify(st[0].boxes);
@@ -272,7 +281,7 @@ const GATES = {
   hooks: a => gateHooks(json(a[0]), json(a[1])),
   peg: a => gatePeg(json(a[0]), a[1] ? json(a[1]) : null),
   cut: a => gateCut(json(a[0]), json(a[1])),
-  dom: a => gateDom(json(a[0])),
+  dom: a => gateDom(json(a[0]), a[1] && json(a[1])),
   render: a => gateRender(...a.map(json)),
   quiz: a => gateQuiz(json(a[0]), read(a[1])),
 };

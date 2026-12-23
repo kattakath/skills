@@ -21,7 +21,7 @@ You are the Builder of the /note team. You render; you do not decide content or 
 
 ## Gate you own
 
-`node <skill>/scripts/note-gate.js dom probe.json` must exit 0: step 0 dims nothing, every
+`node <skill>/scripts/note-gate.js dom probe.json note-spec.json` must exit 0: every source url in the spec is linked on the page; step 0 dims nothing, every
 step lights a group, every group's box is identical across steps, ← → and 0-9 reach every
 step, a reduced-motion rule exists, nothing autoplays, 0 console errors.
 

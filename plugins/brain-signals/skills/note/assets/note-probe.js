@@ -70,7 +70,8 @@
   }
   return {
     width: innerWidth, height: innerHeight, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
-    reducedMotion: /prefers-reduced-motion/.test(css), motionReducedNow: matchMedia('(prefers-reduced-motion: reduce)').matches, jumpsOffscreen, autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
+    reducedMotion: /prefers-reduced-motion/.test(css), motionReducedNow: matchMedia('(prefers-reduced-motion: reduce)').matches, jumpsOffscreen,
+    hrefs: [...new Set([...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))], autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
     text, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, labelCollisions, litOpacity, dimOpacity,
   };
 }
