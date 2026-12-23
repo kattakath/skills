@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "brain-signals",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "description": "An answer-shape kit for scannable, verdict-first answers: the Brain Signals output style, the /explain family (explain, compare, map, zoom, why, tldr, diagram), a read-only cartographer subagent for architecture maps, /note (a stepped explainer page made by 8 gated roles: one fixed shell, a new skin per note), /task for goal-locked execution, and decision hooks: a Stop hook that blocks a decision left open in prose until the model asks with AskUserQuestion, a per-turn reminder read from the rule's home in CLAUDE.md, and an AskUserQuestion shape check.",
   "author": {
     "name": "Ismail Kattakath"

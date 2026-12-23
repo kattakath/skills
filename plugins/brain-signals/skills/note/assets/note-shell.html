@@ -85,7 +85,7 @@ const S=[{n:'Whole picture',t:N.whole?.title||'The whole picture',b:N.whole?.bul
 const map=document.querySelector('.wrap svg'),bar=$('steps');
 bar.innerHTML=S.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="false">${esc(s.n)}</button>`).join('');
 bar.hidden=S.length<2;
-if(N.evidence?.length){$('ev').hidden=false;$('evrows').innerHTML=N.evidence.map((r,i)=>`<tr data-e="${i}"><td>${esc(r.claim)}</td><td>${esc(r.state)}</td><td>${link(r.source,r.url)}</td></tr>`).join('')}
+if(N.evidence?.length){$('ev').hidden=false;$('evrows').innerHTML=N.evidence.map((r,i)=>`<tr data-e="${i}"><td>${esc(r.claim)}</td><td>${esc(r.state)}</td><td>${[{source:r.source,url:r.url},...[].concat(r.also||[])].map(a=>link(a.source||a.url,a.url)).join('; ')}</td></tr>`).join('')}
 const KIND={inferred:'Inferred',judgement:'Judgement call',unknown:'Not known yet',todo:'Still to do'};
 if(N.open?.length){$('open').hidden=false;$('opencards').innerHTML=N.open.map(o=>`<div class="card"><b>${esc(o.title)}</b><span class="tag">${esc(KIND[o.kind]||o.kind||'')}</span><br>${esc(o.text)}</div>`).join('')}
 if(N.terms?.length){$('terms').hidden=false;$('termlist').innerHTML=N.terms.map(t=>`<dt><b>${esc(t.term)}</b></dt><dd>${esc(t.def)}</dd>`).join('')}

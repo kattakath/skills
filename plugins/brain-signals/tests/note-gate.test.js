@@ -20,6 +20,7 @@ test('spec (Planner): fixture passes; label H1, 4 steps, >4 chunks, unknown grou
   s = clone(spec); s.steps.pop(); has(G.gateSpec(s), /4 steps; must be 0/);
   s = clone(spec); delete s.open[0].kind; has(G.gateSpec(s), /open item 1 \("Synthetic"\) needs a kind: inferred, judgement, unknown, todo/);
   s = clone(spec); s.open[0].kind = 'opinion'; has(G.gateSpec(s), /open item 1 .* needs a kind/);
+  s = clone(spec); s.evidence[0].also = [{ source: 'second' }]; has(G.gateSpec(s), /evidence row 1 .* has an `also` source with no url/);
   s = clone(spec); s.terms = [{ term: 'TTL' }]; has(G.gateSpec(s), /term 1 needs both term and def/);
   s = clone(spec); s.steps = []; assert.deepStrictEqual(G.gateSpec(s), [], 'a simple topic may have 0 steps');
   s = clone(spec); s.steps[0].chunks = ['a', 'b', 'c', 'd', 'e']; has(G.gateSpec(s), /5 chunks; at most 4/);
@@ -84,6 +85,9 @@ test('dom (Builder): whole picture undimmed, every step lights, boxes never move
   assert.deepStrictEqual(G.gateDom(probe()), []);
   let p = probe(); p.steps[0].dimmed = 2; has(G.gateDom(p), /step 0 \(whole picture\) dims 2/);
   p = probe(); p.steps[3].lit = 0; has(G.gateDom(p), /step 3 lights no group/);
+  const sp = { evidence: [{ claim: 'c', url: 'https://a.example/1', also: [{ source: 's2', url: 'https://b.example/2' }] }] };
+  p = probe(); p.hrefs = ['https://a.example/1']; has(G.gateDom(p, sp), /the spec cites https:\/\/b\.example\/2 but the page never links it/);
+  p = probe(); p.hrefs = ['https://a.example/1', 'https://b.example/2']; assert.deepStrictEqual(G.gateDom(p, sp), []);
   p = probe(); p.steps[2].boxes = [[0, 0, 1, 1]]; has(G.gateDom(p), /step 2: group boxes moved/);
   p = probe(); p.keysReachAll = false; has(G.gateDom(p), /keys do not reach/);
   p = probe(); p.consoleErrors = 1; has(G.gateDom(p), /console error/);
