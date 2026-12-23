@@ -37,7 +37,7 @@ The style's rules are accessibility rules backed by published standards and meas
   | The undefined-term count never converged (12, 4, 7 on 3 fresh reads) | `quiz` gate | a claim beyond its source fails; a term fails only if a quiz answer needs it (operator's choice) |
 
 - **The fixture's first live run** caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key.
-- **Agents installed mid-session do not dispatch** until the session restarts: the run played the 8 roles in the main session, with a fresh subagent as the cold reader.
+- **Agents installed mid-session do not dispatch** until `/reload-plugins` (or a restart) loads them: the run played the 8 roles in the main session, with a fresh subagent as the cold reader. After a reload all 8 `brain-signals:note-*` agents were listed.
 - **Per-reader data never enters the repo:** the tone dial, the ledger sheet id and the Tasks list id live in `$XDG_CONFIG_HOME/brain-signals/config.json`; the ledger itself is a Google Sheet.
 - **Untested:** whether a distinct look per note improves recall (the skill's weakest assumption, with the trial that would settle it).
 
