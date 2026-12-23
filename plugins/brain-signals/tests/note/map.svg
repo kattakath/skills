@@ -1,0 +1,7 @@
+<svg viewBox="0 0 900 300" role="img" aria-label="Synthetic fixture: an app, its cache, a resolver, the root and an authoritative server.">
+<g data-k="app"><rect x="20" y="40" width="160" height="60" rx="8" fill="none" stroke="currentColor"/><text x="40" y="75">App</text></g>
+<g data-k="cache"><rect x="20" y="180" width="160" height="60" rx="8" fill="none" stroke="#00796b"/><text x="40" y="215">Cache (hit)</text></g>
+<g data-k="resolver"><rect x="260" y="110" width="180" height="60" rx="8" fill="none" stroke="currentColor"/><text x="280" y="145">Resolver</text></g>
+<g data-k="root"><rect x="520" y="40" width="160" height="60" rx="8" fill="none" stroke="#c2185b" stroke-dasharray="7 5"/><text x="540" y="75">Root (miss path)</text></g>
+<g data-k="auth"><rect x="720" y="180" width="160" height="60" rx="8" fill="none" stroke="currentColor"/><text x="740" y="215">Authority</text></g>
+</svg>

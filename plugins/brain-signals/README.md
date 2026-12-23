@@ -8,6 +8,7 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 | `/explain`, `/compare`, `/map`, `/zoom`, `/why`, `/tldr`, `/diagram` | The same shape, one command per kind of question. |
 | `skills/diagram/diagram-spec.json` + `scripts/diagram.js` | **The fleet's one diagram spec** (mermaid-ascii flags, the 17 measured glyphs, max columns per surface: terminal 80, Google Doc 78, PDF 97) and the command that renders with it and fails on width, a glyph outside the set, or a **corrupted label**. house-style's Doc gate reads its limits from this file at run time. |
 | `cartographer` agent | A read-only architecture explainer that draws ASCII diagrams. |
+| `/note` + 8 `note-*` agents | Turns a source into one stepped explainer page (a private claude.ai artifact) that a reader can remember: a fixed shell (`skills/note/assets/note-shell.html`) with a new skin per note, tracked in a style ledger. Each role owns a gate in `skills/note/scripts/note-gate.js` (spec, ledger, hooks, peg, cut, dom, render, quiz). Evidence and rejected designs: `skills/note/references/evidence.md`. |
 | `/task` | Goal-locked execution: an approved contract, a frozen todo list, and a parking lot for anything off-plan. |
 | Stop hook `stop-limbo` | Catches a turn that ends in limbo: **blocks** a decision left open in prose until it becomes AskUserQuestion options; **logs** silent waits. |
 | `decision-reminder` (UserPromptSubmit, SessionStart `compact`) | One line per turn, read from the rule's home in `~/.claude/CLAUDE.md`, that decisions are click-to-select. |
@@ -19,6 +20,13 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 **Node.js on `PATH`.** Every hook (`stop-limbo`, `decision-reminder`, `ask-shape`, the mermaid-ascii hint) runs with `node`, and the Claude Code CLI is a native binary that does not ship one. Without it they cannot start; the output style, commands and agent still work. The superhook plugin, if installed, says so at session start. The hook scripts import nothing at run time. CI type-checks them (`tsc --checkJs`, `tsconfig.hooks.json` at the repo root) against the hook input and output types in Anthropic's `@anthropic-ai/claude-agent-sdk`; those types exist only in JSDoc comments.
 
 The style's rules are accessibility rules backed by published standards and measured effect sizes, not taste: [answer-shape evidence](https://github.com/kattakath/nix-config/blob/main/docs/answer-shape-evidence.md).
+
+### /note: what is measured and what is not
+
+- **Gates run in CI** on a synthetic fixture (a DNS lookup): `node --test plugins/brain-signals/tests/note-gate.test.js`.
+- **The browser gates were run live** (2026-12-23, headless Chromium through page-tools) on the fixture page with the full probe at **1240 px light** and **375 px dark**: `dom` and `render` passed both. 375 light and 1240 dark were not probed. Publishing through claude-artifacts was not exercised. That run caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key the probe sent.
+- **Per-reader data never enters the repo:** the tone dial, the ledger sheet id and the Tasks list id live in `$XDG_CONFIG_HOME/brain-signals/config.json`; the ledger itself is a Google Sheet.
+- **Untested:** whether a distinct look per note improves recall (the skill's weakest assumption, with the trial that would settle it).
 
 ### Two traps the files guard against
 

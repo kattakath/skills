@@ -1,0 +1,24 @@
+{
+  "question": "how",
+  "hook": "How does a laptop turn a name into an address it can dial?",
+  "h1": "A name lookup asks the nearest cache first and climbs only on a miss.",
+  "lead": "Synthetic fixture: a DNS lookup walked as five causal steps.",
+  "whole": {"title": "The whole lookup at once", "bullets": ["Left: the laptop and its cache.", "Right: the servers a miss climbs through."]},
+  "cast": [
+    {"group": "app", "role": "component", "concept": "the asker"},
+    {"group": "cache", "role": "component", "concept": "memory"},
+    {"group": "resolver", "role": "component", "concept": "the climber"},
+    {"group": "root", "role": "component", "concept": "the top of the tree"},
+    {"group": "auth", "role": "component", "concept": "the source of truth"}
+  ],
+  "steps": [
+    {"label": "Ask", "title": "1. The app asks for a name", "chunks": ["The app calls the system resolver."], "lights": ["app"], "link": "The app asks, so the Cache is checked next."},
+    {"label": "Cache", "title": "2. The local cache answers if it can", "chunks": ["A hit ends the lookup here."], "lights": ["app", "cache"], "link": "On a miss the question goes to the Resolver, because the cache knows nothing more."},
+    {"label": "Resolver", "title": "3. The resolver takes the miss", "chunks": ["It climbs on the laptop's behalf."], "lights": ["resolver"], "link": "The resolver starts at the top, so the Root is asked next."},
+    {"label": "Root", "title": "4. The root points down the tree", "chunks": ["It names who knows the next label."], "lights": ["resolver", "root"], "link": "The root only refers, so the Authority is asked last."},
+    {"label": "Authority", "title": "5. The authority gives the answer", "chunks": ["The answer comes back with a time to live."], "lights": ["resolver", "auth"], "evidence": [0]}
+  ],
+  "metaphors": [{"name": "asking for directions", "breaks": ["Real referrals are cached for a set time; a person's memory is not."]}],
+  "evidence": [{"claim": "Answers carry a time to live", "state": "Specified", "source": "RFC 1035 section 3.2.1", "url": "https://www.rfc-editor.org/rfc/rfc1035"}],
+  "open": [{"title": "Synthetic", "text": "This fixture exists only for the tests."}]
+}
