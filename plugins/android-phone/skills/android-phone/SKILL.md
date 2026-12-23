@@ -37,8 +37,25 @@ makes you re-learn every time. The wrapper resolves `adb` and `scrcpy` at run ti
 | `android-phone unpair [serial]` | Best-effort: disconnect + open the device's Wireless-debugging settings so the user can tap Forget |
 | `android-phone tcpip [serial] [port]` | USB-connected device → TCP/IP mode (default 5555) + connect, **no** mirror — for `adb shell`/install workflows |
 | `android-phone wireless [serial]` | USB device → wireless bootstrap **and** mirroring in one step (`scrcpy --tcpip`) |
-| `android-phone mirror [serial] [-- scrcpy-args…]` | Start scrcpy; auto-picks the sole authorized device; pass-through args after `--` (e.g. `-- --stay-awake --turn-screen-off`) |
+| `android-phone mirror [serial] [-- scrcpy-args…]` | Start scrcpy; auto-picks the sole authorized device; pass-through args after `--` (e.g. `-- --stay-awake --turn-screen-off`). Adds `--keep-active` by default; `ANDROID_PHONE_KEEP_ACTIVE=0` leaves it out |
+| `android-phone kdeconnect-grants [serial]` | Grant KDE Connect READ_LOGS and the overlay app-op, exempt it from battery optimisation, restart it, and verify all three (exit 1 if any is missing) |
+| `android-phone resolve <name\|adb-id>` | Print the live adb id for a device name: `adb -s "$(android-phone resolve pixel)" shell …` |
 | `android-phone doctor` | Tool paths, `adb mdns check`, then the full `list` — **run this first when anything misbehaves** |
+
+**Device names, not ids.** Every `[serial]` above, and `disconnect`, also takes a NAME,
+resolved at call time to the live adb id (`android-phone mirror samsung`). adb ids move:
+a wireless port changes on reboot, and an emulator's port depends on start order.
+
+- **`pixel` is built in:** the running emulator whose AVD is `pixel`, whatever its port.
+- **Other names** come from a hand-placed private file, `~/.config/nix-config/android-devices`
+  (`$ANDROID_PHONE_DEVICES` overrides the path). One line each: `<name> serial <ro.serialno>`
+  or `<name> avd <avd-name>`. In the fleet, `samsung` is the phone. The file stays private,
+  because a serial is a device identifier.
+- **An unknown or disconnected name exits 1** and lists the known names. It never falls
+  through to another device.
+- **For the emulator,** use `resolve pixel` with raw adb. The phone-only commands (`pair`,
+  `connect`, `tcpip`, `wireless`, `unpair`, `kdeconnect-grants`) don't apply to it.
+  `mirror pixel` resolves, but it hasn't been tried on the emulator.
 
 ## The footguns the wrapper absorbs (don't fight them manually)
 
@@ -63,7 +80,7 @@ makes you re-learn every time. The wrapper resolves `adb` and `scrcpy` at run ti
   `adb devices -l` yourself, expect duplicates.
 - **The adb server can be found stopped** and the phone dropped (cause unknown, C1):
   `android-phone connect` recovers it.
-- **KDE Connect needs a battery-optimisation exemption** to keep running (C2).
+- **KDE Connect needs a battery-optimisation exemption** to keep running (C2); `kdeconnect-grants` sets it.
 
 ## Escrcpy (GUI) — its discovery is NOT adb's
 
@@ -148,8 +165,9 @@ accept the loss. Passkeys usually do not survive an export.
 
 - **Driving app UIs** (tap/type/screenshot inside apps): use the `mobile-mcp`
   server *after* this skill gets the device connected.
-- **Virtual emulator**: `android-emu` / the "Android Emulator" Spotlight app —
-  don't point `android-phone` at it. Unlocking and fingerprint enrollment there are the
+- **Virtual emulator**: boot it with `android-emu` (no name boots `pixel`) or the
+  "Android Emulator" Spotlight app. Of `android-phone`, use only `resolve pixel` there
+  (see Device names). Unlocking and fingerprint enrollment there are the
   sibling `android-emulator` skill.
 - **Modifying the tooling itself**: that's a kattakath/nix-config session
   (`packages/android-phone.nix`), rebuilt via `darwin-rebuild switch`.

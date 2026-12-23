@@ -15,7 +15,7 @@ Samsung phone, an Android 15 emulator.
 
 | # | Symptom | Cause | Fix | Status |
 |---|---|---|---|---|
-| M1 | No mirror window opens, or the mirror goes blank | The phone dozed, or its lock screen timed out | Wake the phone; mirror with `--keep-active` | **Measured** 2026-12-23 |
+| M1 | No mirror window opens, or the mirror goes blank | The phone dozed, or its lock screen timed out | Wake the phone; mirror with `--keep-active` | **Measured** 2026-12-23. **Prevented:** `android-phone mirror` adds `--keep-active` by default (nix-config 7782c3ec) |
 | M2 | The mirror is black on the phone's PIN page; the phone itself is fine | **Inferred**: the PIN page is a secure surface, so the capture shows black | Unlock on the device itself | **Observed** on the Samsung, 2026-12-23 |
 | M3 | scrcpy exits **139** (SIGSEGV) on the Samsung with `--video-codec=h265` plus audio | **Unknown**. h265 + audio crashed 2 of 2 runs; h265 + `--no-audio` ran (1 run); h264 + audio ran 4 of 4 | Use **h264** (the default) | **Measured**, cause open. The `coreutils-*.ips` crash reports from those runs are GNU `timeout` re-raising the child's signal, not scrcpy's own report; none from scrcpy was found. Upstream: see the note under this table |
 | M4 | `--display-ime-policy is only supported on a secondary display`; plain mirroring exits 1 | scrcpy accepts the flag only with a virtual display (`--new-display`) | Leave it out of plain mirroring. Escrcpy stores it as a default but sends it only when it launches an app on a virtual display | **Measured**; Escrcpy behaviour read in its source |
@@ -34,14 +34,14 @@ h265 with `--audio-codec=aac`; scrcpy's own report in `~/Library/Logs/Diagnostic
 |---|---|---|---|---|
 | E1 | Settings vanish at launch: `scrcpy.global` became `{}` | `seedStoreDefaults`: if a scope lacks a key that has an effective default, it REPLACES the whole scope with just the missing defaults | Quit Escrcpy, back up `config.json`, edit it, keep `"--display-ime-policy"` in every scope and `common.appCloseCode` set, relaunch, and compare. With both present, two relaunches kept everything. Permanent settings belong in nix-config's `escrcpyToolDirs` merge | **Measured** 2026-12-23; nix-config change in progress |
 | E2 | Two mirrors per device after relaunching Escrcpy (autoMirror on) | Quitting Escrcpy leaves its scrcpy children running | After quitting, stop the leftover `escrcpy-scrcpy-dir/scrcpy` processes | **Measured** 2026-12-23 |
-| E3 | A device's name and settings are gone in Escrcpy | Escrcpy keys them by adb id; an `ip:port` id goes stale when the port changes | Re-apply them under the new id | **Measured** for `ip:port`. Whether the mDNS id survives a reboot or re-pairing is **untested** |
+| E3 | A device's name and settings are gone in Escrcpy | Escrcpy keys them by adb id; an `ip:port` id goes stale when the port changes | Re-apply them under the new id; prefer the mDNS transport | **Measured** for `ip:port`. The mDNS name was the same before and after one reboot, so `android-phone connect` keeps the mDNS transport (nix-config 2e3b9932). Whether it survives re-pairing is **untested** |
 
 ## Connection
 
 | # | Symptom | Cause | Fix | Status |
 |---|---|---|---|---|
 | C1 | The phone dropped; the Mac's adb server was not running | **Unknown** | `android-phone connect` restarts it and reconnects | **Measured** once, 2026-12-23 |
-| C2 | KDE Connect on the phone stops in the background | Android battery optimisation kills it | Exempt it from battery optimisation (added by hand, seen in the whitelist) | **Measured** 2026-12-23; nix-config asked to add it to `android-phone kdeconnect-grants` |
+| C2 | KDE Connect on the phone stops in the background | Android battery optimisation kills it | Exempt it from battery optimisation (added by hand, seen in the whitelist) | **Measured** 2026-12-23. **Prevented:** `android-phone kdeconnect-grants` sets and verifies the exemption (nix-config 7782c3ec) |
 
 ## Device settings
 
@@ -53,4 +53,4 @@ h265 with `--audio-codec=aac`; scrcpy's own report in `~/Library/Logs/Diagnostic
 
 | # | Symptom | Cause | Fix | Status |
 |---|---|---|---|---|
-| A1 | "Is the emulator running?" said yes when it was not | A broad `pgrep -f 'qemu-system\|emulator.*-avd'` matched the checking shell's own command line | Check `adb devices` for an `emulator-*` row | **Inferred** 2026-12-23 |
+| A1 | "Is the emulator running?" said yes when it was not | A broad `pgrep -f 'qemu-system\|emulator.*-avd'` matched the checking shell's own command line | Check `adb devices` for an `emulator-*` row, or `android-phone resolve pixel` (exits 1 when it is not running) | **Inferred** 2026-12-23 |
