@@ -198,6 +198,7 @@ def style_run(*a, inp=None):
 r = subprocess.run([sys.executable, "-I", str(PROFILE_PY), str(BENCH), "--diff"], capture_output=True, text=True)
 check(r.returncode == 0 and "matches" in r.stderr, "doc_profile: the benchmark fixture's measured styles == style.json gdoc (no drift)")
 G = STYLE["gdoc"]
+G_MONO = STYLE["mono"]
 check(G["heading_1"]["color"] == "primary" and G["heading_2"]["color"] == "primary" and G["heading_3"]["color"] == "000000",
       "gdoc: H1/H2 take primary by key (one source), H3 the benchmark's effective black")
 check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "border")}
@@ -283,24 +284,31 @@ for want, label in [(r"heading_3 run colour is 6750A4, profile says 000000", "a 
     check(re.search(want, r.stderr) is not None, f"--check: {label}")
 bp = [p for p in styled["tabs"][0]["documentTab"]["body"]["content"] if "paragraph" in p]
 h3 = next(p for p in bp if p["paragraph"]["paragraphStyle"].get("namedStyleType") == "HEADING_3")
-check(h3["paragraph"]["elements"][0]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] == {"red": 0, "green": 0, "blue": 0}
+check(h3["paragraph"]["elements"][0]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] == {}
       and h3["paragraph"]["paragraphStyle"]["spaceAbove"] == {"magnitude": 14, "unit": "PT"},
       "doc_style: values are sent explicitly (black H3, not a clear that falls back to the import's grey named style)")
 prose = bp[1]["paragraph"]["elements"]
 check(prose[1]["textRun"]["textStyle"].get("bold") is True, "doc_style: inline bold survives the prose restyle")
 pts = prose[5]["textRun"]["textStyle"]
 check(pts["weightedFontFamily"]["fontFamily"] == "JetBrains Mono" and pts["fontSize"]["magnitude"] == G["body"]["size"]
-      and pts["foregroundColor"]["color"]["rgbColor"] == {"red": 0, "green": 0, "blue": 0},
+      and pts["foregroundColor"]["color"]["rgbColor"] == {},
       "doc_style: inline code becomes the mono family at the prose size, its green replaced by the text colour")
-check(prose[3]["textRun"]["textStyle"].get("underline") is True and prose[3]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["blue"] == 0xEE / 255,
+check(prose[3]["textRun"]["textStyle"].get("underline") is True and prose[3]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["blue"] == round(0xEE / 255, 3),
       "doc_style: a link gets the link colour and underline after the prose clear")
 tbls = [el for el in styled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el]
 det = tbls[1]["table"]["tableRows"]
 check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"] and "backgroundColor" in det[1]["tableCells"][0]["tableCellStyle"]
       and "backgroundColor" not in det[1]["tableCells"][1]["tableCellStyle"], "doc_style: a details table (empty first row) tints its label column, not its header")
 mark = [p for p in bp if "" in p["paragraph"]["elements"][0]["textRun"]["content"]]
-check(mark and "weightedFontFamily" not in mark[0]["paragraph"]["elements"][0]["textRun"]["textStyle"],
-      "doc_style: the U+E907 marker run is never restyled")
+check(mark and mark[0]["paragraph"]["elements"][0]["textRun"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") != G_MONO,
+      "doc_style: the U+E907 marker run is outside every code range (only the body-wide default reaches it)")
+# size: a model copies the batch into the tool call (2.10.0 sent 42 requests here, 329 / 101 KB on a real Doc)
+r = style_run(str(IMPORT))
+size = len(r.stdout.encode())
+check(len(reqs) <= 24 and size <= 7 * 1024, f"doc_style: the batch is coalesced (<= 24 requests, <= 7 KB; got {len(reqs)}, {size} B)")
+check("\n" not in r.stdout.strip() and ": " not in r.stdout, "doc_style: the batch is printed compact (no indent, no spaces after separators)")
+first = [q.get("updateParagraphStyle", q.get("updateTextStyle", {})).get("range", {}) for q in reqs[:2]]
+check([g.get("startIndex") for g in first] == [1, 1], "doc_style: the two body-wide defaults come first; every override follows them")
 r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
 check(r.returncode == 0 and "ignored" in r.stderr and json.loads(r.stdout)["requests"] == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
 
@@ -310,6 +318,9 @@ mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
 code_fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") == "JetBrains Mono"
               and q["updateTextStyle"]["textStyle"].get("fontSize", {}).get("magnitude") == G["code"]["size"]]
 check([(g["startIndex"], g["endIndex"]) for g in code_fonts] == [(27, 54), (69, 128)], "markers: each code range starts after the marker and covers the first line")
+bolds = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("bold") is True]
+check(bolds and all(not (g["startIndex"] < 26 and 15 < g["endIndex"]) for g in bolds),
+      "markers: in a code-heavy Doc the text default is still prose (no bold reaches the body paragraph)")
 r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"content": []},
                                               "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
 check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")
