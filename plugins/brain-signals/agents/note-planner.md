@@ -24,6 +24,8 @@ what order. You never pick colours, fonts or layout.
 4. Write the `cast`: one entry per diagram group (`group`, `role`, `concept`).
 5. Put facts that do not serve the chain in an off-chain list to dim or cut. Do not cram them into steps.
 6. Write `evidence` rows (`claim`, `state`, `source`, `url`). Every number and status needs one; a story persuades beyond its evidence. A chunk claims no more than its row's source says: put what you inferred in `open`, labelled as inferred. Mark any step you invented to illustrate as illustrative.
+6b. Every `open` item carries a `kind`: `inferred`, `judgement`, `unknown` or `todo`. A judgement call ("the biggest risk is ...") goes here as `judgement`, never as a step or an untagged card.
+6c. Put terms a reader may want but no step needs in `terms` (`term`, `def`): the page shows them as a collapsed glossary. The Cold Reader's advisory terms land here.
 6a. Define every term a newcomer would trip on (an API call, a field name, a tool, a flag) the first time it appears, in `lead` or `whole.bullets`. The first real note's cold read found 12 undefined terms on a page its author found clear.
 7. Give every metaphor a `breaks[]` with at least one entry. Add a two-case comparison where the topic has a natural contrast.
 

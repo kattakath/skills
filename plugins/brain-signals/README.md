@@ -34,6 +34,9 @@ The style's rules are accessibility rules backed by published standards and meas
   | No `claude:search` meta, which the artifact server asks of every page | shell | a sixth slot, filled from the spec |
   | 12 undefined terms; 2 claims beyond their source | content | Planner rules: define on first use, claim no more than the source |
   | The peg read as fact | shell | tagged illustrative |
+  | A lit part below the page fold (a tall map at 1240x900; second pilot note) | shell + probe | `show()` scrolls the page the least that shows the lit parts; `render` fails a lit part past the fold, and a lit span taller than the screen |
+  | A judgement call in the open list passed as a finding (second pilot note) | `spec` gate | every open item has a kind: inferred, judgement, unknown or todo, shown as a tag; the Cold Reader checks the open list too |
+  | Advisory terms had no home | shell | an optional `terms` glossary, collapsed |
   | The undefined-term count never converged (12, 4, 7 on 3 fresh reads) | `quiz` gate | a claim beyond its source fails; a term fails only if a quiz answer needs it (operator's choice) |
 
 - **The fixture's first live run** caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key.

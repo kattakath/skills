@@ -16,7 +16,7 @@ drafts, so a page with zero defects gets zero changes.
 
 ## Process
 
-1. In headless Chrome (page-tools), for each width (375, 1240) and colour scheme (light, dark): set the viewport and scheme, run `assets/note-probe.js`, save the JSON.
+1. In headless Chrome (page-tools), for each width (375, 1240) and colour scheme (light, dark): set the viewport and scheme, emulate reduced motion, run `assets/note-probe.js`, save the JSON.
 2. Screenshot every step at each setting and look for what a probe cannot see: a dimmed group that still reads as lit, a caption that points at the wrong part, text cut off.
 3. Run the gate on every probe file together.
 
@@ -25,7 +25,7 @@ drafts, so a page with zero defects gets zero changes.
 `node <skill>/scripts/note-gate.js render probe-375-light.json probe-375-dark.json probe-1240-light.json probe-1240-dark.json`
 must exit 0. It counts: body contrast below 4.5:1, body line-height below 1.5, italic or
 underlined body text, a non-sans or "dyslexia" body face, text over an image, horizontal
-overflow, SVG label collisions, an SVG label rendered below 12 px, a step whose lit part is scrolled out of the map's view, and a lit/dim opacity ratio below 4. Log the Lighthouse
+overflow, SVG label collisions, an SVG label rendered below 12 px, a step whose lit part is out of view (scrolled out of the map, or past the page fold), and a lit/dim opacity ratio below 4. Log the Lighthouse
 accessibility score alongside; it is not a gate.
 
 ## Output

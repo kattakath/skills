@@ -68,6 +68,7 @@ summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:p
 <p><b>Where it breaks:</b></p><ul id="pegbreaks"></ul></section>
 <section id="ev" hidden><h2>Evidence</h2><table><thead><tr><th>Claim</th><th>State</th><th>Source</th></tr></thead><tbody id="evrows"></tbody></table></section>
 <section id="open" hidden><h2>What's still open</h2><div class="grid" id="opencards"></div></section>
+<details id="terms" hidden><summary>Terms used</summary><dl id="termlist"></dl></details>
 <details id="predict" hidden><summary>Predict first (skippable)</summary><p id="pq"></p><button type="button" id="pa">Show the answer</button><p id="pans" hidden></p></details>
 <details id="recall" hidden><summary>Recall cards</summary><div class="grid" id="cards"></div></details>
 <details id="cut" hidden><summary>Interview cut</summary><p><b id="cutv"></b></p><ol id="cutpts"></ol><p class="tag">Drills</p><ul id="cutdrills"></ul></details>
@@ -85,7 +86,9 @@ const map=document.querySelector('.wrap svg'),bar=$('steps');
 bar.innerHTML=S.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="false">${esc(s.n)}</button>`).join('');
 bar.hidden=S.length<2;
 if(N.evidence?.length){$('ev').hidden=false;$('evrows').innerHTML=N.evidence.map((r,i)=>`<tr data-e="${i}"><td>${esc(r.claim)}</td><td>${esc(r.state)}</td><td>${link(r.source,r.url)}</td></tr>`).join('')}
-if(N.open?.length){$('open').hidden=false;$('opencards').innerHTML=N.open.map(o=>`<div class="card"><b>${esc(o.title)}</b>${esc(o.text)}</div>`).join('')}
+const KIND={inferred:'Inferred',judgement:'Judgement call',unknown:'Not known yet',todo:'Still to do'};
+if(N.open?.length){$('open').hidden=false;$('opencards').innerHTML=N.open.map(o=>`<div class="card"><b>${esc(o.title)}</b><span class="tag">${esc(KIND[o.kind]||o.kind||'')}</span><br>${esc(o.text)}</div>`).join('')}
+if(N.terms?.length){$('terms').hidden=false;$('termlist').innerHTML=N.terms.map(t=>`<dt><b>${esc(t.term)}</b></dt><dd>${esc(t.def)}</dd>`).join('')}
 if(N.peg){$('peg').hidden=false;$('pegmap').innerHTML=N.peg.map.map(m=>`<tr><td>${esc(m.peg)}</td><td>${esc(m.real)}</td></tr>`).join('');$('pegbreaks').innerHTML=N.peg.breaks.map(b=>`<li>${esc(b)}</li>`).join('')}
 if(N.predict){$('predict').hidden=false;$('pq').textContent=N.predict.q;$('pans').textContent=N.predict.a;$('pa').onclick=()=>{$('pans').hidden=false}}
 if(N.cards?.length){$('recall').hidden=false;$('cards').innerHTML=N.cards.map(c=>`<details class="card"><summary>${esc(c.q)}</summary>${esc(c.a)}</details>`).join('')}
@@ -96,7 +99,12 @@ function show(i){cur=(i+S.length)%S.length;const s=S[cur];
   // a phone scrolls the map sideways: bring the lit parts into view (they never move; the view does)
   const w=map.closest('.wrap'),lit=[...map.querySelectorAll('[data-k].on')];
   if(w&&lit.length&&w.scrollWidth>w.clientWidth+1){const o=map.getBoundingClientRect().left,l=Math.min(...lit.map(g=>g.getBoundingClientRect().left))-o,r=Math.max(...lit.map(g=>g.getBoundingClientRect().right))-o;
-   w.scrollTo({left:Math.max(0,(l+r)/2-w.clientWidth/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
+   w.scrollTo({left:Math.max(0,(l+r)/2-w.clientWidth/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+  // a tall map puts lit parts below the fold: scroll the page the least that shows them (a pilot
+  // note, 2026-12-23: step 6 lit y 1242-2018 at 1240x900, and a click did not scroll)
+  if(cur>0&&lit.length){const t=Math.min(...lit.map(g=>g.getBoundingClientRect().top)),b=Math.max(...lit.map(g=>g.getBoundingClientRect().bottom)),h=innerHeight,m=16;
+   const d=t<m?t-m:b>h-m?Math.min(b-h+m,t-m):0;
+   if(d)scrollBy({top:d,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}
  bar.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===cur)));
  document.querySelectorAll('#evrows tr').forEach(r=>r.classList.toggle('on',(s.ev||[]).includes(+r.dataset.e)));
  $('nt').textContent=s.t;$('nb').innerHTML=(s.b||[]).map(x=>`<li>${esc(x)}</li>`).join('')}

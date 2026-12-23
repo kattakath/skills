@@ -1,7 +1,8 @@
 // note-probe: paste as the function body of page-tools' evaluate_script on a /note page.
 // It walks every step through window.__note and returns the JSON note-gate.js `dom` and
 // `render` judge. Set the viewport (375 or 1240) and colour scheme BEFORE running it;
-// `consoleErrors` comes from list_console_messages, so add it to the JSON yourself.
+// `consoleErrors` comes from list_console_messages, so add it to the JSON yourself. Emulate
+// prefers-reduced-motion: reduce first: show() then scrolls instantly, so the view is final.
 () => {
   const svg = document.querySelector('.wrap svg');
   const groups = svg ? [...svg.querySelectorAll('[data-k]')] : [];
@@ -15,10 +16,14 @@
     for (const g of groups) {
       const on = g.classList.contains('on'), dim = svg.classList.contains('focus') && !on;
       const r = g.getBoundingClientRect();
-      if (on && (r.right <= view.left || r.left >= view.right)) s.litOffscreen++;
+      // out of view: scrolled sideways out of the map, or above or below the page fold
+      if (on && (r.right <= view.left || r.left >= view.right || r.bottom <= 0 || r.top >= innerHeight)) s.litOffscreen++;
       if (on) s.lit++;
       if (dim) s.dimmed++;
     }
+    // how tall the lit parts stand together: taller than the screen, no scroll shows them all
+    const lr = groups.filter(g => g.classList.contains('on')).map(g => g.getBoundingClientRect());
+    s.litSpan = lr.length ? Math.round(Math.max(...lr.map(r => r.bottom)) - Math.min(...lr.map(r => r.top))) : 0;
     steps.push(s);
   }
   // keys: does ArrowRight from 0 reach every step, and does each number key land?
@@ -56,7 +61,7 @@
     if (px && (!svgLabelMinPx || px < svgLabelMinPx)) { svgLabelMinPx = px; svgLabelMinText = t.textContent.trim().slice(0, 30); }
   }
   return {
-    width: innerWidth, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
+    width: innerWidth, height: innerHeight, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
     reducedMotion: /prefers-reduced-motion/.test(css), autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
     text, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, labelCollisions, litOpacity, dimOpacity,
   };
