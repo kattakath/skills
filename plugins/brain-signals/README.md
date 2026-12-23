@@ -34,6 +34,7 @@ The style's rules are accessibility rules backed by published standards and meas
   | No `claude:search` meta, which the artifact server asks of every page | shell | a sixth slot, filled from the spec |
   | 12 undefined terms; 2 claims beyond their source | content | Planner rules: define on first use, claim no more than the source |
   | The peg read as fact | shell | tagged illustrative |
+  | The undefined-term count never converged (12, 4, 7 on 3 fresh reads) | `quiz` gate | a claim beyond its source fails; a term fails only if a quiz answer needs it (operator's choice) |
 
 - **The fixture's first live run** caught a shell bug no unit test could: a key event targeted at `window` has no `closest()`, so the key handler threw on every key.
 - **Agents installed mid-session do not dispatch** until the session restarts: the run played the 8 roles in the main session, with a fresh subagent as the cold reader.

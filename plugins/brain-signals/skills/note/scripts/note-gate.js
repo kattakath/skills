@@ -193,7 +193,15 @@ function gateQuiz(cr, page) {
   if (qs.length < 5 || qs.length > 8) p.push(`${qs.length} sealed quiz questions; need 5-8`);
   const got = qs.filter(q => q.answered_from_note).length;
   if (got < Math.ceil(qs.length * 7 / 8)) p.push(`${got} of ${qs.length} answered from the note alone; need ${Math.ceil(qs.length * 7 / 8)}`);
-  for (const t of cr.undefined_terms || []) p.push(`undefined term or unexpanded abbreviation: ${t}`);
+  // A claim beyond its source is the error that mattered on every cold read of the first real
+  // note (2, 2, 1, 0): always a failure. An undefined term fails only when a quiz answer needs
+  // it ({"term", "needed_for": [quiz index]}); any other term is advice for the page's open
+  // list, because a fresh reader always finds more (12, 4, 7 on three reads of one page).
+  for (const c of cr.claims_beyond_source || []) p.push(`claim beyond its source: ${typeof c === 'string' ? c : `${c.claim} (${c.source})`}`);
+  for (const t of cr.undefined_terms || []) {
+    const need = typeof t === 'object' && t ? (t.needed_for || []) : [];
+    if (need.length) p.push(`undefined term "${t.term}" is needed for quiz question(s) ${need.map(i => i + 1).join(', ')}`);
+  }
   for (const s of cr.untagged_illustrative || []) p.push(`illustrative step not tagged "illustrative": ${s}`);
   const data = (page.match(/<script type="application\/json" id="note-data">([\s\S]*?)<\/script>/) || [])[1];
   if (!data) p.push('the page carries no note-data');
