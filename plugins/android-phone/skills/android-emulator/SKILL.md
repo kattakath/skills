@@ -7,7 +7,7 @@ description: >-
   too sensitive", "hard to get to the PIN page", "there are 2 desktops / home screens", "calibrate touch sensitivity to my trackpad", "scrolling flings too far", "what are the circles when I press Cmd", "does the emulator fingerprint work",
   "Touch Sensor says fingerprint not recognized", "enroll a fingerprint on the emulator",
   "does my Mac's Touch ID work in the emulator", the emulator keeps asking for its PIN,
-  or BEFORE launching an AVD at all ("start the emulator", "boot pixel_play"), and when "the
+  or BEFORE launching an AVD at all ("start the emulator", "boot pixel", "boot pixel_play"), and when "the
   emulator lost its state" / "it looks like months ago". Covers how to launch without
   rewinding the disk, the GUI-vs-adb finger-ID mismatch, headless enrollment without leaking
   the PIN, and the lockout and strong-auth rules. NOT for a physical phone (that is the sibling
@@ -137,6 +137,21 @@ the snapshot. Nothing warns you: it looks like an ordinary boot.
   `fastboot.forceFastBoot=no` in `config.ini`. Already-lost state comes back only from a
   backup of the qcow2.
 
+## Rename an AVD without losing its data
+
+Measured once, 2026-12-23 (account and app counts matched afterwards).
+
+1. **Check the backing files first:** `qemu-img info <avd>.avd/userdata-qemu.img.qcow2`. Relative
+   backing names survive a move; absolute ones would break.
+2. **Shut it down cleanly:** `adb -s <id> shell reboot -p`, then wait for its qemu process to exit.
+3. **Clone it** with `/bin/cp -Rc` (an APFS clone) to a folder outside `~/.android/avd`.
+4. **Rename** `<old>.avd` to `<new>.avd`, and write `<new>.ini` with `path=` and `path.rel=`
+   pointing at it.
+5. **Boot it:** `android-emu <new>`, and compare account and app counts with the old AVD.
+6. **Copy the PIN without showing it:**
+   `secret exec P=<old handle> -- sh -c 'printf "%s\n" "$P"' | secret set --no-export <new handle>`.
+   Compare the two with `secret fp`, then unlock with the new handle.
+
 ## Pitfalls
 
 - **Five rejects lock biometrics out** (`lockout` counter). The next attempt shows the PIN pad
@@ -149,7 +164,9 @@ the snapshot. Nothing warns you: it looks like an ordinary boot.
   the **launcher search**. Always force-stop Settings and poll `mCurrentFocus` first.
 - **A Workspace account on the AVD may require a screen lock** (`DeviceManagementScreenlockRequired`).
   Setting a PIN alone does not clear the block. Removing and re-adding the account does.
-- `mobile-mcp`'s device id is the AVD **name** (for example `pixel_play`), not `emulator-5554`.
+- `mobile-mcp`'s device id is the AVD **name** (for example `pixel`), not `emulator-5554`.
+  In the fleet, `pixel` is the emulator and `samsung` the phone (renamed from `pixel_play`
+  2026-12-23; the PIN handle stays `android-emu:<avd>:pin`).
 - **"Is it running?" — ask adb, not `pgrep`.** A broad `pgrep -f 'qemu-system|emulator.*-avd'`
   gave a false yes by matching the checking shell itself (inferred, 2026-12-23). Check
   `adb devices` for an `emulator-*` row.
