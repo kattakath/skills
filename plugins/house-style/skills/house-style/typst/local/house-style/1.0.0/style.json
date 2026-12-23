@@ -5,5 +5,13 @@
   "tint": "E8F0FE",
   "border": "C4C7C5",
   "text": "1F1F1F",
-  "meta": "444746"
+  "meta": "444746",
+  "categories": {
+    "green": "146C2E",
+    "red": "B3261E",
+    "purple": "6750A4",
+    "orange": "9A4600",
+    "teal": "00696D",
+    "magenta": "A8326E"
+  }
 }

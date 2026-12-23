@@ -200,6 +200,54 @@ bare = json.dumps(json.loads((FIX / "read-doc.json").read_text(encoding="utf-8")
 r2 = subprocess.run([sys.executable, "-I", str(STYLE_PY), "-"], input=bare, capture_output=True, text=True)
 check(r2.returncode == 0 and json.loads(r2.stdout)["requests"] == reqs, "doc_style: a bare documents.get (no connector wrapper) reads the same, from stdin")
 
+# ---- doc_style.py --heading-colors: categorical heading colours, same batch ---------------
+def luminance(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+cats = STYLE["categories"]
+check(len(cats) >= 5, "style.json: at least 5 named categories")
+for name, h in cats.items():  # WCAG 2.x relative luminance; white has L = 1
+    ratio = 1.05 / (luminance(h) + 0.05)
+    check(ratio >= 4.5, f"style.json categories.{name} #{h}: {ratio:.2f}:1 on white, WCAG AA needs 4.5")
+check(len(set(cats.values()) | {STYLE["primary"]}) == len(cats) + 1, "style.json: categories are distinct and none copies primary")
+
+HFIX = FIX / "read-doc-headings.json"
+tmp = pathlib.Path(tempfile.mkdtemp())
+
+
+def colours(mapping):
+    p = tmp / "map.json"
+    p.write_text(json.dumps(mapping), encoding="utf-8")
+    return subprocess.run([sys.executable, "-I", str(STYLE_PY), str(HFIX), "--heading-colors", str(p)], capture_output=True, text=True)
+
+
+base = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(HFIX)], capture_output=True, text=True)
+r = colours({"Agent: What Runs": "green", "box: where it runs": "red"})  # the 2nd is the source spelling, Title-Cased
+out = json.loads(r.stdout) if r.returncode == 0 else {}
+hreqs = [q for q in out.get("requests", []) if "foregroundColor" in q.get("updateTextStyle", {}).get("textStyle", {})]
+check(r.returncode == 0 and "1 code block(s), 2 heading(s) coloured -> 4 request(s)" in r.stderr, "heading-colors: 1 code block + 2 headings -> 4 requests")
+check(out.get("requests", [])[:2] == json.loads(base.stdout)["requests"], "heading-colors: the code-block requests come first, unchanged, in the same batch")
+check([q["updateTextStyle"]["range"] for q in hreqs] == [{"startIndex": 13, "endIndex": 29, "tabId": "t.0"}, {"startIndex": 40, "endIndex": 58, "tabId": "t.0"}],
+      "heading-colors: one range per mapped heading (multi-run heading included), newline excluded, tabId kept")
+check(all(q["updateTextStyle"]["fields"] == "foregroundColor" and list(q["updateTextStyle"]["textStyle"]) == ["foregroundColor"] for q in hreqs),
+      "heading-colors: foregroundColor only, no font field (a bare family erases bold)")
+g = hreqs[0]["updateTextStyle"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] if hreqs else {}
+check(g == {"red": 0x14 / 255, "green": 0x6C / 255, "blue": 0x2E / 255}, "heading-colors: the colour is style.json's hex as 0-1 rgbColor")
+check(out.get("writeControl") == {"requiredRevisionId": "REV-HEADINGS"}, "heading-colors: requiredRevisionId unchanged")
+r = colours({"Agent: What Runs": "chartreuse"})
+check(r.returncode == 1 and r.stdout == "" and "unknown category key 'chartreuse'" in r.stderr and "green" in r.stderr, "heading-colors: an unknown key fails, names the palette, writes nothing")
+r = colours({"Agent: What Runs": "green", "Agent: What Run": "green"})
+check(r.returncode == 1 and r.stdout == "" and "'Agent: What Run' matches no heading" in r.stderr, "heading-colors: a map entry matching no heading fails (no silent uncoloured Doc)")
+r = colours({"Box: body": "red"})
+check(r.returncode == 1 and "matches no heading" in r.stderr, "heading-colors: body text that looks like a heading is not a heading")
+r = colours(["green"])
+check(r.returncode == 1 and r.stdout == "", "heading-colors: a map that is not an object fails")
+check(base.returncode == 0 and "heading" not in base.stderr, "doc_style without --heading-colors: unchanged output and message")
+shutil.rmtree(tmp)
+
 # ---- doc_md: angle-bracket lint, --prepare, --meta ---------------------------------------
 from doc_md import angle_tokens, check as md_check  # noqa: E402
 check(angle_tokens("Tailor <company> now") == ["company"], "doc_md: a <word> outside code is caught")
