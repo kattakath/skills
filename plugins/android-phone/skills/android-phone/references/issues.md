@@ -1,0 +1,50 @@
+# Android issue log
+
+One row per issue that cost a session real time: **symptom / cause / fix / status**. Label each
+claim **measured** (run and seen), **inferred** (reasoned from evidence) or **unknown**.
+
+- **Add new issues here**, in the same shape, so the next session doesn't rediscover them.
+- **Anything code can prevent goes to kattakath/nix-config** (`packages/android-phone.nix`,
+  the Escrcpy module, `android-emu`); this log records it and names the change.
+- **No device identifiers** (serial, mDNS name, IP address): this repo is public.
+
+Versions when the 2026-12-23 rows were logged: scrcpy 5.0.1, Escrcpy 3.3.1, an Android 17
+Samsung phone, an Android 15 emulator.
+
+## Mirroring (scrcpy)
+
+| # | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|
+| M1 | No mirror window opens, or the mirror goes blank | The phone dozed, or its lock screen timed out | Wake the phone; mirror with `--keep-active` | **Measured** 2026-12-23 |
+| M2 | The mirror is black on the phone's PIN page; the phone itself is fine | **Inferred**: the PIN page is a secure surface, so the capture shows black | Unlock on the device itself | **Observed** on the Samsung, 2026-12-23 |
+| M3 | scrcpy exits **139** (SIGSEGV) on the Samsung with `--video-codec=h265` plus audio | **Unknown**. h265 + audio crashed 2 of 2 runs; h265 + `--no-audio` ran (1 run); h264 + audio ran 4 of 4 | Use **h264** (the default) | **Measured**, cause open. The `coreutils-*.ips` crash reports from those runs are GNU `timeout` re-raising the child's signal, not scrcpy's own report; none from scrcpy was found. Upstream: see the note under this table |
+| M4 | `--display-ime-policy is only supported on a secondary display`; plain mirroring exits 1 | scrcpy accepts the flag only with a virtual display (`--new-display`) | Leave it out of plain mirroring. Escrcpy stores it as a default but sends it only when it launches an app on a virtual display | **Measured**; Escrcpy behaviour read in its source |
+
+**M3 upstream (searched 2026-12-23):** no Genymobile/scrcpy issue reports a client
+segfault with h265 + audio. Related: 5.x turns **hardware decoding on by default**, which is
+VideoToolbox on macOS. #7072 (h265 hardware decoding garbled, Windows) was fixed in 5.0.1.
+PR #7168 (re-select the decoder on a new session, macOS VideoToolbox) is merged but not yet
+released. **Inferred** suspect: h265 hardware decoding, not audio. One `--no-audio` run is
+too few to clear audio. Tests that would settle it: h265 + audio with `--hwdec=disabled`;
+h265 with `--audio-codec=aac`; scrcpy's own report in `~/Library/Logs/DiagnosticReports`.
+
+## Escrcpy (GUI)
+
+| # | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|
+| E1 | Settings vanish at launch: `scrcpy.global` became `{}` | `seedStoreDefaults`: if a scope lacks a key that has an effective default, it REPLACES the whole scope with just the missing defaults | Quit Escrcpy, back up `config.json`, edit it, keep `"--display-ime-policy"` in every scope and `common.appCloseCode` set, relaunch, and compare. With both present, two relaunches kept everything. Permanent settings belong in nix-config's `escrcpyToolDirs` merge | **Measured** 2026-12-23; nix-config change in progress |
+| E2 | Two mirrors per device after relaunching Escrcpy (autoMirror on) | Quitting Escrcpy leaves its scrcpy children running | After quitting, stop the leftover `escrcpy-scrcpy-dir/scrcpy` processes | **Measured** 2026-12-23 |
+| E3 | A device's name and settings are gone in Escrcpy | Escrcpy keys them by adb id; an `ip:port` id goes stale when the port changes | Re-apply them under the new id | **Measured** for `ip:port`. Whether the mDNS id survives a reboot or re-pairing is **untested** |
+
+## Connection
+
+| # | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|
+| C1 | The phone dropped; the Mac's adb server was not running | **Unknown** | `android-phone connect` restarts it and reconnects | **Measured** once, 2026-12-23 |
+| C2 | KDE Connect on the phone stops in the background | Android battery optimisation kills it | Exempt it from battery optimisation (added by hand, seen in the whitelist) | **Measured** 2026-12-23; nix-config asked to add it to `android-phone kdeconnect-grants` |
+
+## Emulator
+
+| # | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|
+| A1 | "Is the emulator running?" said yes when it was not | A broad `pgrep -f 'qemu-system\|emulator.*-avd'` matched the checking shell's own command line | Check `adb devices` for an `emulator-*` row | **Inferred** 2026-12-23 |

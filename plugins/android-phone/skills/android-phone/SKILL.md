@@ -61,6 +61,9 @@ makes you re-learn every time. The wrapper resolves `adb` and `scrcpy` at run ti
 - **One device can list twice** (ip:port serial + raw mDNS instance name = two
   transports, one phone). The wrapper dedupes for `mirror`; if you parse
   `adb devices -l` yourself, expect duplicates.
+- **The adb server can be found stopped** and the phone dropped (cause unknown, C1):
+  `android-phone connect` recovers it.
+- **KDE Connect needs a battery-optimisation exemption** to keep running (C2).
 
 ## Escrcpy (GUI) — its discovery is NOT adb's
 
@@ -91,6 +94,24 @@ Why it recurs: Escrcpy ships **adhoc-signed** (`codesign -dv` → `Identifier=El
 reinstall or cask upgrade produces a new one, while Settings still shows the old
 toggle as **ON** — so "it's already allowed" is not evidence (measured 2026-10-25).
 The grant cannot be scripted, so expect to repeat step 3 after each Escrcpy update.
+
+Escrcpy and scrcpy traps, logged in `references/issues.md` (measured 2026-12-23):
+
+- **Settings wiped at launch:** a scope missing a defaulted key is REPLACED by the defaults
+  (E1). Quit first, back up `config.json`, and keep `"--display-ime-policy"` in every scope.
+- **`--display-ime-policy` breaks plain mirroring** (exit 1): it needs a virtual display (M4).
+- **Quitting leaves mirrors running**, so a relaunch doubles them (E2).
+- **Settings follow the adb id;** an `ip:port` id goes stale when the port moves (E3).
+- **No window or a blank mirror:** wake the phone and use `--keep-active` (M1). A black PIN
+  page needs an unlock on the device (M2).
+- **h265 + audio exits 139 on the Samsung:** use h264 (M3).
+
+## Issue log — record every new Android issue
+
+`references/issues.md` is the one log: **symptom / cause / fix / status**, labelled
+measured, inferred or unknown, with no device serial, mDNS name or IP. Add a row for any new
+Android issue. Anything code can prevent goes to kattakath/nix-config as a change; the row
+names it.
 
 ## Samsung Secure Folder — a second Android user, driven blind
 
