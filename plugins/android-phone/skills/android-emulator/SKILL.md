@@ -150,6 +150,11 @@ the snapshot. Nothing warns you: it looks like an ordinary boot.
 - **A Workspace account on the AVD may require a screen lock** (`DeviceManagementScreenlockRequired`).
   Setting a PIN alone does not clear the block. Removing and re-adding the account does.
 - `mobile-mcp`'s device id is the AVD **name** (for example `pixel_play`), not `emulator-5554`.
+- **"Is it running?" — ask adb, not `pgrep`.** A broad `pgrep -f 'qemu-system|emulator.*-avd'`
+  gave a false yes by matching the checking shell itself (inferred, 2026-12-23). Check
+  `adb devices` for an `emulator-*` row.
+- **Log new emulator issues** in the sibling skill's `references/issues.md` (symptom / cause /
+  fix / status); send anything code can prevent to kattakath/nix-config (`packages/android-emu.nix`).
 
 ## References
 
