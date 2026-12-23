@@ -4,7 +4,8 @@ Each measurement carries its value, the surface it was taken on, and the date.
 
 ## What the connector cannot do
 
-- **Refused by design:** send mail (Gmail drafts only) and share a file. Every other
+- **Refused by design:** share a file. Sending mail is not in this connector (Gmail drafts
+  only); an approved message goes out through the claude.ai Gmail connector instead. Every other
   Google-hosted tool is enabled and guarded since 2026-11-19 (`editing.md`). A tool
   Google adds upstream stays hidden until nix-config's
   `infra/cloudflare/workspace-mcp-apps.nix` lists it.

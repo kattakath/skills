@@ -10,6 +10,12 @@
  * uploaded through the claude.ai Google Drive connector landed in the operator's personal Gmail
  * account, not the Workspace one. Kattakath Workspace is the one write path; this names it.
  *
+ * One exception: SENDING mail through another Gmail connector passes (SEND, below). Kattakath
+ * Workspace has no send tool, so approved replies went nowhere. Operator ruling 2026-12-23:
+ * "Allow sends outright"; the approval given in the conversation is the gate. The account risk
+ * is accepted: mail read through that connector the same day was to and from the Workspace
+ * address, but the hook cannot check which account a connector is signed in to.
+ *
  * Read vs write: READ_VERBS, the same heuristic consistency.test.js checks against every recorded
  * tool annotation. Anything that is NOT a read verb is treated as a write, so a new write tool
  * a connector adds is refused by default, never let through.
@@ -29,6 +35,9 @@ const READ_VERBS = /^(get|list|search|read|download|inspect|lookup|compute|resol
 const OURS = /kattakath[_ ]?workspace/i;
 /** Another Google connector. */
 const GOOGLE = /google|gmail|gdrive/i;
+/** A Gmail connector, and the tools that only SEND mail: these pass (see the header). */
+const GMAIL = /gmail/i;
+const SEND = /^(send_message|send_draft|reply|reply_all|forward)$/;
 
 /** The right Kattakath Workspace call for a foreign write, by its bare tool name.
  * @type {Array<[RegExp, string]>} */
@@ -36,7 +45,6 @@ const INSTEAD = [
   [/^create_file$/, "drive_create_file (a new Doc: house-style Markdown as textContent, contentMimeType text/markdown; never a .docx)"],
   [/^copy_file$/, "drive_copy_file"],
   [/^update_file$/, "drive_create_file for a new file, or docs_update_doc to edit a Doc"],
-  [/^(send_message|reply|forward)$/, "gmail_create_draft (mail is drafted, never sent; the user sends)"],
   [/^create_draft$|^update_draft$|^delete_draft$/, "gmail_create_draft"],
   [/label/, "gmail_label_thread / gmail_label_message / gmail_unlabel_* / gmail_update_message_labels"],
   [/trash|spam/, "drive_trash_file for a Drive file (claude.ai only; in Claude Code it stops at a confirmation card, so list the ids for the user); the gmail_trash_* / gmail_*_spam tools for mail"],
@@ -115,6 +123,7 @@ function classify(toolName, ctx = {}) {
   }
   if (OURS.test(server) || !GOOGLE.test(server)) return null;
   if (READ_VERBS.test(tool)) return null;
+  if (GMAIL.test(server) && SEND.test(tool)) return null;
   const hit = INSTEAD.find(([re]) => re.test(tool));
   const instead = hit ? hit[1] : "its Kattakath Workspace equivalent (kattakath-workspace skill § Route)";
   return (
@@ -153,4 +162,4 @@ if (require.main === module) {
   }
   process.exit(0);
 }
-module.exports = { classify, claudeDocsMode, isEmployer, READ_VERBS };
+module.exports = { classify, claudeDocsMode, isEmployer, READ_VERBS, SEND };
