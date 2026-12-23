@@ -3,7 +3,8 @@
 /**
  * foreign-guard: a PreToolUse adapter that DENIES the write tools of every other Google
  * connector (the claude.ai Google Drive and Gmail connectors, or any MCP server whose name says
- * Google/Gmail but is not Kattakath Workspace). Reads stay allowed.
+ * Google/Gmail but is not Kattakath Workspace). Reads stay allowed. Claude Docs (not a Google
+ * connector) writes follow the `claude_docs` setting: allowed by default, employer-only on request.
  *
  * Why: those connectors can be signed in to a DIFFERENT account. On 2026-11-28 a house-style Doc
  * uploaded through the claude.ai Google Drive connector landed in the operator's personal Gmail
@@ -42,9 +43,24 @@ const INSTEAD = [
   [/share|permission|request_access/, "nothing: sharing is refused by policy"],
 ];
 
-/** The claude.ai Claude Docs connector: a document store outside Google, allowed for employer work only. */
+/** The claude.ai Claude Docs connector: a document store outside Google. Its writes follow the
+ * `claude_docs` setting (claudeDocsMode). */
 const CLAUDE_DOCS = /claude[_ ]?docs/i;
 const CLAUDE_DOCS_READS = /^(read|query|guide|export)$/;
+
+/**
+ * Who may write to Claude Docs: the plugin's `claude_docs` setting, read from
+ * CLAUDE_PLUGIN_OPTION_CLAUDE_DOCS.
+ *   allow    (the default; also when unset) - every session, personal docs included. Operator
+ *            ruling 2026-12-23: "Allow all personal docs".
+ *   employer - only in an employer project (isEmployer), the rule before 3.9.0.
+ * Any other value is a typo: it falls back to `employer`, the stricter rule (fail closed).
+ * @returns {"allow" | "employer"}
+ */
+function claudeDocsMode() {
+  const v = String(process.env.CLAUDE_PLUGIN_OPTION_CLAUDE_DOCS ?? "").trim().toLowerCase();
+  return v === "" || v === "allow" ? "allow" : "employer";
+}
 
 /**
  * Is `cwd` an employer project? The ONE source is git's identity routing: the include file that
@@ -78,7 +94,8 @@ function isEmployer(cwd) {
 
 /**
  * @param {string} toolName  e.g. mcp__claude_ai_Google_Drive__create_file
- * @param {{ employer?: () => boolean }} [ctx]  whether the session is in an employer project
+ * @param {{ employer?: () => boolean, claudeDocs?: "allow" | "employer" }} [ctx]  whether the
+ *   session is in an employer project, and the claude_docs mode (default: claudeDocsMode())
  * @returns {string | null}  the deny reason, or null to stay silent
  */
 function classify(toolName, ctx = {}) {
@@ -87,11 +104,13 @@ function classify(toolName, ctx = {}) {
   const [, server, tool] = m;
   if (CLAUDE_DOCS.test(server)) {
     if (CLAUDE_DOCS_READS.test(tool)) return null;
+    if ((ctx.claudeDocs ?? claudeDocsMode()) === "allow") return null;
     if (ctx.employer && ctx.employer()) return null;
     return (
       `foreign-guard: ${tool} on ${server} writes a document outside Google. Personal documents go to Kattakath Workspace: ` +
-      `a native Google Doc via drive_create_file (textContent, contentMimeType text/markdown). Claude Docs is for employer ` +
-      `projects only (the repo's git identity must be listed in the plugin's employer_identities setting).`
+      `a native Google Doc via drive_create_file (textContent, contentMimeType text/markdown). The plugin's claude_docs ` +
+      `setting is "employer": Claude Docs writes pass only in a repo whose git identity is listed in employer_identities ` +
+      `(set claude_docs to "allow" for personal docs too).`
     );
   }
   if (OURS.test(server) || !GOOGLE.test(server)) return null;
@@ -134,4 +153,4 @@ if (require.main === module) {
   }
   process.exit(0);
 }
-module.exports = { classify, isEmployer, READ_VERBS };
+module.exports = { classify, claudeDocsMode, isEmployer, READ_VERBS };

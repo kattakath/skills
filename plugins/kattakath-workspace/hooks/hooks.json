@@ -1,5 +1,5 @@
 {
-  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); deny every non-native Doc route on drive_create_file (native-doc-guard); deny the write tools of other Google connectors and of personal Claude Docs (foreign-guard); deny writing a .docx or a human .md into the Drive sync folder, by file tool or Bash (drive-sync-guard); search_corpus gated by locator_mode and reduced to a locator table",
+  "description": "Kattakath Workspace: confirm argument-dependent writes (write-guard); deny every non-native Doc route on drive_create_file (native-doc-guard); deny the write tools of other Google connectors, and of Claude Docs only when claude_docs is employer (foreign-guard); deny writing a .docx or a human .md into the Drive sync folder, by file tool or Bash (drive-sync-guard); search_corpus gated by locator_mode and reduced to a locator table",
   "hooks": {
     "PreToolUse": [
       {
@@ -44,7 +44,7 @@
             ],
             "timeout": 10,
             "onFailure": "block",
-            "statusMessage": "Kattakath: other Google connectors and personal Claude Docs write nothing"
+            "statusMessage": "Kattakath: other Google connectors write nothing; Claude Docs per claude_docs"
           }
         ]
       },

@@ -33,11 +33,13 @@ KATTAKAKATH GOOGLE WORKSPACE FIRST RULE UNDER NO CIRCUMSTANCES, AMONG WHICH NATI
 USAGE AND NEVER DOCX ROUTE IS THE CORE."**
 
 - **Kattakath Workspace is the only connector for every Google app.** foreign-guard denies the
-  others' writes. It also denies **Claude Docs** writes (`batch`, `create`, `update`, …)
-  unless the session is in an employer project. "Employer" means the repo's effective git
-  `user.email` comes from an include file listed in the `employer_identities` setting, so git's
-  identity routing stays the one source and no name is written here. Unset means denied
-  everywhere.
+  others' writes.
+- **Claude Docs** (not a Google connector) **may hold personal docs** (operator ruling
+  2026-12-23: "Allow all personal docs"). Its writes (`batch`, `create`, `update`, …) follow
+  the `claude_docs` setting: `allow` (the default, and when unset) passes them everywhere;
+  `employer` passes them only in an employer project, where the repo's effective git
+  `user.email` comes from an include file listed in `employer_identities`. A mistyped value
+  acts as `employer`. Native Google Docs stay the route for anything that belongs in Google.
 - **A Doc is native:** `drive_create_file` with `textContent` and `text/markdown` (G1). Never a
   .docx, never a human-read .md in the Drive folder (G2/G3). A PDF may be uploaded as bytes.
   The whole Doc route (prepare, create, style the code blocks, the HTML-export check, and
