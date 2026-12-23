@@ -43,6 +43,12 @@ h265 with `--audio-codec=aac`; scrcpy's own report in `~/Library/Logs/Diagnostic
 | C1 | The phone dropped; the Mac's adb server was not running | **Unknown** | `android-phone connect` restarts it and reconnects | **Measured** once, 2026-12-23 |
 | C2 | KDE Connect on the phone stops in the background | Android battery optimisation kills it | Exempt it from battery optimisation (added by hand, seen in the whitelist) | **Measured** 2026-12-23; nix-config asked to add it to `android-phone kdeconnect-grants` |
 
+## Device settings
+
+| # | Symptom | Cause | Fix | Status |
+|---|---|---|---|---|
+| S1 | After `adb shell settings put global device_name <name>`, the device name changes but Bluetooth keeps the old one | **Unknown**: the setting alone does not reach Bluetooth | Open About (`am start -a android.settings.DEVICE_INFO_SETTINGS`), open the device-name box and confirm it, even when it already shows the new name; the emulator asks for a second OK. Check: `settings get secure bluetooth_name`, and the Name line in `dumpsys bluetooth_manager` | **Measured** 2026-12-23 on the Android 17 Samsung (Bluetooth off) and the Android 15 emulator (Bluetooth on); both Bluetooth names changed after the fix. Whether the hotspot name follows is **unknown** |
+
 ## Emulator
 
 | # | Symptom | Cause | Fix | Status |
