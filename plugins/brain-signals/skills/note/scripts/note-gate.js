@@ -19,6 +19,22 @@ const json = f => JSON.parse(read(f));
 const SHELL = path.join(__dirname, '..', 'assets', 'note-shell.html');
 const TONES = ['plain', 'playful', 'cheeky'];
 const AXES = ['palette', 'heading', 'form', 'motif', 'frame'];
+// the ledger Sheet's columns, in order: it is also the one index of notes, so a row carries
+// the link that reopens its note and a short topic tag to find it by
+const LEDGER_COLUMNS = ['note', 'date', ...AXES, 'vote', 'recall', 'url', 'topic'];
+const ARTIFACT_URL = /^https:\/\/claude\.ai\/artifact\/[A-Za-z0-9_-]+$/;
+
+// the row the Art Director appends: dated, the shipped skin's axes, a link, a topic
+function gateRow(row, skin) {
+  const p = [];
+  if (!row.note) p.push('row has no note title');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date || '')) p.push(`row date "${row.date || ''}" is not YYYY-MM-DD`);
+  if (!ARTIFACT_URL.test(row.url || '')) p.push(`row url "${row.url || ''}" is not a claude.ai artifact link: without it the index cannot reopen the note`);
+  if (!row.topic || String(row.topic).length > 40) p.push(`row topic "${row.topic || ''}" must be a short tag (1-40 characters), e.g. "how: agent sandbox"`);
+  if (skin) for (const a of AXES) if (String(row[a] || '') !== String(skin[a] || '')) p.push(`row ${a} "${row[a] || ''}" is not the shipped skin's "${skin[a] || ''}"`);
+  for (const k of Object.keys(row)) if (!LEDGER_COLUMNS.includes(k)) p.push(`row key "${k}" is not a ledger column (${LEDGER_COLUMNS.join(', ')})`);
+  return p;
+}
 const BANNED = [/learning[- ]style/i, /visual learner/i, /dopamine/i, /photographic memory/i];
 const CONNECTIVE = /\b(because|so|therefore|which means|that is why|then)\b/i;
 
@@ -78,8 +94,8 @@ function gateSpec(spec) {
   return p;
 }
 
-function gateLedger(skin, ledger, page, spec) {
-  const p = [];
+function gateLedger(skin, ledger, page, spec, row) {
+  const p = row ? gateRow(row, skin) : [];
   for (const a of AXES) if (!skin[a]) p.push(`skin axis "${a}" is empty`);
   for (const row of (ledger.rows || ledger).slice(-6)) {
     const diff = AXES.filter(a => String(row[a] || '').toLowerCase() !== String(skin[a] || '').toLowerCase()).length;
@@ -277,7 +293,7 @@ function tone(env = process.env) {
 // ---- cli -------------------------------------------------------------------------------
 const GATES = {
   spec: a => gateSpec(json(a[0])),
-  ledger: a => gateLedger(json(a[0]), json(a[1]), a[2] ? read(a[2]) : null, a[3] ? json(a[3]) : null),
+  ledger: a => gateLedger(json(a[0]), json(a[1]), a[2] ? read(a[2]) : null, a[3] ? json(a[3]) : null, a[4] ? json(a[4]) : null),
   hooks: a => gateHooks(json(a[0]), json(a[1])),
   peg: a => gatePeg(json(a[0]), a[1] ? json(a[1]) : null),
   cut: a => gateCut(json(a[0]), json(a[1])),
@@ -288,15 +304,17 @@ const GATES = {
 if (require.main === module) {
   const [g, ...a] = process.argv.slice(2);
   if (g === 'tone') { console.log(tone()); process.exit(0); }
+  // the row as Sheet cells, in column order, for the Workspace append
+  if (g === 'cells' && a.length === 1) { const r = json(a[0]); console.log(JSON.stringify([LEDGER_COLUMNS.map(c => r[c] == null ? '' : String(r[c]))])); process.exit(0); }
   if (g === 'fill' && a.length >= 3) {
     const [spec, skin, svg, hooks, peg, cut] = a;
     process.stdout.write(fill(json(spec), json(skin), read(svg), hooks && json(hooks), peg && json(peg), cut && json(cut)));
     process.exit(0);
   }
-  if (!GATES[g] || !a.length) { console.error('usage: note-gate.js <spec|ledger|hooks|peg|cut|dom|render|quiz|fill|tone> files...'); process.exit(64); }
+  if (!GATES[g] || !a.length) { console.error('usage: note-gate.js <spec|ledger|hooks|peg|cut|dom|render|quiz|fill|tone|cells> files...'); process.exit(64); }
   const problems = GATES[g](a);
   for (const x of problems) console.log('- ' + x);
   console.log(`note-gate ${g}: ${problems.length ? 'FAIL' : 'PASS'}, ${problems.length} problem(s)`);
   process.exit(problems.length ? 1 : 0);
 }
-module.exports = { gateSpec, gateLedger, gateHooks, gatePeg, gateCut, gateDom, gateRender, gateQuiz, fill, tone, contrast };
+module.exports = { LEDGER_COLUMNS, gateRow, gateSpec, gateLedger, gateHooks, gatePeg, gateCut, gateDom, gateRender, gateQuiz, fill, tone, contrast };

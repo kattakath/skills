@@ -41,6 +41,14 @@ test('ledger (Art Director): 3 of 5 axes must differ from each recent note; no o
   k = clone(skin); k.colors[0].cue = 'hue'; has(G.gateLedger(k, ledger), /no label, dash or glyph cue/);
   k = clone(skin); k.modes.dark.ink = '#0d3342'; has(G.gateLedger(k, ledger), /dark body contrast/);
   has(G.gateLedger(skin, ledger, page.replace(/#c2185b/gi, '#444444')), /drift: #c2185b/);
+  // the row the Art Director appends: the index needs its link and topic
+  assert.deepStrictEqual(G.LEDGER_COLUMNS, ['note', 'date', 'palette', 'heading', 'form', 'motif', 'frame', 'vote', 'recall', 'url', 'topic']);
+  const row = { note: 'Synthetic', date: '2026-01-02', palette: skin.palette, heading: skin.heading, form: skin.form, motif: skin.motif, frame: skin.frame, url: 'https://claude.ai/artifact/AbC123xyz', topic: 'how: synthetic' };
+  assert.deepStrictEqual(G.gateLedger(skin, ledger, null, null, row), []);
+  has(G.gateLedger(skin, ledger, null, null, { ...row, url: '' }), /row url "" is not a claude\.ai artifact link/);
+  has(G.gateRow({ ...row, topic: '' }, skin), /row topic "" must be a short tag/);
+  has(G.gateRow({ ...row, palette: 'other' }, skin), /row palette "other" is not the shipped skin's/);
+  has(G.gateRow({ ...row, link: 'x' }, skin), /row key "link" is not a ledger column/);
   assert.ok(G.contrast('#000000', '#ffffff') > 20.9, 'WCAG contrast of black on white is 21:1');
 });
 
