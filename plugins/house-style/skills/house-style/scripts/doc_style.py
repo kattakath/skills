@@ -48,25 +48,77 @@ def _tabs(doc):
     return doc.get("tabs") or [{"documentTab": {"body": doc.get("body", {})}, "tabProperties": {}}]
 
 
+def is_marker(content):
+    """Docs' code-block delimiter: a run of Private Use Area characters only (U+E907 measured,
+    2026-12-23), fontless, opening a block's first paragraph and the paragraph after its last."""
+    return bool(content) and all("" <= ch <= "" for ch in content)
+
+
+def _runs(p, weight=False):
+    """(start, end, content, font[, weight]) of each text run of paragraph p."""
+    for r in (p or {}).get("elements", []):
+        tr = r.get("textRun") or {}
+        if tr.get("content"):
+            wf = (tr.get("textStyle") or {}).get("weightedFontFamily") or {}
+            row = (r.get("startIndex"), r.get("endIndex"), tr["content"], wf.get("fontFamily"))
+            yield row + (wf.get("weight"),) if weight else row
+
+
+def _body(tab):
+    return ((tab.get("documentTab") or {}).get("body") or {}).get("content", [])
+
+
 def code_ranges(doc):
-    """[(tabId, start, end)] of runs of consecutive code-block paragraphs, per tab."""
+    """[(tabId, start, end)] of runs of consecutive code-block paragraphs, per tab. The marker
+    run is left out of both the test and the range: a block's first paragraph starts with it
+    and has no font, so counting it skipped every block's first line (2026-12-23)."""
     out = []
     for tab in _tabs(doc):
         tab_id = (tab.get("tabProperties") or {}).get("tabId")
         cur = None
-        for el in ((tab.get("documentTab") or {}).get("body") or {}).get("content", []):
+        for el in _body(tab):
             p = el.get("paragraph")
-            fonts = {((r.get("textRun") or {}).get("textStyle") or {}).get("weightedFontFamily", {}).get("fontFamily")
-                     for r in (p or {}).get("elements", []) if (r.get("textRun") or {}).get("content")}
-            if p and fonts and fonts <= CODE_FONTS:
+            runs = [r for r in _runs(p) if not is_marker(r[2])]
+            if p and runs and {r[3] for r in runs} <= CODE_FONTS:
                 if cur and cur[2] == el["startIndex"]:
                     cur[2] = el["endIndex"]
                 else:
-                    cur = [tab_id, el["startIndex"], el["endIndex"]]
+                    cur = [tab_id, runs[0][0], el["endIndex"]]
                     out.append(cur)
             else:
                 cur = None
     return [tuple(c) for c in out]
+
+
+def check_styled(doc):
+    """Read-back check, on a docs_read_doc taken AFTER the update. Independent of code_ranges:
+    a block is what lies between Docs' own markers. Returns (blocks, problems): every text run
+    inside a block (marker aside) must be JetBrains Mono 400, every paragraph lineSpacing 100."""
+    blocks, problems = 0, []
+    for tab in _tabs(doc):
+        inside = False
+        for el in _body(tab):
+            p = el.get("paragraph")
+            if not p:
+                inside = False
+                continue
+            runs = list(_runs(p, weight=True))
+            marker = bool(runs) and is_marker(runs[0][2])
+            rest = [r for r in runs if not is_marker(r[2])]
+            if marker and inside and all(r[2] == "\n" for r in rest):
+                inside = False  # the closing marker paragraph
+                continue
+            if marker and not inside:
+                inside, blocks = True, blocks + 1
+            if not inside:
+                continue
+            for s, e, _, font, w in rest:
+                if font != FONT["fontFamily"] or w != FONT["weight"]:
+                    problems.append(f"[{s},{e}) code run is {font or 'no font'} {w or ''}".rstrip() + ", not JetBrains Mono 400")
+            if (p.get("paragraphStyle") or {}).get("lineSpacing") != 100:
+                problems.append(f"[{el['startIndex']},{el['endIndex']}) code paragraph lineSpacing is "
+                                f"{(p.get('paragraphStyle') or {}).get('lineSpacing', 'default')}, not 100")
+    return blocks, problems
 
 
 def requests_for(doc):
@@ -129,10 +181,20 @@ def heading_color_requests(doc, mapping, palette=None):
 def main():
     args = sys.argv[1:]
     cmap = None
+    usage = ("usage: doc_style.py <docs_read_doc JSON | -> [--heading-colors map.json]\n"
+             "       doc_style.py --check <docs_read_doc JSON read AFTER the update | ->")
+    if len(args) == 2 and args[0] == "--check":
+        raw = json.load(sys.stdin if args[1] == "-" else open(args[1], encoding="utf-8"))
+        blocks, problems = check_styled(raw.get("content", raw))
+        for p in problems:
+            sys.stderr.write(f"- {p}\n")
+        verdict = "FAIL" if problems else ("PASS" if blocks else "NOTHING CHECKED")
+        sys.stderr.write(f"doc_style --check: {verdict}: {blocks} code block(s), {len(problems)} problem(s)\n")
+        sys.exit(1 if problems else 0)
     if len(args) == 3 and args[1] == "--heading-colors":
         cmap = args[2]
     elif len(args) != 1:
-        sys.exit("usage: doc_style.py <docs_read_doc JSON file | -> [--heading-colors map.json]")
+        sys.exit(usage)
     raw = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))
     doc = raw.get("content", raw)  # the connector wraps documents.get in {"content": ...}
     reqs = requests_for(doc)

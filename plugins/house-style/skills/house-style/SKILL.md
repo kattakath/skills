@@ -117,7 +117,18 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
+  4. **Read it back, every time:** `docs_read_doc` again, save as `after.json`, then
+     `python3 -I scripts/doc_style.py --check after.json`. It finds each code block by Docs'
+     own markers (a fontless `U+E907` run opens a block's first paragraph, a marker paragraph
+     closes it) and fails (exit 1, one `- [start,end)` line per miss) unless every code run is
+     JetBrains Mono 400 and every code paragraph `lineSpacing` 100. `NOTHING CHECKED` means
+     0 blocks were found. On a FAIL, run steps 1–4 again: a second run is a harmless restyle.
+     `doc_check.py` (below) cannot see this: it skips text in a code font.
   - The script makes no Google call itself, and a second run is a harmless restyle.
+  - **Why step 4 exists (2026-12-23):** 2.8.1 counted the marker run, so it skipped every
+    block's first line. Worse, on one Doc `docs_update_doc` applied a block's `lineSpacing`
+    but **ignored its font request**, with no error. The request sent matched the batch
+    byte for byte. **Cause unknown, not reproduced.** Only the read-back shows it.
 - **Colour the headings by category, when the caller asks: same script, same batch.** Write
   a sidecar map from heading text to a category key, then add `--heading-colors` to step 2:
 
