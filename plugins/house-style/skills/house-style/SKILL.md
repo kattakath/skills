@@ -16,8 +16,9 @@ description: >-
 # House style: native Google Docs and PDF from one Markdown source
 
 The style is data. `typst/local/house-style/1.0.0/style.json` holds the two fonts, five
-colour roles and the heading-category palette; `scripts/pdf.py` applies them to a PDF, and `scripts/doc_md.py` prepares the Markdown a
-Google Doc is imported from. Do not restate the style in a prompt and do not build a PDF another
+colour roles and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
+`scripts/doc_md.py` prepares the Markdown a Google Doc is imported from, and
+`scripts/doc_style.py` styles the imported Doc to `gdoc`. Do not restate the style in a prompt and do not build a PDF another
 way.
 
 ## 1. Write the content as Markdown
@@ -83,7 +84,9 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   come from JetBrains Mono itself, so the borders line up. The unstyled import (Roboto Mono)
   also fit 82, so the width holds even if the styling step is missed. 78 keeps a 4-column
   margin. Repeat the calibration if Google changes the code-block font or size, then change
-  the spec.
+  the spec. Since 2.10.0 the styled code is 8 pt bold (the benchmark's): narrower per
+  column than the calibrated 9 pt, so 78 stays safe (inferred from the smaller size, not
+  re-measured).
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
   language (none, `text`, `plaintext`, `console` and `mermaid` were tried): it is Docs'
   code-block language chip and the Markdown cannot remove it.
@@ -105,58 +108,54 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   - **No other Google connector writes the Doc.** The claude.ai Google Drive connector can be
     signed in to a different account, and kattakath-workspace's hook refuses its writes.
 - **Check the owner** in the reply: it must be the account in the identity config's `owner`.
-- **Style the code blocks, every time, right after the create.** The import draws them in
-  Roboto Mono, which has no box glyphs. On screen the browser's fallback `─` is wider than a
-  letter, so every box breaks. One `docs_update_doc` call fixes it:
+- **Style the Doc to the benchmark profile, every time, right after the create.** The import
+  leaves Arial 11, borderless tables and Roboto Mono code (which has no box glyphs: on screen
+  the browser's fallback `─` is wider than a letter, so every box breaks). One
+  `docs_update_doc` call restyles the whole Doc to style.json's `gdoc` section:
   1. `docs_read_doc` with the new Doc's id. Save the JSON reply as `doc.json` (the script
      unwraps the connector's `content`).
-  2. `python3 -I scripts/doc_style.py doc.json > batch.json`. For every run of code-block
-     paragraphs it sets `weightedFontFamily` **JetBrains Mono, weight 400** and `lineSpacing`
-     **100**. Measured on screen: the font alone aligns the columns, both together draw solid
-     boxes. It prints the counts and the request total to stderr; `-> 0 request(s)` means there is nothing to send.
+  2. `python3 -I scripts/doc_style.py doc.json > batch.json`. It gives every paragraph a role
+     (`heading_1`–`heading_3`, `body`, `bullet`, `code`, `table_header`, `table_body`) and
+     sends that role's paragraph style and run style, then the table cell styles. stderr
+     prints the role counts and `-> N request(s)`.
   3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
   4. **Read it back, every time:** `docs_read_doc` again, save as `after.json`, then
-     `python3 -I scripts/doc_style.py --check after.json`. It finds each code block by Docs'
-     own markers (a fontless `U+E907` run opens a block's first paragraph, a marker paragraph
-     closes it) and fails (exit 1, one `- [start,end)` line per miss) unless every code run is
-     JetBrains Mono 400 and every code paragraph `lineSpacing` 100. `NOTHING CHECKED` means
-     0 blocks were found. On a FAIL, run steps 1–4 again: a second run is a harmless restyle.
-     `doc_check.py` (below) cannot see this: it skips text in a code font.
-  - The script makes no Google call itself, and a second run is a harmless restyle.
-  - **Why step 4 exists (2026-12-23):** 2.8.1 counted the marker run, so it skipped every
-    block's first line. Worse, on one Doc `docs_update_doc` applied a block's `lineSpacing`
-    but **ignored its font request**, with no error. The request sent matched the batch
-    byte for byte. **Cause unknown, not reproduced.** Only the read-back shows it.
-- **Colour the headings by category, when the caller asks: same script, same batch.** Write
-  a sidecar map from heading text to a category key, then add `--heading-colors` to step 2:
-
-  ```bash
-  python3 -I scripts/doc_style.py doc.json --heading-colors map.json > batch.json
-  ```
-
-  ```json
-  {"Agent: What Runs": "green", "Box: Where It Runs": "red"}
-  ```
-
-  - **The keys are style.json's `categories`:** `green`, `red`, `purple`, `orange`, `teal`,
-    `magenta` (hex values in `style.json` only). Each is 6.28 to 6.54:1 as text on white,
-    above WCAG AA's 4.5; `tests/gate_test.py` computes and asserts it for every entry.
-  - **Matching:** a `HEADING_1`–`HEADING_6` paragraph whose text equals the map key, or the
-    key's Title Case (so the source Markdown's spelling works). A heading not in the map is
-    untouched.
-  - **Each match gets ONE `updateTextStyle`, `fields: "foregroundColor"`, no font field**,
-    so the bold-erasing trap below cannot fire. The requests follow the code-block ones, under
-    the same `requiredRevisionId`.
-  - **It fails loudly** (exit 1, nothing on stdout): an unknown category key, or a map entry
-    that matches no heading. A typo would otherwise ship an uncoloured Doc with exit 0.
-  - **Rejected: a text tag in the heading** (`## Agent {.green}`, the operator's other
-    option). Drive's import would show the tag as text, the gate and Title Case would need a
-    second syntax, and the colour would live in the content rather than in `style.json`.
-  - **Doc only.** The PDF's headings pass through pandoc and the Typst package's per-level
-    show rules, so matching by text there is not a few lines. A PDF keeps its primary-blue
-    titles.
+     `python3 -I scripts/doc_style.py --check after.json`. It compares every paragraph, run,
+     table cell and the page margins with `gdoc` and fails (exit 1, one `- ` line per
+     difference). `PASS` names the role counts; `NOTHING CHECKED` means it found no
+     paragraph. On a FAIL, run steps 1–4 again: a second run is a harmless restyle.
+     `doc_check.py` (below) cannot see any of this: it reads text, not styles.
+  - **The profile (`gdoc`) is measured, not chosen.** `scripts/doc_profile.py bench.json`
+    reads a benchmark Doc's `docs_read_doc` JSON and prints the section: per role, the most
+    common EFFECTIVE value (the paragraph's own value, else its named style's, else
+    NORMAL_TEXT's, else Docs' default). `--diff` exits 1 when style.json differs. The
+    benchmark (2026-12-23) was the operator's reference Doc from the retired .docx route; it
+    never enters the repo. `tests/fixtures/build_gdoc.py` writes a synthetic Doc carrying its
+    measured styles, and the tests assert `doc_profile.py` on it equals style.json.
+  - **What the profile says** (values in `style.json` only): Google Sans everywhere but code;
+    H1 weight 400 and H2/H3 weight 500 with bold off; H1/H2 in `primary`, H3 and text black;
+    links `0000EE` and underlined; tables with a `border` grid, a `tint` header row, 9 pt
+    text; code JetBrains Mono bold, line spacing 100; 72 pt margins.
+  - **Every value is sent explicitly, never cleared.** An unset field falls back to the named
+    style, and the import's differ from the benchmark's: its HEADING_3 is grey and its
+    HEADING_1 has 20 pt above (measured). A font family always carries its weight.
+  - **Prose keeps its emphasis.** Bold in body text and table bodies is never touched; a
+    link gets the link colour and underline; an inline code span gets JetBrains Mono at the
+    prose size (the benchmark has none, so this is a choice).
+  - **A details table** (doc_md's: an empty first row) tints its label column, not the
+    header row, as the benchmark's does. The empty first row stays.
+  - **`--heading-colors` is ignored** since 2.10.0, with a note on stderr: headings always
+    take the benchmark blue (operator ruling 2026-12-23). The 2.8 `categories` palette is gone.
+  - **Not modelled, on purpose:** the benchmark's one-off variants (`spaceAbove` 10 on 21 of
+    its paragraphs, one non-bold header cell), fixed column widths, HEADING_4–6. `--check`
+    on the benchmark itself therefore reports them.
+  - The script makes no Google call itself.
+  - **Why step 4 exists (2026-12-23):** 2.8.1 counted Docs' fontless `U+E907` code-block
+    marker run, so it skipped every block's first line, and nothing noticed. On one Doc
+    `docs_update_doc` also applied a block's `lineSpacing` but not its font, with no error;
+    after the first-line fix the restyle took (2.9.0, `--check` PASS), cause not isolated.
 - **Check the render: ONE check, on the HTML export.** `drive_download_file_content` with
   `exportMimeType` `text/html`; save the reply as `export.json`, then:
 
@@ -194,16 +193,15 @@ retired **last**: twice in one session an old Doc was trashed before its replace
 
 ### What the Doc does NOT get
 
-- **The house fonts and colours outside code blocks.** The styling step changes code
-  blocks and, with `--heading-colors`, only the colour of the mapped headings; heading fonts
-  and the body keep Google's import styles. Any other restyle goes into `doc_style.py`, never
-  a hand-built batch, and never a fallback to a .docx.
-- **Page numbers.** The Docs API has no request that inserts a page-number field.
+- **Page numbers.** The Docs API has no request that inserts a page-number field; the
+  benchmark's "N / M" footer came from the retired .docx route. A stated gap.
 - **The "None" chip** above every code block (above). Markdown cannot remove it.
+- **The benchmark's fixed column widths and one-off spacing** (step 4's "not modelled").
 - **Two Docs API traps** for any batch: a font family set without a weight **erases bold**
-  (`doc_style.py` always sends weight 400), and a blank line inserted before a list
-  **inherits the bullet**.
-- **When the look matters, make the PDF** (2b) and say so.
+  (`doc_style.py` always sends the weight), and a blank line inserted before a list
+  **inherits the bullet**. Any other restyle goes into `doc_style.py` and `gdoc`, never a
+  hand-built batch, and never a fallback to a .docx.
+- **When the page numbers matter, make the PDF** (2b) and say so.
 
 ## 2b. PDF
 
@@ -243,7 +241,7 @@ set. Without a config no author is set.
 |---|---|---|
 | Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` (PDF) |
 | Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
-| Heading categories | six named colours under `categories`, each WCAG AA on white | `style.json` (Doc, `doc_style.py --heading-colors`) |
+| Google Doc profile | per-role paragraph, run and table-cell styles measured from the benchmark Doc | `style.json` `gdoc` (Doc: `doc_style.py`, measured by `doc_profile.py`) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
 | Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |
 | Diagrams | Monospace bold, no background, centred as a block, kept on one page | the Typst package |

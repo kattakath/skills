@@ -1,0 +1,1810 @@
+{
+ "content": {
+  "documentId": "DOC-BENCH",
+  "revisionId": "REV-DOC-BENCH",
+  "tabs": [
+   {
+    "tabProperties": {
+     "tabId": "t.0",
+     "title": "Tab 1",
+     "index": 0
+    },
+    "documentTab": {
+     "documentStyle": {
+      "marginTop": {
+       "magnitude": 72,
+       "unit": "PT"
+      },
+      "marginBottom": {
+       "magnitude": 72,
+       "unit": "PT"
+      },
+      "marginLeft": {
+       "magnitude": 72,
+       "unit": "PT"
+      },
+      "marginRight": {
+       "magnitude": 72,
+       "unit": "PT"
+      }
+     },
+     "body": {
+      "content": [
+       {
+        "startIndex": 1,
+        "endIndex": 15,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 1,
+           "endIndex": 15,
+           "textRun": {
+            "content": "Example Title\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 26,
+              "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.043137254901960784,
+                "green": 0.3411764705882353,
+                "blue": 0.8156862745098039
+               }
+              }
+             },
+             "bold": false
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "HEADING_1",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 10,
+           "unit": "PT"
+          }
+         }
+        }
+       },
+       {
+        "startIndex": 15,
+        "endIndex": 47,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 15,
+           "endIndex": 30,
+           "textRun": {
+            "content": "Body text with ",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          },
+          {
+           "startIndex": 30,
+           "endIndex": 34,
+           "textRun": {
+            "content": "bold",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             },
+             "bold": true
+            }
+           }
+          },
+          {
+           "startIndex": 34,
+           "endIndex": 41,
+           "textRun": {
+            "content": " and a ",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          },
+          {
+           "startIndex": 41,
+           "endIndex": 45,
+           "textRun": {
+            "content": "link",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.0,
+                "green": 0.0,
+                "blue": 0.9333333333333333
+               }
+              }
+             },
+             "underline": true,
+             "link": {
+              "url": "https://example.invalid"
+             }
+            }
+           }
+          },
+          {
+           "startIndex": 45,
+           "endIndex": 47,
+           "textRun": {
+            "content": ".\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 8,
+           "unit": "PT"
+          }
+         }
+        }
+       },
+       {
+        "startIndex": 47,
+        "endIndex": 59,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 47,
+           "endIndex": 59,
+           "textRun": {
+            "content": "Second Part\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 500
+             },
+             "fontSize": {
+              "magnitude": 16,
+              "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.043137254901960784,
+                "green": 0.3411764705882353,
+                "blue": 0.8156862745098039
+               }
+              }
+             },
+             "bold": false
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "HEADING_2",
+          "lineSpacing": 115,
+          "spaceAbove": {
+           "magnitude": 18,
+           "unit": "PT"
+          },
+          "spaceBelow": {
+           "magnitude": 6,
+           "unit": "PT"
+          }
+         }
+        }
+       },
+       {
+        "startIndex": 59,
+        "endIndex": 67,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 59,
+           "endIndex": 67,
+           "textRun": {
+            "content": "A point\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 3,
+           "unit": "PT"
+          }
+         },
+         "bullet": {
+          "listId": "kix.list"
+         }
+        }
+       },
+       {
+        "startIndex": 67,
+        "endIndex": 81,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 67,
+           "endIndex": 81,
+           "textRun": {
+            "content": "Another point\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 3,
+           "unit": "PT"
+          }
+         },
+         "bullet": {
+          "listId": "kix.list"
+         }
+        }
+       },
+       {
+        "startIndex": 81,
+        "endIndex": 90,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 81,
+           "endIndex": 90,
+           "textRun": {
+            "content": "A Detail\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 500
+             },
+             "fontSize": {
+              "magnitude": 12,
+              "unit": "PT"
+             },
+             "bold": false
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "HEADING_3",
+          "lineSpacing": 115,
+          "spaceAbove": {
+           "magnitude": 14,
+           "unit": "PT"
+          },
+          "spaceBelow": {
+           "magnitude": 4,
+           "unit": "PT"
+          }
+         }
+        }
+       },
+       {
+        "startIndex": 90,
+        "endIndex": 99,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 90,
+           "endIndex": 99,
+           "textRun": {
+            "content": "┌──────┐\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "JetBrains Mono",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 8,
+              "unit": "PT"
+             },
+             "bold": true
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 100
+         }
+        }
+       },
+       {
+        "startIndex": 99,
+        "endIndex": 108,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 99,
+           "endIndex": 108,
+           "textRun": {
+            "content": "│ box  │\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "JetBrains Mono",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 8,
+              "unit": "PT"
+             },
+             "bold": true
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 100
+         }
+        }
+       },
+       {
+        "startIndex": 108,
+        "endIndex": 117,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 108,
+           "endIndex": 117,
+           "textRun": {
+            "content": "└──────┘\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "JetBrains Mono",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 8,
+              "unit": "PT"
+             },
+             "bold": true
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 100
+         }
+        }
+       },
+       {
+        "startIndex": 117,
+        "endIndex": 157,
+        "table": {
+         "rows": 3,
+         "columns": 2,
+         "tableRows": [
+          {
+           "tableCells": [
+            {
+             "startIndex": 119,
+             "endIndex": 125,
+             "content": [
+              {
+               "startIndex": 120,
+               "endIndex": 125,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 120,
+                  "endIndex": 125,
+                  "textRun": {
+                   "content": "Name\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    },
+                    "bold": true
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP",
+              "backgroundColor": {
+               "color": {
+                "rgbColor": {
+                 "red": 0.9098039215686274,
+                 "green": 0.9411764705882353,
+                 "blue": 0.996078431372549
+                }
+               }
+              }
+             }
+            },
+            {
+             "startIndex": 125,
+             "endIndex": 132,
+             "content": [
+              {
+               "startIndex": 126,
+               "endIndex": 132,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 126,
+                  "endIndex": 132,
+                  "textRun": {
+                   "content": "Value\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    },
+                    "bold": true
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP",
+              "backgroundColor": {
+               "color": {
+                "rgbColor": {
+                 "red": 0.9098039215686274,
+                 "green": 0.9411764705882353,
+                 "blue": 0.996078431372549
+                }
+               }
+              }
+             }
+            }
+           ]
+          },
+          {
+           "tableCells": [
+            {
+             "startIndex": 133,
+             "endIndex": 140,
+             "content": [
+              {
+               "startIndex": 134,
+               "endIndex": 140,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 134,
+                  "endIndex": 140,
+                  "textRun": {
+                   "content": "alpha\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            },
+            {
+             "startIndex": 140,
+             "endIndex": 145,
+             "content": [
+              {
+               "startIndex": 141,
+               "endIndex": 145,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 141,
+                  "endIndex": 145,
+                  "textRun": {
+                   "content": "one\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            }
+           ]
+          },
+          {
+           "tableCells": [
+            {
+             "startIndex": 146,
+             "endIndex": 152,
+             "content": [
+              {
+               "startIndex": 147,
+               "endIndex": 152,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 147,
+                  "endIndex": 152,
+                  "textRun": {
+                   "content": "beta\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            },
+            {
+             "startIndex": 152,
+             "endIndex": 157,
+             "content": [
+              {
+               "startIndex": 153,
+               "endIndex": 157,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 153,
+                  "endIndex": 157,
+                  "textRun": {
+                   "content": "two\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "startIndex": 157,
+        "endIndex": 172,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 157,
+           "endIndex": 172,
+           "textRun": {
+            "content": "Closing words.\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 8,
+           "unit": "PT"
+          }
+         }
+        }
+       },
+       {
+        "startIndex": 172,
+        "endIndex": 211,
+        "table": {
+         "rows": 2,
+         "columns": 2,
+         "tableRows": [
+          {
+           "tableCells": [
+            {
+             "startIndex": 174,
+             "endIndex": 188,
+             "content": [
+              {
+               "startIndex": 175,
+               "endIndex": 188,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 175,
+                  "endIndex": 188,
+                  "textRun": {
+                   "content": "Prepared for\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    },
+                    "bold": true
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP",
+              "backgroundColor": {
+               "color": {
+                "rgbColor": {
+                 "red": 0.9098039215686274,
+                 "green": 0.9411764705882353,
+                 "blue": 0.996078431372549
+                }
+               }
+              }
+             }
+            },
+            {
+             "startIndex": 188,
+             "endIndex": 197,
+             "content": [
+              {
+               "startIndex": 189,
+               "endIndex": 197,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 189,
+                  "endIndex": 197,
+                  "textRun": {
+                   "content": "Someone\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            }
+           ]
+          },
+          {
+           "tableCells": [
+            {
+             "startIndex": 198,
+             "endIndex": 204,
+             "content": [
+              {
+               "startIndex": 199,
+               "endIndex": 204,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 199,
+                  "endIndex": 204,
+                  "textRun": {
+                   "content": "Date\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    },
+                    "bold": true
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP",
+              "backgroundColor": {
+               "color": {
+                "rgbColor": {
+                 "red": 0.9098039215686274,
+                 "green": 0.9411764705882353,
+                 "blue": 0.996078431372549
+                }
+               }
+              }
+             }
+            },
+            {
+             "startIndex": 204,
+             "endIndex": 211,
+             "content": [
+              {
+               "startIndex": 205,
+               "endIndex": 211,
+               "paragraph": {
+                "elements": [
+                 {
+                  "startIndex": 205,
+                  "endIndex": 211,
+                  "textRun": {
+                   "content": "Today\n",
+                   "textStyle": {
+                    "weightedFontFamily": {
+                     "fontFamily": "Google Sans",
+                     "weight": 400
+                    },
+                    "fontSize": {
+                     "magnitude": 9,
+                     "unit": "PT"
+                    }
+                   }
+                  }
+                 }
+                ],
+                "paragraphStyle": {
+                 "namedStyleType": "NORMAL_TEXT",
+                 "lineSpacing": 115,
+                 "spaceBelow": {
+                  "magnitude": 3,
+                  "unit": "PT"
+                 }
+                }
+               }
+              }
+             ],
+             "tableCellStyle": {
+              "borderTop": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderBottom": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderLeft": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "borderRight": {
+               "color": {
+                "color": {
+                 "rgbColor": {
+                  "red": 0.7686274509803922,
+                  "green": 0.7803921568627451,
+                  "blue": 0.7725490196078432
+                 }
+                }
+               },
+               "width": {
+                "magnitude": 0.75,
+                "unit": "PT"
+               },
+               "dashStyle": "SOLID"
+              },
+              "paddingTop": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingBottom": {
+               "magnitude": 3,
+               "unit": "PT"
+              },
+              "paddingLeft": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "paddingRight": {
+               "magnitude": 4.5,
+               "unit": "PT"
+              },
+              "contentAlignment": "TOP"
+             }
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "startIndex": 211,
+        "endIndex": 216,
+        "paragraph": {
+         "elements": [
+          {
+           "startIndex": 211,
+           "endIndex": 216,
+           "textRun": {
+            "content": "End.\n",
+            "textStyle": {
+             "weightedFontFamily": {
+              "fontFamily": "Google Sans",
+              "weight": 400
+             },
+             "fontSize": {
+              "magnitude": 10,
+              "unit": "PT"
+             }
+            }
+           }
+          }
+         ],
+         "paragraphStyle": {
+          "namedStyleType": "NORMAL_TEXT",
+          "lineSpacing": 115,
+          "spaceBelow": {
+           "magnitude": 8,
+           "unit": "PT"
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+}
