@@ -118,13 +118,18 @@ test('render (Critic): contrast, line-height, italics, serif body, overflow, col
   p = probe(); p.height = 900; p.steps = [{ lit: 0, dimmed: 0, litOffscreen: 0, litSpan: 0 }, { lit: 2, dimmed: 3, litOffscreen: 1, litSpan: 1880 }]; has(G.gateRender(p), /step 1's lit parts span 1880px, taller than the 900px screen: draw them closer/);
   p = probe(); p.jumpsOffscreen = [[2, 5, 1]]; has(G.gateRender(p), /a jump from step 2 to step 5 leaves 1 lit part\(s\) out of view/);
   p = probe(); p.motionReducedNow = false; has(G.gateRender(p), /without prefers-reduced-motion: reduce emulated/);
+  p = probe(); p.height = 812; p.width = 375; p.mapAtLoad = { top: 900, height: 700, visiblePx: 0 }; has(G.gateRender(p), /on load only 0px of the map is on screen \(top at 900px of 812\); need 203px/);
+  p = probe(); p.height = 900; p.width = 1240; p.mapAtLoad = { top: 700, height: 1339, visiblePx: 200 }; has(G.gateRender(p), /need 540px/);
+  p = probe(); p.height = 900; p.width = 1240; p.mapAtLoad = { top: 200, height: 1339, visiblePx: 700 }; assert.ok(!G.gateRender(p).some(x => /on load/.test(x)));
   p = probe(); p.svgLabelMinPx = 13.3; assert.deepStrictEqual(G.gateRender(p), [], 'a 13px label passes');
 });
 
 test('quiz (Cold Reader): >= 7/8 answered, every evidence cell linked, no gaps, no banned rationale', () => {
   const cr = { quiz: Array.from({ length: 8 }, (_, i) => ({ q: `q${i}`, answered_from_note: i !== 3 })), undefined_terms: [], untagged_illustrative: [] };
   assert.deepStrictEqual(G.gateQuiz(cr, page), []);
-  let c = clone(cr); c.quiz[5].answered_from_note = false; has(G.gateQuiz(c, page), /6 of 8 answered/);
+  let c = clone(cr); c.quiz[5].answered_from_note = false; c.quiz[5].owner = 'peg'; has(G.gateQuiz(c, page), /6 of 8 answered .*Missed: q4 \[owner: MISSING.*; q6 \[owner: peg\]/);
+  c = clone(cr); c.claims_beyond_source = [{ claim: 'x', source: 's', owner: 'peg' }]; has(G.gateQuiz(c, page), /claim beyond its source: x \(s\) \[owner: peg\]/);
+  c = clone(cr); c.claims_beyond_source = [{ claim: 'x', source: 's', owner: 'nobody' }]; has(G.gateQuiz(c, page), /\[owner: MISSING, the Cold Reader names one of planner, art-director, hooks, builder, peg, cut\]/);
   c = clone(cr); c.undefined_terms = [{ term: 'TTL', needed_for: [4] }]; has(G.gateQuiz(c, page), /undefined term "TTL" is needed for quiz question\(s\) 5/);
   c = clone(cr); c.undefined_terms = ['TTL', { term: 'stub resolver', needed_for: [] }]; assert.deepStrictEqual(G.gateQuiz(c, page), [], 'a term no quiz answer needs is advice, not a failure');
   c = clone(cr); c.claims_beyond_source = [{ claim: 'TTL is always 300 s', source: 'RFC 1035' }]; has(G.gateQuiz(c, page), /claim beyond its source: TTL is always 300 s \(RFC 1035\)/);

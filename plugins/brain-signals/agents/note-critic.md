@@ -25,7 +25,7 @@ drafts, so a page with zero defects gets zero changes.
 `node <skill>/scripts/note-gate.js render probe-375-light.json probe-375-dark.json probe-1240-light.json probe-1240-dark.json`
 must exit 0. It counts: body contrast below 4.5:1, body line-height below 1.5, italic or
 underlined body text, a non-sans or "dyslexia" body face, text over an image, horizontal
-overflow, SVG label collisions, an SVG label rendered below 12 px, a step whose lit part is out of view (scrolled out of the map, or past the page fold), on the walk or on any jump between two steps, and a lit/dim opacity ratio below 4. Log the Lighthouse
+overflow, SVG label collisions, an SVG label rendered below 12 px, a map that is not on the first screen at load, a step whose lit part is out of view (scrolled out of the map, or past the page fold), on the walk or on any jump between two steps, and a lit/dim opacity ratio below 4. Log the Lighthouse
 accessibility score alongside; it is not a gate.
 
 ## Output

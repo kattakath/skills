@@ -47,7 +47,10 @@ summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:p
 .card b{display:block;font-family:var(--head),Inter,sans-serif;font-size:17px;margin-bottom:4px}
 .tag{font-size:13px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){[data-k]{transition:none}}
-@media(max-width:600px){svg{min-width:720px}}
+@media(max-width:600px){svg{min-width:720px}
+/* a phone shows the map first: the step caption above it pushed the whole map below the fold
+   (measured 2026-12-23 at 375x812: header 418px plus a 555px caption put the map at 987px) */
+main.band{display:flex;flex-direction:column}main.band>figure{order:-2}main.band>.now{order:-1;margin:14px 0}}
 </style>
 </head>
 <body>

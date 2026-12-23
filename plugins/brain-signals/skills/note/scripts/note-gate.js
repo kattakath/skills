@@ -208,6 +208,16 @@ function gateRender(...probes) {
       if (t.overImage) p.push(`${w}px ${pr.mode}: text over an image or texture`);
     }
     if (pr.overflowX) p.push(`${w}px ${pr.mode}: horizontal page overflow`);
+    // the whole picture at a glance: on load the map must stand on the first screen. A
+    // judgement-call bar (a real note, 2026-12-23, had its map wholly below the fold at
+    // 375x812 under a tall header): on a wide screen 60% of the map, or of the screen if the
+    // map is taller; on a phone, the map's top in the upper three quarters of the screen
+    const ml = pr.mapAtLoad;
+    if (ml && pr.height) {
+      const wide = (pr.width || 0) >= 1000;
+      const need = wide ? Math.min(0.6 * ml.height, 0.6 * pr.height) : 0.25 * pr.height;
+      if (ml.visiblePx < need) p.push(`${w}px ${pr.mode}: on load only ${ml.visiblePx}px of the map is on screen (top at ${ml.top}px of ${pr.height}); need ${Math.round(need)}px: shorten what stands above it`);
+    }
     for (const c of pr.labelCollisions || []) p.push(`${w}px ${pr.mode}: SVG labels collide: "${c[0]}" / "${c[1]}"`);
     // a wide viewBox scaled onto a phone shrinks its labels below reading size (first real
     // note, 2026-12-23: 13-unit captions rendered at about 8px at 375 px)
@@ -226,30 +236,38 @@ function gateRender(...probes) {
   return p;
 }
 
+// who fixes a cold-read failure: the Cold Reader names the role, so a fix is never routed by guess
+const OWNERS = ['planner', 'art-director', 'hooks', 'builder', 'peg', 'cut'];
+const owned = x => (x && typeof x === 'object' && OWNERS.includes(x.owner) ? x.owner : null);
+const tagOf = x => { const o = owned(x); return o ? ` [owner: ${o}]` : ` [owner: MISSING, the Cold Reader names one of ${OWNERS.join(', ')}]`; };
+
 function gateQuiz(cr, page) {
   const p = [];
   const qs = cr.quiz || [];
   if (qs.length < 5 || qs.length > 8) p.push(`${qs.length} sealed quiz questions; need 5-8`);
   const got = qs.filter(q => q.answered_from_note).length;
-  if (got < Math.ceil(qs.length * 7 / 8)) p.push(`${got} of ${qs.length} answered from the note alone; need ${Math.ceil(qs.length * 7 / 8)}`);
+  if (got < Math.ceil(qs.length * 7 / 8)) {
+    const miss = qs.map((q, i) => [q, i]).filter(([q]) => !q.answered_from_note).map(([q, i]) => `q${i + 1}${tagOf(q)}`);
+    p.push(`${got} of ${qs.length} answered from the note alone; need ${Math.ceil(qs.length * 7 / 8)}. Missed: ${miss.join('; ')}`);
+  }
   // A claim beyond its source is the error that mattered on every cold read of the first real
   // note (2, 2, 1, 0): always a failure. An undefined term fails only when a quiz answer needs
   // it ({"term", "needed_for": [quiz index]}); any other term is advice for the page's open
   // list, because a fresh reader always finds more (12, 4, 7 on three reads of one page).
-  for (const c of cr.claims_beyond_source || []) p.push(`claim beyond its source: ${typeof c === 'string' ? c : `${c.claim} (${c.source})`}`);
+  for (const c of cr.claims_beyond_source || []) p.push(`claim beyond its source: ${typeof c === 'string' ? c : `${c.claim} (${c.source})`}${tagOf(c)}`);
   for (const t of cr.undefined_terms || []) {
     const need = typeof t === 'object' && t ? (t.needed_for || []) : [];
-    if (need.length) p.push(`undefined term "${t.term}" is needed for quiz question(s) ${need.map(i => i + 1).join(', ')}`);
+    if (need.length) p.push(`undefined term "${t.term}" is needed for quiz question(s) ${need.map(i => i + 1).join(', ')}${tagOf(t)}`);
   }
-  for (const s of cr.untagged_illustrative || []) p.push(`illustrative step not tagged "illustrative": ${s}`);
+  for (const s of cr.untagged_illustrative || []) p.push(`illustrative step not tagged "illustrative": ${typeof s === 'string' ? s : s.step}${tagOf(s)}`);
   const data = (page.match(/<script type="application\/json" id="note-data">([\s\S]*?)<\/script>/) || [])[1];
   if (!data) p.push('the page carries no note-data');
   else {
     const n = JSON.parse(data);
-    for (const [i, e] of (n.evidence || []).entries()) if (!/^https?:\/\//.test(e.url || '')) p.push(`evidence cell ${i + 1} ("${e.claim}") links no source`);
+    for (const [i, e] of (n.evidence || []).entries()) if (!/^https?:\/\//.test(e.url || '')) p.push(`evidence cell ${i + 1} ("${e.claim}") links no source [owner: planner]`);
   }
   const textOnly = page.replace(/<style[\s\S]*?<\/style>/g, '');
-  for (const re of BANNED) if (re.test(textOnly)) p.push(`banned rationale on the page: ${re}`);
+  for (const re of BANNED) if (re.test(textOnly)) p.push(`banned rationale on the page: ${re} [owner: planner]`);
   return p;
 }
 
@@ -317,4 +335,4 @@ if (require.main === module) {
   console.log(`note-gate ${g}: ${problems.length ? 'FAIL' : 'PASS'}, ${problems.length} problem(s)`);
   process.exit(problems.length ? 1 : 0);
 }
-module.exports = { LEDGER_COLUMNS, gateRow, gateSpec, gateLedger, gateHooks, gatePeg, gateCut, gateDom, gateRender, gateQuiz, fill, tone, contrast };
+module.exports = { OWNERS, LEDGER_COLUMNS, gateRow, gateSpec, gateLedger, gateHooks, gatePeg, gateCut, gateDom, gateRender, gateQuiz, fill, tone, contrast };

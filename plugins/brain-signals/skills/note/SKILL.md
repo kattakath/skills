@@ -35,7 +35,7 @@ skill's absolute directory as `<skill>`, and one run directory for all the JSON 
 | 2 | Style-Ledger Art Director (`brain-signals:note-art-director`) | `skin.json`, then a ledger row | `ledger`: 3 of 5 axes differ from each of the last 6 notes, no orphan colour, a label/dash/glyph per colour, contrast ≥ 4.5:1 in both modes; with the page, the drift check |
 | 3 | Retrieval Coach (`brain-signals:note-retrieval-coach`) | `hooks.json`, 3 Tasks | `hooks`: a skippable predict prompt, 3-5 cards tied to a step's lit groups with answers in the note, 3 revisits |
 | 4 | Builder (`brain-signals:note-builder`) | the page, published | `dom` on the probe: step 0 dims nothing, each step lights ≥ 1, boxes never move, keys reach every step, reduced motion, no autoplay, 0 console errors |
-| 5 | Rendered-Defect Critic (`brain-signals:note-critic`) | a defect list, never edits | `render` on the probe at 375 and 1240 px, light and dark: contrast, line-height ≥ 1.5, no italic/underlined/serif body, no dyslexia font, no text over images, no overflow, no label collisions, SVG labels ≥ 12 px as rendered, every lit part in view (map scroll and page fold) on every step and every jump between steps, lit/dim ≥ 4 |
+| 5 | Rendered-Defect Critic (`brain-signals:note-critic`) | a defect list, never edits | `render` on the probe at 375 and 1240 px, light and dark: contrast, line-height ≥ 1.5, no italic/underlined/serif body, no dyslexia font, no text over images, no overflow, no label collisions, SVG labels ≥ 12 px as rendered, the map on the first screen at load (60% of it, or of the screen, at 1240; its top in the upper three quarters at 375), every lit part in view (map scroll and page fold) on every step and every jump between steps, lit/dim ≥ 4 |
 | 6 | Cold Reader & Claim Checker (`brain-signals:note-cold-reader`) | the sealed quiz, then `cold-read.json` | `quiz`: ≥ 7/8 answered from the page alone, every evidence cell linked, 0 claims beyond their source, 0 undefined terms a quiz answer needs, no banned rationale, illustrative steps tagged |
 | 7 | Memory Peg (`brain-signals:note-memory-peg`) | `peg.json` | `peg`: ≥ 4 mapped parts tied to cast groups, ≥ 1 break, a plain spoken version |
 | 8 | Interview Cut (`brain-signals:note-interview-cut`) | `cut.json` | `cut`: a one-sentence verdict, exactly 3 points, a proof-story slot each, drills mapped to steps, plain |
@@ -58,7 +58,7 @@ evidence row for them (`references/evidence.md` § Operator additions).
    publishes it as a private artifact, runs `assets/note-probe.js`. Gate `dom`.
 4. In parallel: the **Critic** (gate `render`), the **Cold Reader** (gate `quiz`), and the
    **Planner** re-reading the causal chain on the page.
-5. **Fix loop:** a failure goes only to the role that owns it. At most 2 rounds, then the
+5. **Fix loop:** a failure goes only to the role that owns it. A quiz failure names it: route by the `[owner: …]` on its line, never by guess. At most 2 rounds, then the
    failures go to the reader as click-to-select options. A passing page ships unchanged.
 6. **Art Director:** `ledger skin.json ledger.json page.html` (drift), then appends the row.
 7. **Retrieval Coach** creates the revisits at about 1 day, 1 week and 1 month as Google

@@ -7,6 +7,14 @@
   const svg = document.querySelector('.wrap svg');
   const groups = svg ? [...svg.querySelectorAll('[data-k]')] : [];
   const n = (window.__note && window.__note.steps) || 0;
+  // the first screen: where the map stands on load, before any step is clicked
+  scrollTo(0, 0);
+  let mapAtLoad = null;
+  if (svg) {
+    const r = (svg.closest('.wrap') || svg).getBoundingClientRect();
+    const seen = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    mapAtLoad = { top: Math.round(r.top), height: Math.round(r.height), visiblePx: Math.round(seen) };
+  }
   const steps = [];
   for (let i = 0; i < n; i++) {
     window.__note.show(i);
@@ -69,7 +77,7 @@
     if (px && (!svgLabelMinPx || px < svgLabelMinPx)) { svgLabelMinPx = px; svgLabelMinText = t.textContent.trim().slice(0, 30); }
   }
   return {
-    width: innerWidth, height: innerHeight, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
+    width: innerWidth, height: innerHeight, mapAtLoad, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
     reducedMotion: /prefers-reduced-motion/.test(css), motionReducedNow: matchMedia('(prefers-reduced-motion: reduce)').matches, jumpsOffscreen,
     hrefs: [...new Set([...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))], autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
     text, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, labelCollisions, litOpacity, dimOpacity,
