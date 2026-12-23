@@ -3,7 +3,9 @@
 Google Workspace in Claude through **one** connector, **Kattakath Workspace**: a Cloudflare
 MCP portal at `https://mcp.kattakath.com/mcp` that holds one server per Google app behind one
 sign-in page. The app list lives in `.claude-plugin/plugin.json`'s description; the tool list
-is generated (below). Nothing in this plugin can send mail: Claude drafts, you press Send.
+is generated (below). Kattakath Workspace cannot send mail: Claude drafts. Once you approve a message, Claude may send
+it through the claude.ai Gmail connector, the one foreign Google write `foreign-guard` lets through
+(operator ruling 2026-12-23); every other write by another Google connector stays denied.
 
 Install: `/plugin install kattakath-workspace@kattakath`
 

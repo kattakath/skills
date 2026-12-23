@@ -22,7 +22,7 @@ const OURS = "mcp__claude_ai_Kattakath_Workspace__";
 const WRITES = [
   [DRIVE, "create_file"], [DRIVE, "update_file"], [DRIVE, "copy_file"], [DRIVE, "trash_file"],
   [DRIVE, "share_file"], [DRIVE, "request_access"],
-  [GMAIL, "send_message"], [GMAIL, "reply"], [GMAIL, "forward"], [GMAIL, "create_draft"],
+  [GMAIL, "create_draft"],
   [GMAIL, "update_draft"], [GMAIL, "label_thread"], [GMAIL, "trash_message"], [GMAIL, "mark_thread_spam"],
   [GMAIL, "create_label"], [GMAIL, "untrash_thread"],
 ];
@@ -56,8 +56,19 @@ test("a non-Google MCP server is never touched", () => {
 test("the deny names the right Kattakath call", () => {
   assert.match(classify(DRIVE + "create_file"), /drive_create_file/);
   assert.match(classify(DRIVE + "copy_file"), /drive_copy_file/);
-  assert.match(classify(GMAIL + "send_message"), /gmail_create_draft/);
+  assert.match(classify(GMAIL + "create_draft"), /gmail_create_draft/);
   assert.match(classify(DRIVE + "share_file"), /refused by policy/);
+});
+
+test("sending mail through another Gmail connector passes (operator ruling 2026-12-23)", () => {
+  for (const t of ["send_message", "send_draft", "reply", "reply_all", "forward"]) {
+    assert.equal(classify(GMAIL + t), null, t);
+    assert.equal(classify("mcp__Gmail__" + t), null, "mcp__Gmail__" + t);
+  }
+  // only a Gmail connector's send: a Drive connector's look-alike, and Gmail's other writes, stay denied
+  assert.match(classify(DRIVE + "send_message"), /foreign-guard/);
+  assert.match(classify(GMAIL + "send_message_and_label"), /foreign-guard/);
+  assert.match(classify(GMAIL + "trash_message"), /foreign-guard/);
 });
 
 test("an unknown future write verb is refused by default", () => {
@@ -141,7 +152,7 @@ test("claude_docs=allow (the default): personal Claude Docs writes pass, outside
 test("claude_docs=allow leaves the guard on other Google connectors as it was", () => {
   withMode("allow", () => {
     assert.match(classify("mcp__claude_ai_Google_Drive__create_file"), /drive_create_file/);
-    assert.match(classify("mcp__claude_ai_Gmail__send_message"), /gmail_create_draft/);
+    assert.match(classify("mcp__claude_ai_Gmail__create_draft"), /gmail_create_draft/);
     assert.equal(classify("mcp__claude_ai_Google_Drive__read_file_content"), null);
   });
 });
