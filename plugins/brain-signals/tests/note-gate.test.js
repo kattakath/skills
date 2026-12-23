@@ -107,7 +107,9 @@ test('quiz (Cold Reader): >= 7/8 answered, every evidence cell linked, no gaps, 
   const cr = { quiz: Array.from({ length: 8 }, (_, i) => ({ q: `q${i}`, answered_from_note: i !== 3 })), undefined_terms: [], untagged_illustrative: [] };
   assert.deepStrictEqual(G.gateQuiz(cr, page), []);
   let c = clone(cr); c.quiz[5].answered_from_note = false; has(G.gateQuiz(c, page), /6 of 8 answered/);
-  c = clone(cr); c.undefined_terms = ['TTL']; has(G.gateQuiz(c, page), /undefined term .*TTL/);
+  c = clone(cr); c.undefined_terms = [{ term: 'TTL', needed_for: [4] }]; has(G.gateQuiz(c, page), /undefined term "TTL" is needed for quiz question\(s\) 5/);
+  c = clone(cr); c.undefined_terms = ['TTL', { term: 'stub resolver', needed_for: [] }]; assert.deepStrictEqual(G.gateQuiz(c, page), [], 'a term no quiz answer needs is advice, not a failure');
+  c = clone(cr); c.claims_beyond_source = [{ claim: 'TTL is always 300 s', source: 'RFC 1035' }]; has(G.gateQuiz(c, page), /claim beyond its source: TTL is always 300 s \(RFC 1035\)/);
   c = clone(cr); c.untagged_illustrative = ['step 2']; has(G.gateQuiz(c, page), /not tagged "illustrative"/);
   has(G.gateQuiz(cr, page.replace('"https://www.rfc-editor.org/rfc/rfc1035"', '""')), /links no source/);
   has(G.gateQuiz(cr, page.replace('</main>', '<p>Built for a visual learner.</p></main>')), /banned rationale/);
