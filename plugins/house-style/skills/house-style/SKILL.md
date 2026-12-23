@@ -113,7 +113,7 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   2. `python3 -I scripts/doc_style.py doc.json > batch.json`. For every run of code-block
      paragraphs it sets `weightedFontFamily` **JetBrains Mono, weight 400** and `lineSpacing`
      **100**. Measured on screen: the font alone aligns the columns, both together draw solid
-     boxes. It prints the block count to stderr; 0 means there is nothing to send.
+     boxes. It prints the counts and the request total to stderr; `-> 0 request(s)` means there is nothing to send.
   3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
      kattakath-workspace's write-guard asks for this call (C17): approve it.
