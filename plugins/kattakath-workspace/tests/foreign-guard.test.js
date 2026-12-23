@@ -110,19 +110,56 @@ function withSetting(v, fn) {
   }
 }
 
-test("Claude Docs writes are denied outside an employer project and name the Kattakath route", () => {
+/** Run fn with CLAUDE_PLUGIN_OPTION_CLAUDE_DOCS set to v (undefined = unset), then restore. */
+function withMode(v, fn) {
+  const key = "CLAUDE_PLUGIN_OPTION_CLAUDE_DOCS";
+  const saved = process.env[key];
+  if (v === undefined) delete process.env[key];
+  else process.env[key] = v;
+  try {
+    fn();
+  } finally {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  }
+}
+
+test("claude_docs mode: unset and 'allow' allow; 'employer' and any typo fall back to employer (fail closed)", () => {
+  const { claudeDocsMode } = require(GUARD);
+  withMode(undefined, () => assert.equal(claudeDocsMode(), "allow"));
+  withMode("", () => assert.equal(claudeDocsMode(), "allow"));
+  withMode(" Allow ", () => assert.equal(claudeDocsMode(), "allow"));
+  withMode("employer", () => assert.equal(claudeDocsMode(), "employer"));
+  withMode("alow", () => assert.equal(claudeDocsMode(), "employer"));
+});
+
+test("claude_docs=allow (the default): personal Claude Docs writes pass, outside an employer project too", () => {
+  for (const t of ["batch", "create", "update", "delete"]) assert.equal(classify(CDOCS + t, { claudeDocs: "allow", employer: () => false }), null);
+  withMode(undefined, () => assert.equal(classify(CDOCS + "batch"), null, "unset setting: allowed"));
+});
+
+test("claude_docs=allow leaves the guard on other Google connectors as it was", () => {
+  withMode("allow", () => {
+    assert.match(classify("mcp__claude_ai_Google_Drive__create_file"), /drive_create_file/);
+    assert.match(classify("mcp__claude_ai_Gmail__send_message"), /gmail_create_draft/);
+    assert.equal(classify("mcp__claude_ai_Google_Drive__read_file_content"), null);
+  });
+});
+
+test("claude_docs=employer: writes are denied outside an employer project and name the Kattakath route", () => {
   for (const t of ["batch", "create", "update", "delete"]) {
-    const r = classify(CDOCS + t, { employer: () => false });
+    const r = classify(CDOCS + t, { claudeDocs: "employer", employer: () => false });
     assert.ok(r, `${t} must be denied`);
     assert.match(r, /drive_create_file/);
     assert.match(r, /employer/);
+    assert.match(r, /claude_docs/);
   }
-  assert.ok(classify(CDOCS + "create"), "no employer context means personal: denied");
+  withMode("employer", () => assert.ok(classify(CDOCS + "create"), "no employer context means personal: denied"));
 });
 
-test("Claude Docs reads stay allowed; writes pass only in an employer project", () => {
-  for (const t of ["read", "query", "guide", "export"]) assert.equal(classify(CDOCS + t, { employer: () => false }), null);
-  for (const t of ["batch", "create", "update"]) assert.equal(classify(CDOCS + t, { employer: () => true }), null);
+test("claude_docs=employer: reads stay allowed; writes pass only in an employer project", () => {
+  for (const t of ["read", "query", "guide", "export"]) assert.equal(classify(CDOCS + t, { claudeDocs: "employer", employer: () => false }), null);
+  for (const t of ["batch", "create", "update"]) assert.equal(classify(CDOCS + t, { claudeDocs: "employer", employer: () => true }), null);
 });
 
 test("isEmployer: an unset setting, no cwd or no repo is never employer (fail closed)", () => {
