@@ -181,128 +181,138 @@ hooks = json.loads((HERE.parent / "hooks" / "hooks.json").read_text(encoding="ut
 h = hooks["hooks"]["PreToolUse"][0]
 check(h["matcher"] == "^mcp__.+__drive_create_file$" and h["hooks"][0]["onFailure"] == "block" and h["hooks"][0]["args"][0].endswith("/doc-gate.py"), "hooks.json: drive_create_file, onFailure block, runs doc-gate.py")
 
-# ---- doc_style.py: the post-import code-block styling batch -----------------------------
+# ---- doc_style.py: the gdoc profile (style.json), one batch, and the --check read-back --------
+# Fixtures (tests/fixtures/build_gdoc.py, placeholder text): read-doc-benchmark.json carries the
+# benchmark Doc's measured styles as literals; read-doc-import.json is the import's shape (U+E907
+# code markers, borderless tables, a details table with an empty first row, inline code).
+import copy  # noqa: E402
 STYLE_PY = SKILL / "scripts" / "doc_style.py"
-r = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(FIX / "read-doc.json")], capture_output=True, text=True)
+PROFILE_PY = SKILL / "scripts" / "doc_profile.py"
+BENCH, IMPORT, MARKERS = FIX / "read-doc-benchmark.json", FIX / "read-doc-import.json", FIX / "read-doc-markers.json"
+
+
+def style_run(*a, inp=None):
+    return subprocess.run([sys.executable, "-I", str(STYLE_PY), *a], input=inp, capture_output=True, text=True)
+
+
+r = subprocess.run([sys.executable, "-I", str(PROFILE_PY), str(BENCH), "--diff"], capture_output=True, text=True)
+check(r.returncode == 0 and "matches" in r.stderr, "doc_profile: the benchmark fixture's measured styles == style.json gdoc (no drift)")
+G = STYLE["gdoc"]
+check(G["heading_1"]["color"] == "primary" and G["heading_2"]["color"] == "primary" and G["heading_3"]["color"] == "000000",
+      "gdoc: H1/H2 take primary by key (one source), H3 the benchmark's effective black")
+check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "border")}
+              for role in G.values() for v in (role.values() if isinstance(role, dict) else [])),
+      "gdoc: no hex copies a top-level colour; roles name the key")
+check("categories" not in STYLE, "style.json: the 2.8 categories palette is retired")
+
+r = style_run(str(IMPORT))
 out = json.loads(r.stdout) if r.returncode == 0 else {}
 reqs = out.get("requests", [])
-ranges = [(q["updateTextStyle"]["range"]["startIndex"], q["updateTextStyle"]["range"]["endIndex"]) for q in reqs if "updateTextStyle" in q]
-check(r.returncode == 0 and "2 code block(s) -> 4 request(s)" in r.stderr, "doc_style: runs under -I, 2 blocks -> 4 requests")
-check(ranges == [(17, 43), (68, 81)], "doc_style: consecutive code paragraphs merge from the first code run; a mixed inline-code paragraph is left alone")
-check(all(q["updateTextStyle"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "JetBrains Mono", "weight": 400}
-          and q["updateTextStyle"]["fields"] == "weightedFontFamily" for q in reqs if "updateTextStyle" in q),
-      "doc_style: the family always carries weight 400 (a bare family erases bold)")
-check(all(q["updateParagraphStyle"]["paragraphStyle"] == {"lineSpacing": 100} for q in reqs if "updateParagraphStyle" in q),
-      "doc_style: lineSpacing 100 on every block")
-check(out.get("documentId") == "DOC-ID-EXAMPLE" and out.get("writeControl") == {"requiredRevisionId": "REV-EXAMPLE"},
-      "doc_style: documentId and requiredRevisionId come from the read")
-bare = json.dumps(json.loads((FIX / "read-doc.json").read_text(encoding="utf-8"))["content"])
-r2 = subprocess.run([sys.executable, "-I", str(STYLE_PY), "-"], input=bare, capture_output=True, text=True)
-check(r2.returncode == 0 and json.loads(r2.stdout)["requests"] == reqs, "doc_style: a bare documents.get (no connector wrapper) reads the same, from stdin")
-
-# ---- doc_style.py --heading-colors: categorical heading colours, same batch ---------------
-def luminance(h):
-    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-
-
-cats = STYLE["categories"]
-check(len(cats) >= 5, "style.json: at least 5 named categories")
-for name, h in cats.items():  # WCAG 2.x relative luminance; white has L = 1
-    ratio = 1.05 / (luminance(h) + 0.05)
-    check(ratio >= 4.5, f"style.json categories.{name} #{h}: {ratio:.2f}:1 on white, WCAG AA needs 4.5")
-check(len(set(cats.values()) | {STYLE["primary"]}) == len(cats) + 1, "style.json: categories are distinct and none copies primary")
-
-HFIX = FIX / "read-doc-headings.json"
-tmp = pathlib.Path(tempfile.mkdtemp())
-
-
-def colours(mapping):
-    p = tmp / "map.json"
-    p.write_text(json.dumps(mapping), encoding="utf-8")
-    return subprocess.run([sys.executable, "-I", str(STYLE_PY), str(HFIX), "--heading-colors", str(p)], capture_output=True, text=True)
-
-
-base = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(HFIX)], capture_output=True, text=True)
-r = colours({"Agent: What Runs": "green", "box: where it runs": "red"})  # the 2nd is the source spelling, Title-Cased
-out = json.loads(r.stdout) if r.returncode == 0 else {}
-hreqs = [q for q in out.get("requests", []) if "foregroundColor" in q.get("updateTextStyle", {}).get("textStyle", {})]
-check(r.returncode == 0 and "1 code block(s), 2 heading(s) coloured -> 4 request(s)" in r.stderr, "heading-colors: 1 code block + 2 headings -> 4 requests")
-check(out.get("requests", [])[:2] == json.loads(base.stdout)["requests"], "heading-colors: the code-block requests come first, unchanged, in the same batch")
-check([q["updateTextStyle"]["range"] for q in hreqs] == [{"startIndex": 13, "endIndex": 29, "tabId": "t.0"}, {"startIndex": 40, "endIndex": 58, "tabId": "t.0"}],
-      "heading-colors: one range per mapped heading (multi-run heading included), newline excluded, tabId kept")
-check(all(q["updateTextStyle"]["fields"] == "foregroundColor" and list(q["updateTextStyle"]["textStyle"]) == ["foregroundColor"] for q in hreqs),
-      "heading-colors: foregroundColor only, no font field (a bare family erases bold)")
-g = hreqs[0]["updateTextStyle"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] if hreqs else {}
-check(g == {"red": 0x14 / 255, "green": 0x6C / 255, "blue": 0x2E / 255}, "heading-colors: the colour is style.json's hex as 0-1 rgbColor")
-check(out.get("writeControl") == {"requiredRevisionId": "REV-HEADINGS"}, "heading-colors: requiredRevisionId unchanged")
-r = colours({"Agent: What Runs": "chartreuse"})
-check(r.returncode == 1 and r.stdout == "" and "unknown category key 'chartreuse'" in r.stderr and "green" in r.stderr, "heading-colors: an unknown key fails, names the palette, writes nothing")
-r = colours({"Agent: What Runs": "green", "Agent: What Run": "green"})
-check(r.returncode == 1 and r.stdout == "" and "'Agent: What Run' matches no heading" in r.stderr, "heading-colors: a map entry matching no heading fails (no silent uncoloured Doc)")
-r = colours({"Box: body": "red"})
-check(r.returncode == 1 and "matches no heading" in r.stderr, "heading-colors: body text that looks like a heading is not a heading")
-r = colours(["green"])
-check(r.returncode == 1 and r.stdout == "", "heading-colors: a map that is not an object fails")
-check(base.returncode == 0 and "heading" not in base.stderr, "doc_style without --heading-colors: unchanged output and message")
-
-# ---- doc_style.py: Docs' U+E907 code-block markers, and the --check read-back ---------------
-# read-doc-markers.json has the SHAPE of a real read (2026-12-23), placeholder text: a block's
-# first paragraph opens with a fontless U+E907 run, and a marker paragraph closes it. 2.8.1
-# counted that run, skipped every first line, and nothing noticed (doc_check skips code fonts).
-import copy  # noqa: E402
-MFIX = FIX / "read-doc-markers.json"
-mdoc = json.loads(MFIX.read_text(encoding="utf-8"))["content"]
-paras = mdoc["tabs"][0]["documentTab"]["body"]["content"]
-check(all(sum(len(e["textRun"]["content"]) for e in p["paragraph"]["elements"]) == p["endIndex"] - p["startIndex"] for p in paras),
-      "markers fixture: every paragraph's text length equals its index span")
-r = subprocess.run([sys.executable, "-I", str(STYLE_PY), str(MFIX)], capture_output=True, text=True)
-mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
-fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q]
-check([(g["startIndex"], g["endIndex"]) for g in fonts] == [(27, 54), (69, 128)],
-      "markers: each block's range starts at its first code run (after the marker) and covers the first line")
+check(r.returncode == 0 and "-> " in r.stderr and out.get("writeControl") == {"requiredRevisionId": "REV-DOC-IMPORT"},
+      "doc_style: runs under -I; requiredRevisionId from the read")
+ts_reqs = [q["updateTextStyle"] for q in reqs if "updateTextStyle" in q]
+check(all("*" not in q["fields"] for k in ("updateTextStyle", "updateParagraphStyle", "updateTableCellStyle") for q in [x[k] for x in reqs if k in x]),
+      "doc_style: no request uses fields '*'")
+check(all("weight" in q["textStyle"]["weightedFontFamily"] for q in ts_reqs if "weightedFontFamily" in q["textStyle"]),
+      "doc_style: every font family carries its weight (a bare family erases bold)")
+check(not any("bold" in q["fields"].split(",") for q in ts_reqs if q["textStyle"].get("fontSize", {}).get("magnitude") == G["body"]["size"]),
+      "doc_style: prose bold is never touched (bold is the author's)")
 
 
 def apply(doc, reqs):
-    """A model of documents.batchUpdate for these two request types: a font on every run inside
-    the range, lineSpacing on every paragraph the range overlaps."""
+    """A model of documents.batchUpdate for the request types doc_style emits. A field named in
+    `fields` but absent from the style is CLEARED, as the API documents."""
     doc = copy.deepcopy(doc)
-    for p in doc["tabs"][0]["documentTab"]["body"]["content"]:
-        for q in reqs:
-            if "updateTextStyle" in q and "weightedFontFamily" in q["updateTextStyle"]["textStyle"]:
-                g = q["updateTextStyle"]["range"]
-                for e in p["paragraph"]["elements"]:
-                    if g["startIndex"] <= e["startIndex"] and e["endIndex"] <= g["endIndex"]:
-                        e["textRun"]["textStyle"]["weightedFontFamily"] = q["updateTextStyle"]["textStyle"]["weightedFontFamily"]
-            if "updateParagraphStyle" in q:
-                g = q["updateParagraphStyle"]["range"]
+    body = doc["tabs"][0]["documentTab"]["body"]["content"]
+
+    def paras():
+        for el in body:
+            if "paragraph" in el:
+                yield el
+            for row in (el.get("table") or {}).get("tableRows", []):
+                for cell in row["tableCells"]:
+                    yield from (p for p in cell["content"] if "paragraph" in p)
+
+    def setf(target, style, fields):
+        for f in fields.split(","):
+            if f in style:
+                target[f] = copy.deepcopy(style[f])
+            else:
+                target.pop(f, None)
+
+    for q in reqs:
+        if "updateParagraphStyle" in q:
+            u = q["updateParagraphStyle"]; g = u["range"]
+            for p in paras():
                 if g["startIndex"] < p["endIndex"] and p["startIndex"] < g["endIndex"]:
-                    p["paragraph"]["paragraphStyle"]["lineSpacing"] = 100
+                    setf(p["paragraph"]["paragraphStyle"], u["paragraphStyle"], u["fields"])
+        elif "updateTextStyle" in q:
+            u = q["updateTextStyle"]; g = u["range"]
+            for p in paras():
+                for e in p["paragraph"]["elements"]:
+                    if "textRun" in e and g["startIndex"] <= e["startIndex"] and e["endIndex"] <= g["endIndex"]:
+                        setf(e["textRun"].setdefault("textStyle", {}), u["textStyle"], u["fields"])
+        elif "updateTableCellStyle" in q:
+            u = q["updateTableCellStyle"]
+            loc = u.get("tableStartLocation") or u["tableRange"]["tableCellLocation"]["tableStartLocation"]
+            t = next(el["table"] for el in body if el.get("startIndex") == loc["index"] and "table" in el)
+            tr = u.get("tableRange")
+            for ri, row in enumerate(t["tableRows"]):
+                for ci, cell in enumerate(row["tableCells"]):
+                    if tr:
+                        r0, c0 = tr["tableCellLocation"]["rowIndex"], tr["tableCellLocation"]["columnIndex"]
+                        if not (r0 <= ri < r0 + tr["rowSpan"] and c0 <= ci < c0 + tr["columnSpan"]):
+                            continue
+                    setf(cell.setdefault("tableCellStyle", {}), u["tableCellStyle"], u["fields"])
     return doc
 
 
-def readback(doc):
-    return subprocess.run([sys.executable, "-I", str(STYLE_PY), "--check", "-"], input=json.dumps({"content": doc}), capture_output=True, text=True)
+imp = json.loads(IMPORT.read_text(encoding="utf-8"))["content"]
+styled = apply(imp, reqs)
+r = style_run("--check", "-", inp=json.dumps({"content": styled}))
+check(r.returncode == 0 and "PASS" in r.stderr and "0 problem(s)" in r.stderr, "--check: the import with the batch applied passes the whole profile")
+r = style_run("--check", str(IMPORT))
+check(r.returncode == 1 and "FAIL" in r.stderr, "--check: the raw import fails")
+for want, label in [(r"heading_3 run colour is 6750A4, profile says 000000", "a 2.8 heading colour is a difference"),
+                    (r"heading_1 spaceAbove is 20, profile says 0", "a value inherited from the import's named style is a difference"),
+                    (r"body run font is \('Arial', 400\)", "the import's inherited Arial is a difference"),
+                    (r"code run font is \('Roboto Mono', 400\)", "Roboto Mono code is a difference"),
+                    (r"link colour is 1155CC, profile says 0000EE", "the import's link colour is a difference"),
+                    (r"cell\(0,0\) borderTop is \(None, None, None\)", "a borderless cell is a difference"),
+                    (r"cell\(0,0\) fill is None, profile says E8F0FE", "an untinted header row is a difference")]:
+    check(re.search(want, r.stderr) is not None, f"--check: {label}")
+bp = [p for p in styled["tabs"][0]["documentTab"]["body"]["content"] if "paragraph" in p]
+h3 = next(p for p in bp if p["paragraph"]["paragraphStyle"].get("namedStyleType") == "HEADING_3")
+check(h3["paragraph"]["elements"][0]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] == {"red": 0, "green": 0, "blue": 0}
+      and h3["paragraph"]["paragraphStyle"]["spaceAbove"] == {"magnitude": 14, "unit": "PT"},
+      "doc_style: values are sent explicitly (black H3, not a clear that falls back to the import's grey named style)")
+prose = bp[1]["paragraph"]["elements"]
+check(prose[1]["textRun"]["textStyle"].get("bold") is True, "doc_style: inline bold survives the prose restyle")
+pts = prose[5]["textRun"]["textStyle"]
+check(pts["weightedFontFamily"]["fontFamily"] == "JetBrains Mono" and pts["fontSize"]["magnitude"] == G["body"]["size"]
+      and pts["foregroundColor"]["color"]["rgbColor"] == {"red": 0, "green": 0, "blue": 0},
+      "doc_style: inline code becomes the mono family at the prose size, its green replaced by the text colour")
+check(prose[3]["textRun"]["textStyle"].get("underline") is True and prose[3]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["blue"] == 0xEE / 255,
+      "doc_style: a link gets the link colour and underline after the prose clear")
+tbls = [el for el in styled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el]
+det = tbls[1]["table"]["tableRows"]
+check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"] and "backgroundColor" in det[1]["tableCells"][0]["tableCellStyle"]
+      and "backgroundColor" not in det[1]["tableCells"][1]["tableCellStyle"], "doc_style: a details table (empty first row) tints its label column, not its header")
+mark = [p for p in bp if "" in p["paragraph"]["elements"][0]["textRun"]["content"]]
+check(mark and "weightedFontFamily" not in mark[0]["paragraph"]["elements"][0]["textRun"]["textStyle"],
+      "doc_style: the U+E907 marker run is never restyled")
+r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
+check(r.returncode == 0 and "ignored" in r.stderr and json.loads(r.stdout)["requests"] == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
 
-
-r = readback(apply(mdoc, mreqs))
-check(r.returncode == 0 and "PASS: 2 code block(s), 0 problem(s)" in r.stderr, "--check: the batch applied in full passes, both blocks counted")
-r = readback(mdoc)
-check(r.returncode == 1 and "FAIL: 2 code block(s)" in r.stderr and "[27,36) code run is Roboto Mono 400" in r.stderr,
-      "--check: an unstyled Doc fails and names the run")
-# The 2026-12-23 failure: block 1 styled from its 2nd line, block 2 not at all (font request ignored)
-partial = apply(mdoc, [{"updateTextStyle": {"range": {"startIndex": 36, "endIndex": 54}, "textStyle": {"weightedFontFamily": {"fontFamily": "JetBrains Mono", "weight": 400}}}},
-                       {"updateParagraphStyle": {"range": {"startIndex": 36, "endIndex": 54}}},
-                       {"updateParagraphStyle": {"range": {"startIndex": 84, "endIndex": 128}}}])
-r = readback(partial)
-check(r.returncode == 1 and "[27,36) code run is Roboto Mono" in r.stderr and "[69,84) code run is Roboto Mono" in r.stderr
-      and "[36,45)" not in r.stderr and "[26,36) code paragraph lineSpacing is default" in r.stderr,
-      "--check: the partial styling of 2026-12-23 fails on exactly the missed runs and paragraphs")
-r = readback({"documentId": "x", "body": {"content": [{"startIndex": 1, "endIndex": 6, "paragraph": {"elements": [
-    {"startIndex": 1, "endIndex": 6, "textRun": {"content": "text\n", "textStyle": {}}}], "paragraphStyle": {}}}]}})
-check(r.returncode == 0 and "NOTHING CHECKED: 0 code block(s)" in r.stderr, "--check: a Doc with no code blocks says nothing was checked, not PASS")
-shutil.rmtree(tmp)
+# markers fixture: each code block's first line (after the fontless U+E907 run) is styled
+r = style_run(str(MARKERS))
+mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+code_fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") == "JetBrains Mono"
+              and q["updateTextStyle"]["textStyle"].get("fontSize", {}).get("magnitude") == G["code"]["size"]]
+check([(g["startIndex"], g["endIndex"]) for g in code_fonts] == [(27, 54), (69, 128)], "markers: each code range starts after the marker and covers the first line")
+r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"content": []},
+                                              "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
+check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")
 
 # ---- doc_md: angle-bracket lint, --prepare, --meta ---------------------------------------
 from doc_md import angle_tokens, check as md_check  # noqa: E402

@@ -63,21 +63,20 @@ keeping a copy.
   The check and the revise script came from agentic-jobseek (`doc-render-check.py`,
   `doc-replace.py`), where an old Doc had twice been trashed before its replacement existed
   and the Markdown read had reported defects the Doc did not have.
-- **Code-block styling** (2026-12-22): `docs_read_doc` and `docs_update_doc` both work on a
-  Doc the connector made. `doc_style.py` builds the one batch (JetBrains Mono 400 and
-  `lineSpacing` 100 on every code block, guarded by the read's `requiredRevisionId`); the
-  agent makes the two calls. Headings and body keep Google's import styles, so the PDF is
-  still the fully styled output.
-- **Code-block read-back** (2026-12-23): `doc_style.py --check after.json` fails unless
-  every run between Docs' `U+E907` code-block markers is JetBrains Mono 400 with
-  `lineSpacing` 100. It exists because 2.8.1 skipped each block's first line (it counted the
-  fontless marker run), and because one live `docs_update_doc` ignored a block's font request
-  without an error (cause unknown, not reproduced). `doc_check.py` skips code fonts.
-- **Heading colours** (2026-12-23, Doc only): `doc_style.py doc.json --heading-colors
-  map.json` adds one `foregroundColor`-only `updateTextStyle` per mapped heading to the same
-  batch. `map.json` is `{"heading text": "category key"}`; the keys are style.json's
-  `categories`, six colours at 6.28 to 6.54:1 on white (WCAG AA needs 4.5), asserted in
-  `tests/gate_test.py`. An unknown key, or an entry that matches no heading, exits 1.
+- **The Doc profile** (2.10.0, 2026-12-23): `docs_read_doc` and `docs_update_doc` both work
+  on a Doc the connector made. `doc_style.py` builds ONE batch that restyles the whole
+  imported Doc to style.json's `gdoc` section (headings, body, bullets, code, tables, links),
+  guarded by the read's `requiredRevisionId`, and `doc_style.py --check after.json` reads it
+  back and fails on any difference. `gdoc` is measured from the operator's benchmark Doc by
+  `doc_profile.py` (per-role mode of the effective values); the benchmark never enters the
+  repo, and a synthetic fixture with its styles keeps style.json in step. Page numbers stay
+  a gap (the API cannot insert the field).
+- **Two traps it encodes:** Docs opens every code block's first paragraph with a fontless
+  `U+E907` marker run (2.8.1 counted it and skipped every first line), and an unset field
+  falls back to the import's named styles, which differ from the benchmark's (grey H3, 20 pt
+  above H1), so every value is sent explicitly. `doc_check.py` reads text, not styles.
+- **Retired:** the 2.8 `--heading-colors` map and its `categories` palette (operator ruling
+  2026-12-23: headings always take the benchmark blue). The flag is ignored with a note.
 - **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
   nothing else; every diagram character comes from one font at one width; no table that fits
   on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).
