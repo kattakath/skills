@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- note-shell 1: the FIXED grammar of a /note page. Extracted from two stepped diagram pages
+     (structure only: no text, rows or labels of theirs). The Builder replaces the five {{...}}
+     slots and nothing else; everything outside them is the shell the DOM gate checks. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+{{HEAD_FONT_LINK}}
+<style>
+/* SKIN: the Art Director's 5 axes land here as variables only (palette, heading face, motif). */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10161a);--ink:light-dark(#10161a,#e8eef1);--card:light-dark(#f3f6f8,#18222a);--zone:light-dark(#e6edf1,#141d24);--mute:light-dark(#4f5f68,#a3b3bc);--hot:#d6336c;--line:light-dark(#d5dde2,#26323a);--head:Inter;--dash:7 5}
+/*{{SKIN_CSS}}*/
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* SHELL: fixed in every note. */
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,4vw,48px);padding-inline:max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:var(--head),Inter,sans-serif;font-weight:700;line-height:1.1;margin:0 0 12px}
+h1{font-size:clamp(30px,4.8vw,46px)}h2{font-size:clamp(22px,3vw,30px);margin-top:28px}
+p{max-width:70ch;margin:0 0 12px}.lead{font-size:18px}
+nav.steps{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 10px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 14px;border-radius:999px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.now{background:var(--card);border-left:6px solid var(--hot);padding:14px 18px;border-radius:8px;margin-bottom:14px}
+.now b{display:block;font:700 20px/1.25 var(--head),Inter,sans-serif}.now ul{margin:6px 0 0;padding-left:20px}
+.wrap{overflow-x:auto;background:var(--card);border-radius:14px;padding:12px}
+svg{display:block;width:100%;min-width:640px;height:auto;font-family:Inter,sans-serif}
+svg text{fill:currentColor}
+[data-k]{transition:opacity .25s}
+.focus [data-k]{opacity:.15}.focus [data-k].on{opacity:1}
+.cap{font-size:14px;color:var(--mute);margin-top:6px}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+tr.on td{background:color-mix(in srgb,var(--hot) 14%,transparent)}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+details{background:var(--card);border-radius:12px;padding:12px 16px;margin:12px 0}
+summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card b{display:block;font-family:var(--head),Inter,sans-serif;font-size:17px;margin-bottom:4px}
+.tag{font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){[data-k]{transition:none}}
+@media(max-width:600px){svg{min-width:560px}}
+</style>
+</head>
+<body>
+<header class="band">
+<h1 id="h1"></h1>
+<p class="lead" id="lead"></p>
+<nav class="steps" id="steps" aria-label="Steps"></nav>
+</header>
+<main class="band" style="padding-top:0">
+<div class="now" aria-live="polite"><b id="nt"></b><ul id="nb"></ul></div>
+<figure style="margin:0">
+<div class="wrap">
+{{SVG}}
+</div>
+<figcaption class="cap" id="cap">Pick a step: its parts stay bright and the rest fades. "Whole picture" shows everything. Keys: ← → and 0-9.</figcaption>
+</figure>
+<section id="peg" hidden><h2>Memory peg</h2><table><thead><tr><th>Peg part</th><th>Real part</th></tr></thead><tbody id="pegmap"></tbody></table>
+<p><b>Where it breaks:</b></p><ul id="pegbreaks"></ul></section>
+<section id="ev" hidden><h2>Evidence</h2><table><thead><tr><th>Claim</th><th>State</th><th>Source</th></tr></thead><tbody id="evrows"></tbody></table></section>
+<section id="open" hidden><h2>What's still open</h2><div class="grid" id="opencards"></div></section>
+<details id="predict" hidden><summary>Predict first (skippable)</summary><p id="pq"></p><button type="button" id="pa">Show the answer</button><p id="pans" hidden></p></details>
+<details id="recall" hidden><summary>Recall cards</summary><div class="grid" id="cards"></div></details>
+<details id="cut" hidden><summary>Interview cut</summary><p><b id="cutv"></b></p><ol id="cutpts"></ol><p class="tag">Drills</p><ul id="cutdrills"></ul></details>
+</main>
+<script type="application/json" id="note-data">{{NOTE_JSON}}</script>
+<script>
+{
+const N=JSON.parse(document.getElementById('note-data').textContent);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const link=(t,u)=>u?`<a href="${esc(u)}">${esc(t)}</a>`:esc(t);
+$('h1').textContent=N.h1;$('lead').textContent=N.lead||'';
+const S=[{n:'Whole picture',t:N.whole?.title||'The whole picture',b:N.whole?.bullets||[],k:[]},...(N.steps||[]).map((s,i)=>({n:`${i+1} · ${s.label}`,t:s.title,b:s.chunks,k:s.lights,ev:s.evidence}))];
+const map=document.querySelector('.wrap svg'),bar=$('steps');
+bar.innerHTML=S.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="false">${esc(s.n)}</button>`).join('');
+bar.hidden=S.length<2;
+if(N.evidence?.length){$('ev').hidden=false;$('evrows').innerHTML=N.evidence.map((r,i)=>`<tr data-e="${i}"><td>${esc(r.claim)}</td><td>${esc(r.state)}</td><td>${link(r.source,r.url)}</td></tr>`).join('')}
+if(N.open?.length){$('open').hidden=false;$('opencards').innerHTML=N.open.map(o=>`<div class="card"><b>${esc(o.title)}</b>${esc(o.text)}</div>`).join('')}
+if(N.peg){$('peg').hidden=false;$('pegmap').innerHTML=N.peg.map.map(m=>`<tr><td>${esc(m.peg)}</td><td>${esc(m.real)}</td></tr>`).join('');$('pegbreaks').innerHTML=N.peg.breaks.map(b=>`<li>${esc(b)}</li>`).join('')}
+if(N.predict){$('predict').hidden=false;$('pq').textContent=N.predict.q;$('pans').textContent=N.predict.a;$('pa').onclick=()=>{$('pans').hidden=false}}
+if(N.cards?.length){$('recall').hidden=false;$('cards').innerHTML=N.cards.map(c=>`<details class="card"><summary>${esc(c.q)}</summary>${esc(c.a)}</details>`).join('')}
+if(N.cut){$('cut').hidden=false;$('cutv').textContent=N.cut.verdict;$('cutpts').innerHTML=N.cut.points.map(p=>`<li>${esc(p.point)} <span class="tag">Proof: ${esc(p.slot)}</span></li>`).join('');$('cutdrills').innerHTML=N.cut.drills.map(d=>`<li>${esc(d.q)}</li>`).join('')}
+let cur=0;
+function show(i){cur=(i+S.length)%S.length;const s=S[cur];
+ if(map){map.classList.toggle('focus',s.k.length>0);map.querySelectorAll('[data-k]').forEach(g=>g.classList.toggle('on',s.k.includes(g.dataset.k)))}
+ bar.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===cur)));
+ document.querySelectorAll('#evrows tr').forEach(r=>r.classList.toggle('on',(s.ev||[]).includes(+r.dataset.e)));
+ $('nt').textContent=s.t;$('nb').innerHTML=(s.b||[]).map(x=>`<li>${esc(x)}</li>`).join('')}
+bar.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')show(cur+1);else if(e.key==='ArrowLeft')show(cur-1);else if(/^[0-9]$/.test(e.key)&&+e.key<S.length)show(+e.key)});
+window.__note={steps:S.length,show};
+show(0);
+}
+</script>
+</body>
+</html>

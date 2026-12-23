@@ -1,0 +1,14 @@
+{
+  "concept": "recursive name lookup",
+  "tone": "plain",
+  "peg": "Asking for directions in a town you do not know",
+  "map": [
+    {"peg": "Your own memory of the street", "real": "the local cache", "group": "cache"},
+    {"peg": "The hotel concierge who goes and asks for you", "real": "the resolver", "group": "resolver"},
+    {"peg": "The town map at the station", "real": "the root servers", "group": "root"},
+    {"peg": "The shopkeeper on that street", "real": "the authoritative server", "group": "auth"}
+  ],
+  "breaks": ["The concierge forgets nothing until a timer runs out; a person forgets at random."],
+  "spoken": "A lookup checks the local cache, then a resolver walks the tree from the root down to the authoritative server and caches the answer for its time to live.",
+  "spoken_tone": "plain"
+}

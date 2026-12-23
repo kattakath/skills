@@ -1,0 +1,9 @@
+{
+  "predict": {"q": "On a cache miss, which part lights up next?", "a": "The resolver.", "skippable": true},
+  "cards": [
+    {"q": "What ends a lookup early?", "a": "A cache hit.", "step": 2, "lights": ["cache"], "answer_from": "A hit ends the lookup here"},
+    {"q": "Who climbs the tree for the laptop?", "a": "The resolver.", "step": 3, "lights": ["resolver"], "answer_from": "It climbs on the laptop's behalf"},
+    {"q": "What does the root give back?", "a": "A referral, not the answer.", "step": 4, "lights": ["root"], "answer_from": "It names who knows the next label"}
+  ],
+  "revisits": [{"due": "+1d"}, {"due": "+1w"}, {"due": "+1m"}]
+}

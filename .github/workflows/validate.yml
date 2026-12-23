@@ -474,6 +474,11 @@ jobs:
       - name: brain-signals diagram-gate cases
         run: node --test plugins/brain-signals/tests/diagram-gate.test.js
 
+      # /note: every role's gate on a synthetic fixture (pass, plus one targeted break each),
+      # the shell's purity and slots, the tone dial's fallback, and the 8 agents' wiring.
+      - name: brain-signals note gates
+        run: node --test plugins/brain-signals/tests/note-gate.test.js
+
       # Claude Code IGNORES frontmatter it does not recognise, so a plugin agent name that
       # does not resolve, an ignored agent key, or a drifted copy of the diagram width check
       # ships green. These static cases pin each one, plus a live width case on the pinned

@@ -1,0 +1,17 @@
+{
+  "palette": "ice teal",
+  "heading": "Space Grotesk",
+  "form": "stepper",
+  "motif": "dashed zones",
+  "frame": "journey of a request",
+  "hot": "#c2185b",
+  "dash": "7 5",
+  "modes": {
+    "light": {"bg": "#e3f2f6", "ink": "#06222e", "card": "#ffffff", "zone": "#c9e6ee", "mute": "#3d5d69", "line": "#bcd6de"},
+    "dark": {"bg": "#06222e", "ink": "#e3f2f6", "card": "#0d3342", "zone": "#0a2c3a", "mute": "#9fc3cf", "line": "#1d4757"}
+  },
+  "colors": [
+    {"hex": "#c2185b", "concept": "root", "cue": "dash"},
+    {"hex": "#00796b", "concept": "cache", "cue": "label"}
+  ]
+}

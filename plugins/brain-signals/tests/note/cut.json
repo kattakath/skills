@@ -1,0 +1,13 @@
+{
+  "tone": "plain",
+  "verdict": "Name lookups are fast because almost every answer comes from a cache.",
+  "points": [
+    {"point": "The local cache ends most lookups.", "slot": "[your story: a time a cache hid or caused a fault]"},
+    {"point": "A miss costs a walk down the tree.", "slot": "[your story: a latency you traced to a cold lookup]"},
+    {"point": "The time to live sets how stale an answer can be.", "slot": "[your story: a change that took effect late]"}
+  ],
+  "drills": [
+    {"q": "Say the four stops of a cold lookup in order.", "step": 5},
+    {"q": "What does the root return?", "step": 4}
+  ]
+}
