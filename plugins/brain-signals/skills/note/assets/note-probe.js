@@ -26,6 +26,14 @@
     s.litSpan = lr.length ? Math.round(Math.max(...lr.map(r => r.bottom)) - Math.min(...lr.map(r => r.top))) : 0;
     steps.push(s);
   }
+  // jumps: a reader clicks step 2 then step 5, not only 1, 2, 3. A caption of another height
+  // moves the map, so test every ordered pair (capped at 12 steps = 132 pairs)
+  const out = () => groups.filter(g => g.classList.contains('on')).filter(g => { const r = g.getBoundingClientRect(), v = (svg.closest('.wrap') || svg).getBoundingClientRect();
+    return r.right <= v.left || r.left >= v.right || r.bottom <= 0 || r.top >= innerHeight; }).length;
+  const jumpsOffscreen = [];
+  for (let i = 1; i < Math.min(n, 12); i++) for (let j = 1; j < Math.min(n, 12); j++) if (i !== j) {
+    window.__note.show(i); window.__note.show(j); const k = out(); if (k) jumpsOffscreen.push([i, j, k]);
+  }
   // keys: does ArrowRight from 0 reach every step, and does each number key land?
   const pressed = () => [...document.querySelectorAll('#steps button')].findIndex(b => b.getAttribute('aria-pressed') === 'true');
   let keysReachAll = n > 0;
@@ -62,7 +70,7 @@
   }
   return {
     width: innerWidth, height: innerHeight, svgLabelMinPx, svgLabelMinText, mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', steps, keysReachAll,
-    reducedMotion: /prefers-reduced-motion/.test(css), autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
+    reducedMotion: /prefers-reduced-motion/.test(css), motionReducedNow: matchMedia('(prefers-reduced-motion: reduce)').matches, jumpsOffscreen, autoplay: !!document.querySelector('[autoplay]') || /setInterval\(\s*\(\)\s*=>\s*show/.test(document.body.innerHTML),
     text, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1, labelCollisions, litOpacity, dimOpacity,
   };
 }
