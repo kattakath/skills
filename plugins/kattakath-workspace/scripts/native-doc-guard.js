@@ -23,6 +23,14 @@
  *   ALLOW textContent as text/markdown, text/plain or text/csv (Drive converts it); no content
  *         (an empty native Doc, Sheet, Slides or folder); any other text content type
  *
+ * G4, the root deny (operator, 2026-12-23): with the plugin's `drive_inbox` setting configured
+ * (/config; Claude Code exports it as CLAUDE_PLUGIN_OPTION_DRIVE_INBOX), a create that names no
+ * folder, a blank one or `root` would land loose at the top level of My Drive, so it is DENIED,
+ * and the reason names the inbox id to retry with. Any parent value that is blank or `root`
+ * denies, even beside a real one. Unset or blank setting: G4 is off (other installs keep the
+ * old behaviour). Folders count too: a new top-level folder is made by hand. Which folder a
+ * named parent is stays write-guard C10's question (an ask), not this guard's.
+ *
  * Keys are read at the top level only, case- and underscore-insensitively (base64_content counts),
  * as write-guard does. Contract (nix-dev-toolkit references/cli-contract.md): one stdout JSON or
  * nothing, always exit 0. hooks.json sets onFailure: block, so a crash or timeout blocks the call.
@@ -49,6 +57,51 @@ function top(args, name) {
 /** @param {unknown} v */
 const present = (v) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
 
+/** The configured inbox folder id, or "" when G4 is off. */
+const inbox = () => String(process.env.CLAUDE_PLUGIN_OPTION_DRIVE_INBOX ?? "").trim();
+
+/**
+ * G4: the parent values of a create, flattened. A list (or JSON-text list) counts item by item.
+ * @param {Record<string, unknown>} a
+ * @returns {unknown[]}
+ */
+function parents(a) {
+  /** @type {unknown[]} */
+  const out = [];
+  for (const [k, v] of Object.entries(a)) {
+    if (!k.toLowerCase().replace(/_/g, "").includes("parent")) continue;
+    let x = v;
+    if (typeof x === "string" && x.trim().startsWith("[")) {
+      try {
+        x = JSON.parse(x);
+      } catch {
+        // kept as text: a non-blank, non-root string, so write-guard C10 asks about it
+      }
+    }
+    if (Array.isArray(x)) out.push(...x);
+    else if (x !== undefined && x !== null) out.push(x);
+  }
+  return out;
+}
+
+/** @param {Record<string, unknown>} a @returns {string | null} */
+function rootReason(a) {
+  const box = inbox();
+  if (!box) return null;
+  const ps = parents(a);
+  // null and [] count as no folder (write-guard C10 drops them too); an object or a number
+  // passes on to C10, which asks about it.
+  const loose = (/** @type {unknown} */ p) =>
+    p === undefined || p === null || (Array.isArray(p) && p.length === 0) ||
+    (typeof p === "string" && (p.trim() === "" || p.trim().toLowerCase() === "root"));
+  if (ps.length && !ps.some(loose)) return null;
+  const what = ps.length ? "a blank or `root` parent" : "no parent folder";
+  return (
+    `native-doc-guard G4: this create names ${what}, so it would land loose at the top level of My Drive, refused. ` +
+    `Pass parentId "${box}" (the inbox folder, from this plugin's drive_inbox setting) or the folder it belongs in.`
+  );
+}
+
 /**
  * @param {unknown} rawArgs  the tool_input
  * @returns {string | null}  a deny reason, or null to stay silent
@@ -73,6 +126,8 @@ function classify(rawArgs) {
   const unconverted = keep === true || String(keep).toLowerCase() === "true";
   const title = present(top(a, "title")) ? String(top(a, "title")).trim() : "";
 
+  const root = rootReason(a);
+  if (root) return root;
   const office = types.find((t) => OFFICE.test(t));
   if (office) return `native-doc-guard: ${office} is a Word/Office document type, refused. ${ROUTE}`;
   if (bytes) {
@@ -113,4 +168,4 @@ if (require.main === module) {
   }
   process.exit(0);
 }
-module.exports = { classify, ROUTE };
+module.exports = { classify, ROUTE, rootReason };

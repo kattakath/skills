@@ -100,7 +100,9 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     \<Company\> \<Role\>" while line 1 is a `# <Name>` letterhead (operator ruling in that repo).
   - **Folder (`parentId`):** the caller's folder if it names one; else the identity config's
     optional `docs_parent` (`--meta` prints it, or `null`); with neither, leave it out and the
-    Doc lands in My Drive's root. No folder id belongs in a repo.
+    Doc lands in My Drive's root, unless kattakath-workspace's `drive_inbox` setting is set:
+    then its guard denies a create with no folder and names the inbox id to pass instead.
+    No folder id belongs in a repo.
   - **Measured 2026-11-28:** Drive returns `mimeType: application/vnd.google-apps.document`,
     owned by the Workspace account. Headings, tables (including the details block), the
     fenced diagram and bullets round-trip: the Doc's own Markdown export
