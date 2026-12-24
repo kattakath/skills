@@ -549,9 +549,38 @@ def check_styled(doc, mode=None):
     return counts, problems
 
 
+# One docs_update_doc call carries at most this many bytes of requests: the size the 2.12
+# showcase's 39 KB batch was sent in (3 calls, 2026-12-23). The connector's real ceiling is
+# unmeasured. Styling requests never shift an index, so ordered chunks cut from ONE read
+# equal one batch; a re-read after a partial restyle cannot be classified again (the body-wide
+# font write merges away the code markers and the mono font: 0 code paragraphs, measured).
+CHUNK_BYTES = 14 * 1024
+
+
+def _compact(o):
+    return json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+
+
+def chunks(reqs, limit=CHUNK_BYTES):
+    """The batch cut, in order, into lists whose compact JSON is at most `limit` bytes (a lone
+    request larger than that still goes, alone)."""
+    out, cur, size = [], [], 2
+    for q in reqs:
+        n = len(_compact(q).encode()) + 1
+        if cur and size + n > limit:
+            out.append(cur)
+            cur, size = [], 2
+        cur.append(q)
+        size += n
+    if cur or not out:
+        out.append(cur)
+    return out
+
+
 def main():
     args = sys.argv[1:]
-    usage = ("usage: doc_style.py [--page-mode PAGES|PAGELESS] <docs_read_doc JSON | ->\n"
+    usage = ("usage: doc_style.py [--page-mode PAGES|PAGELESS] <docs_read_doc JSON | ->   (every chunk)\n"
+             "       doc_style.py [--page-mode M] --chunk K [--revision REV] <the same read>   (one docs_update_doc argument)\n"
              "       doc_style.py --check [--page-mode PAGES|PAGELESS] <docs_read_doc JSON read AFTER the update | ->")
     mode = None
     if "--page-mode" in args:  # overrides gdoc.page.mode; pass the same value to --check
@@ -572,6 +601,22 @@ def main():
         detail = ", ".join(f"{v} {k}" for k, v in sorted(counts.items())) or "nothing"
         sys.stderr.write(f"doc_style --check: {verdict}: {detail}; {len(problems)} problem(s)\n")
         sys.exit(1 if problems else 0)
+    chunk = revision = None
+    for flag in ("--chunk", "--revision"):
+        if flag in args:
+            i = args.index(flag)
+            if i + 1 >= len(args):
+                sys.exit(usage)
+            val = args[i + 1]
+            del args[i:i + 2]
+            if flag == "--chunk":
+                if not val.isdigit():
+                    sys.exit(usage)
+                chunk = int(val)
+            else:
+                revision = val
+    if revision and chunk is None:
+        sys.exit("doc_style: --revision goes with --chunk K")
     if len(args) == 3 and args[1] == "--heading-colors":
         sys.stderr.write("doc_style: --heading-colors is ignored since 2.10.0: headings always take the benchmark profile "
                          "(H1/H2 primary blue; operator ruling 2026-12-23)\n")
@@ -581,14 +626,24 @@ def main():
     raw = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))
     doc = raw.get("content", raw)  # the connector wraps documents.get in {"content": ...}
     reqs = requests_for(doc, mode)
-    body = json.dumps({"documentId": doc.get("documentId"), "requests": reqs,
-                       "writeControl": {"requiredRevisionId": doc.get("revisionId")}}, ensure_ascii=False, separators=(",", ":"))
+    parts = chunks(reqs)
+    if chunk is not None:
+        if not 1 <= chunk <= len(parts):
+            sys.exit(f"doc_style: --chunk {chunk}: this batch has {len(parts)} chunk(s)")
+        if chunk > 1 and not revision:
+            sys.exit(f"doc_style: --chunk {chunk} needs --revision: the requiredRevisionId chunk {chunk - 1}'s reply returned")
+        sys.stdout.write(_compact({"documentId": doc.get("documentId"), "requests": parts[chunk - 1],
+                                   "writeControl": {"requiredRevisionId": revision or doc.get("revisionId")}}) + "\n")
+        sys.stderr.write(f"doc_style: chunk {chunk}/{len(parts)}, {len(parts[chunk - 1])} request(s)\n")
+        return
+    body = _compact({"documentId": doc.get("documentId"), "revisionId": doc.get("revisionId"), "chunks": parts})
     sys.stdout.write(body + "\n")
     roles = {}
     for _t, _c, _e, role, _r, _n in paragraphs(doc):
         roles[role] = roles.get(role, 0) + 1
     detail = ", ".join(f"{v} {k}" for k, v in sorted(roles.items())) or "no paragraphs"
-    sys.stderr.write(f"doc_style: {detail}, {len(tables(doc))} table(s) -> {len(reqs)} request(s), {len(body.encode()) / 1024:.1f} KB\n")
+    sys.stderr.write(f"doc_style: {detail}, {len(tables(doc))} table(s) -> {len(reqs)} request(s), {len(body.encode()) / 1024:.1f} KB, "
+                     f"{len(parts)} chunk(s): send each with --chunk K (K > 1 adds --revision <the last reply's requiredRevisionId>)\n")
 
 
 if __name__ == "__main__":

@@ -228,11 +228,19 @@ check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("p
       "gdoc: no hex copies a top-level colour; roles name the key")
 check("categories" not in STYLE, "style.json: the 2.8 categories palette is retired")
 
+def flat(stdout):
+    """Every request of doc_style's output, in order, across its chunks."""
+    return [q for c in json.loads(stdout)["chunks"] for q in c]
+
+
 r = style_run(str(IMPORT))
 out = json.loads(r.stdout) if r.returncode == 0 else {}
-reqs = out.get("requests", [])
-check(r.returncode == 0 and "-> " in r.stderr and out.get("writeControl") == {"requiredRevisionId": "REV-DOC-IMPORT"},
-      "doc_style: runs under -I; requiredRevisionId from the read")
+reqs = flat(r.stdout) if r.returncode == 0 else []
+r1 = style_run("--chunk", "1", str(IMPORT))
+one = json.loads(r1.stdout) if r1.returncode == 0 else {}
+check(r.returncode == 0 and "-> " in r.stderr and out.get("revisionId") == "REV-DOC-IMPORT" and len(out["chunks"]) == 1
+      and one.get("writeControl") == {"requiredRevisionId": "REV-DOC-IMPORT"} and one.get("requests") == reqs,
+      "doc_style: runs under -I; a small batch is one chunk; --chunk 1 is the call, requiredRevisionId from the read")
 ts_reqs = [q["updateTextStyle"] for q in reqs if "updateTextStyle" in q]
 check(all("*" not in q["fields"] for k in ("updateTextStyle", "updateParagraphStyle", "updateTableCellStyle") for q in [x[k] for x in reqs if k in x]),
       "doc_style: no request uses fields '*'")
@@ -310,7 +318,7 @@ for el in mbody:
         if e["startIndex"] == 30 and e["textRun"]["textStyle"].get("bold"):
             e["textRun"]["textStyle"] = dict(MONO_RUN)  # the author's **`bold`**
 r = style_run("-", inp=json.dumps({"content": monob}))
-mb = apply(monob, json.loads(r.stdout)["requests"]) if r.returncode == 0 else monob
+mb = apply(monob, flat(r.stdout)) if r.returncode == 0 else monob
 mruns = {e["startIndex"]: e["textRun"]["textStyle"] for el in mb["tabs"][0]["documentTab"]["body"]["content"]
          for p in ([el] if "paragraph" in el else [c for row in (el.get("table") or {}).get("tableRows", []) for cell in row["tableCells"] for c in cell["content"]])
          for e in p["paragraph"]["elements"] if "textRun" in e}
@@ -390,7 +398,7 @@ check(reqs[0] == {"updateDocumentStyle": {"documentStyle": {"documentFormat": {"
 first = [q.get("updateParagraphStyle", q.get("updateTextStyle", {})).get("range", {}) for q in reqs[1:3]]
 check([g.get("startIndex") for g in first] == [1, 1], "doc_style: the two body-wide defaults follow it; every override follows them")
 r = style_run("--page-mode", "PAGELESS", str(IMPORT))
-pl = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+pl = flat(r.stdout) if r.returncode == 0 else []
 check(pl and pl[0]["updateDocumentStyle"]["documentStyle"]["documentFormat"]["documentMode"] == "PAGELESS" and pl[1:] == reqs[1:],
       "--page-mode PAGELESS: changes only the page-mode request")
 r = style_run("--check", "-", inp=json.dumps({"content": styled}))
@@ -399,11 +407,11 @@ check(r.returncode == 0 and r2.returncode == 1 and "documentMode is PAGES, profi
       "--check: the page mode is checked (a PAGES Doc fails --page-mode PAGELESS)")
 check(style_run("--page-mode", "WIDE", str(IMPORT)).returncode != 0, "--page-mode: an unknown mode is refused")
 r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
-check(r.returncode == 0 and "ignored" in r.stderr and json.loads(r.stdout)["requests"] == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
+check(r.returncode == 0 and "ignored" in r.stderr and flat(r.stdout) == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
 
 # markers fixture: each code block's first line (after the fontless U+E907 run) is styled
 r = style_run(str(MARKERS))
-mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+mreqs = flat(r.stdout) if r.returncode == 0 else []
 code_fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") == "JetBrains Mono"
               and q["updateTextStyle"]["textStyle"].get("fontSize", {}).get("magnitude") == G["code"]["size"]]
 check([(g["startIndex"], g["endIndex"]) for g in code_fonts] == [(27, 54), (69, 128)], "markers: each code range starts after the marker and covers the first line")
@@ -462,7 +470,22 @@ check(not any(p[3] == "code" and p[2]["paragraph"]["paragraphStyle"].get("namedS
 r = style_run(str(SHOW / "read.json"))
 check(r.returncode == 0 and r.stdout == (SHOW / "batch.json").read_text(encoding="utf-8"),
       f"showcase: doc_style's batch matches batch.json (after an intended change: {REGEN})")
-sbatch = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+sbatch = flat(r.stdout) if r.returncode == 0 else []
+# chunks (3.0.0): the agent sends what doc_style prints, one chunk per call, each chained on the
+# last reply's revision; it never cuts or re-reads the batch itself
+sparts = json.loads(r.stdout)["chunks"] if r.returncode == 0 else []
+check(len(sparts) >= 3 and all(len(json.dumps(c, ensure_ascii=False, separators=(",", ":")).encode()) <= DS.CHUNK_BYTES for c in sparts),
+      f"showcase: the 39 KB batch comes as chunks of at most {DS.CHUNK_BYTES} bytes ({[len(c) for c in sparts]} requests)")
+calls = [json.loads(style_run("--chunk", str(k), *(["--revision", f"REV-REPLY-{k - 1}"] if k > 1 else []), str(SHOW / "read.json")).stdout)
+         for k in range(1, len(sparts) + 1)]
+check([c["requests"] for c in calls] == sparts and [c["writeControl"]["requiredRevisionId"] for c in calls]
+      == ["REV-SHOWCASE"] + [f"REV-REPLY-{k}" for k in range(1, len(sparts))] and all(c["documentId"] == "SHOWCASE-DOC-ID" for c in calls),
+      "doc_style --chunk K: each call carries chunk K, chunk 1 the read's revision, chunk K the --revision given")
+r = style_run("--chunk", "2", str(SHOW / "read.json"))
+check(r.returncode != 0 and "needs --revision" in r.stderr and r.stdout == "",
+      "doc_style --chunk 2 without --revision is refused (a chunk is never sent unchained)")
+r = style_run("--chunk", str(len(sparts) + 1), "--revision", "X", str(SHOW / "read.json"))
+check(r.returncode != 0 and r.stdout == "", "doc_style --chunk past the last chunk is refused")
 sstyled = apply(sread, sbatch)
 r = style_run("--check", "-", inp=json.dumps(sstyled))
 check(r.returncode == 0 and "0 problem(s)" in r.stderr, f"showcase: the batch applied passes --check ({r.stderr.strip()[-200:]})")
