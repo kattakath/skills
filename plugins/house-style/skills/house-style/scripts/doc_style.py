@@ -455,9 +455,13 @@ def requests_for(doc, mode=None):
                     "foregroundColor": color_json(hexof(G["link"]["color"])), "underline": G["link"]["underline"]},
                     "fields": "foregroundColor,underline"}})
             elif fam_of(ts) in MONO_FONTS and content.strip():
-                overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": {
-                    "weightedFontFamily": {"fontFamily": family(G["code"]["font"]), "weight": G["code"]["weight"]}},
-                    "fields": "weightedFontFamily"}})
+                mono: dict = {"weightedFontFamily": {"fontFamily": family(G["code"]["font"]), "weight": G["code"]["weight"]}}
+                # the font write clears bold, so a code span that must stay bold (a header cell's
+                # bold rule, the author's **`x`**) carries it in the same request (2.12.3)
+                if role_of(role).get("bold") is True or ts.get("bold") is True:
+                    mono["bold"] = True
+                overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": mono,
+                                                      "fields": ",".join(mono)}})
     reqs += overrides
     tb = G["table"]
     for tab_id, el, kind in tables(doc):

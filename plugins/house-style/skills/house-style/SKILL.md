@@ -219,6 +219,10 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     empty marker paragraph closed a block, so the prose after such a heading was styled, and
     `--check`ed, as JetBrains Mono. A table had hidden it by resetting the state (found on the
     2.12 showcase Doc).
+  - **A bold code span carries its bold in the mono write (2.12.3):** any
+    `weightedFontFamily` write clears bold, so the inline-code font sent after a header
+    row's bold (or the author's `**`code`**`) left it regular. `--check` caught the header
+    cell on the 2.12 showcase; the author's case it cannot see (prose has no bold rule).
 - **Check the render: ONE check, on the HTML export.** `drive_download_file_content` with
   `exportMimeType` `text/html`; save the reply as `export.json`, then:
 
