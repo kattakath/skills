@@ -10,7 +10,7 @@
     "katex": "0.19.1"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.341",
+    "@anthropic-ai/claude-agent-sdk": "0.3.351",
     "@types/node": "26.6.12",
     "markdownlint-cli2": "0.24.2",
     "typescript": "6.0.3"
