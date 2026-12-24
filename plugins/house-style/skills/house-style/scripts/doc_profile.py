@@ -84,8 +84,15 @@ def profile(doc):
     cells, hdr_fill, details_fill = collections.defaultdict(list), [], []
     for tab_id, el, kind in D.tables(doc):
         rows = el["table"]["tableRows"]
-        col0_tinted = all(D.hex_read((r["tableCells"][0].get("tableCellStyle") or {}).get("backgroundColor")) for r in rows)
+        # a details table: doc_md's (empty first row, the kind doc_style tints) or the
+        # benchmark's (no empty row, label column tinted all the way down)
+        lead = 1 if kind == "details" else 0
+        col0_tinted = kind == "details" or all(
+            D.hex_read((r["tableCells"][0].get("tableCellStyle") or {}).get("backgroundColor")) for r in rows)
         for ri, row in enumerate(rows):
+            if ri < lead:
+                continue  # the empty row carries no style of its own
+
             for ci, cell in enumerate(row["tableCells"]):
                 cs = cell.get("tableCellStyle") or {}
                 b = cs.get("borderTop") or {}
@@ -94,7 +101,7 @@ def profile(doc):
                 cells["align"].append(D.api_value("contentAlignment", cs.get("contentAlignment")))
                 fill = name(D.hex_read(cs.get("backgroundColor")))
                 if col0_tinted and ci == 0:
-                    details_fill.append(fill)  # a details table: label column tinted (benchmark: no empty header row)
+                    details_fill.append(fill)
                 elif ri == 0 and not col0_tinted:
                     hdr_fill.append(fill)
     bc, bw, bd = mode(cells["border"])

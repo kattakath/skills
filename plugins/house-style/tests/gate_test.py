@@ -322,6 +322,12 @@ tbls = [el for el in styled["tabs"][0]["documentTab"]["body"]["content"] if "tab
 det = tbls[1]["table"]["tableRows"]
 check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"] and "backgroundColor" in det[1]["tableCells"][0]["tableCellStyle"]
       and "backgroundColor" not in det[1]["tableCells"][1]["tableCellStyle"], "doc_style: a details table (empty first row) tints its label column, not its header")
+with tempfile.TemporaryDirectory() as t:
+    (pathlib.Path(t) / "styled.json").write_text(json.dumps(styled))
+    r = subprocess.run([sys.executable, "-I", str(PROFILE_PY), str(pathlib.Path(t) / "styled.json")], capture_output=True, text=True)
+    sp = json.loads(r.stdout) if r.returncode == 0 else {}
+check(sp.get("details") == G["details"] and sp.get("table_header", {}).get("fill") == G["table_header"]["fill"],
+      f"doc_profile: a styled import's details table (empty first row) reads back details.fill {G['details']['fill']} (2.11.3; got {sp.get('details')})")
 mark = [p for p in bp if "" in p["paragraph"]["elements"][0]["textRun"]["content"]]
 check(mark and mark[0]["paragraph"]["elements"][0]["textRun"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") != G_MONO,
       "doc_style: the U+E907 marker run is outside every code range (only the body-wide default reaches it)")

@@ -147,8 +147,9 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     else Docs' default). `--diff` exits 1 when style.json differs. The 2.10 benchmark was the
     operator's reference Doc from the retired .docx route; 2.11.0 moved it to Material 3
     (operator-approved changes, below) and re-measured it on a live test Doc (2026-12-23:
-    `doc_profile.py` on that Doc equals `gdoc` except `details.fill`, because the profiler
-    reads a details table without doc_md's empty first row). No benchmark enters the repo.
+    `doc_profile.py` on that Doc equals `gdoc`; until 2.11.3 `details.fill` read `None`,
+    because the profiler missed doc_md's empty first row — it now takes `kind` from
+    `doc_style.tables`, the same test the styler uses). No benchmark enters the repo.
     `tests/fixtures/build_gdoc.py` writes a synthetic Doc carrying the measured styles, and
     the tests assert `doc_profile.py` on it equals style.json.
   - **What the profile says** (values in `style.json` only), on the M3 baseline type scale
