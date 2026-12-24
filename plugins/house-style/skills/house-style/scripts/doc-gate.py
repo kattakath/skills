@@ -37,6 +37,29 @@ def top(args, name):
     return None
 
 
+MARKETPLACE = "kattakath"
+SCRIPTS = ("plugins", "house-style", "skills", "house-style", "scripts")
+
+
+def repo_scripts(cwd):
+    """The house-style scripts of the kattakath/skills checkout `cwd` sits in, else None. Inside
+    the repo the gate must judge Markdown by the tree being worked on: the installed copy lags
+    until the marketplace refreshes, and refused what the repo's newer doc_md had prepared
+    (2026-12-23). The tree is known by its marketplace.json name, not by a path."""
+    d = os.path.abspath(cwd) if isinstance(cwd, str) and cwd else None
+    while d:
+        try:
+            with open(os.path.join(d, ".claude-plugin", "marketplace.json"), encoding="utf-8") as f:
+                if json.load(f).get("name") == MARKETPLACE:
+                    s = os.path.join(d, *SCRIPTS)
+                    return s if os.path.isfile(os.path.join(s, "doc_md.py")) else None
+        except (OSError, ValueError, AttributeError):
+            pass
+        up = os.path.dirname(d)
+        d = None if up == d else up
+    return None
+
+
 def main():
     try:
         event = json.load(sys.stdin)
@@ -61,11 +84,15 @@ def main():
         return  # not a Doc from text: nothing to check here
     if not isinstance(text, str) or not text.strip():
         deny("text/markdown without a readable textContent: refused (fail closed). " + HOW)
+    repo = repo_scripts(event.get("cwd"))
+    if repo:
+        sys.path.insert(0, repo)  # the checkout's doc_md (and its common), never a fallback
     try:
         from doc_md import check
         reasons = check(text)
-    except Exception as e:  # noqa: BLE001 - a broken check must not let the Doc through
-        deny(f"the check could not run ({e.__class__.__name__}: {e}): refused (fail closed)")
+    except BaseException as e:  # noqa: BLE001 - a broken check must not let the Doc through
+        where = f" with the repo's house-style at {repo}" if repo else ""
+        deny(f"the check could not run{where} ({e.__class__.__name__}: {e}): refused (fail closed)")
     if reasons:
         shown = reasons[:12] + ([f"... and {len(reasons) - 12} more"] if len(reasons) > 12 else [])
         deny("this Markdown is not ready for a Google Doc:\n" + "\n".join(f"- {r}" for r in shown) + "\n" + HOW)
