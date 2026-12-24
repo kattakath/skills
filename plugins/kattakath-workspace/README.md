@@ -84,11 +84,18 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
     - the call is a `drive_copy_file`.
   - **No effect on documents:** native-doc-guard (G1) still denies a .docx or base64 document
     in any folder.
+  - **Why `drive_copy_file` gets an ask, not a deny:** its schema has only `fileId`,
+    `parentId`, `title` and `pregeneratedId`, with **no `mimeType` or conversion field**. So a
+    copy cannot make a Doc, convert to a .docx, or upload bytes; it only duplicates a file that
+    already exists, with that file's type. A hook cannot see the source's type without a Drive
+    lookup, so a deny by type would be a guess. C10 asks on every copy, naming the file id
+    and the folder it lands in.
 - **The Drive inbox and the root deny (G4)** (operator, 2026-12-23). Before it, filing in a
   folder cost a click (C10) and a save with no folder landed silently at the top level of My
   Drive.
-  - **Setting:** `drive_inbox` in `/config` (a Drive folder id; Claude Code exports it to the
-    hooks as `CLAUDE_PLUGIN_OPTION_DRIVE_INBOX`). No id is in this repo.
+  - **Setting:** `drive_inbox` (a Drive folder id; Claude Code exports it to the hooks as
+    `CLAUDE_PLUGIN_OPTION_DRIVE_INBOX`). Set it with `/plugin configure`, or
+    `claude plugin configure <id> --values-stdin`. No id is in this repo.
   - **Set:** a `drive_create_file` with no parent, a blank one or `root` (any case) is
     **denied** and told to pass the inbox id; folders count too. A save into the inbox needs
     no prompt (it joins C10's trusted set). Any other folder asks, as before.
@@ -100,12 +107,6 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
     list cannot name the one folder a deny should send Claude to.
   - **Known gap:** an explicit real root folder id passed as `parentId` is not recognised; it
     asks (C10) like any other folder.
-  - **Why `drive_copy_file` gets an ask, not a deny:** its schema has only `fileId`,
-    `parentId`, `title` and `pregeneratedId`, with **no `mimeType` or conversion field**. So a
-    copy cannot make a Doc, convert to a .docx, or upload bytes; it only duplicates a file that
-    already exists, with that file's type. A hook cannot see the source's type without a Drive
-    lookup, so a deny by type would be a guess. C10 asks on every copy, naming the file id
-    and the folder it lands in.
 - **Fails closed:** unreadable input, a missing or unknown `action`, unparseable arguments,
   or a tool with no rule → `ask`. It never emits `allow`, and always exits 0.
 - **Prompt text is sanitized** by `scripts/sanitize.js`, shared with the locator: no
@@ -117,6 +118,22 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
 - **Depends on managed settings.** Without them, a non-organization mod's approval can skip a
   hook prompt (nix-config `modules/darwin/claude-managed-settings.nix`).
 - **Exempt writes**, each with its reason, are `EXEMPT_WRITES` in the script.
+
+## Settings are per installed copy
+
+- **A copy reads only its own id's options.** Claude Code keeps them in
+  `~/.claude/settings.json` under `pluginConfigs."<plugin>@<source>".options`. Here the source
+  is `kattakath` (a marketplace install), `synced` (claude.ai's synced copy) or `inline`.
+  - Measured on CLI 2.1.336: `kattakath-workspace@synced` reported every option "not set"
+    while `@inline` and `@kattakath` entries held values.
+- **Set them on the copy that runs.** `claude plugin list` names it. Then use
+  `/plugin configure`, or `claude plugin configure <id> --values-stdin`.
+  `claude plugin configure <id>` shows what that copy actually sees.
+- **An option no copy sees falls back to its default:**
+  - `locator_mode` → `ask`;
+  - `claude_docs` → `allow`;
+  - `employer_identities` → none, so `claude_docs = employer` denies everywhere;
+  - `drive_inbox` → G4 off.
 
 ## The locator
 
