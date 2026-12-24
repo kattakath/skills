@@ -9,7 +9,7 @@
   "text": "1F1F1F",
   "meta": "444746",
   "gdoc": {
-    "page": {"margin": 72, "mode": "PAGES"},
+    "page": {"margin": 72, "mode": "PAGELESS"},
     "body": {"lineSpacing": 118, "spaceAbove": 0, "spaceBelow": 8, "font": "text_font", "weight": 400, "size": 10.5, "color": "text"},
     "bullet": {"lineSpacing": 118, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 10.5, "color": "text"},
     "heading_1": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 10, "font": "font", "weight": 400, "size": 26, "color": "primary", "bold": false},

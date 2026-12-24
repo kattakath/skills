@@ -85,7 +85,7 @@ keeping a copy.
   (M3 Body M) at lineSpacing 118 (a measured 15.0 pt pitch: Docs' "single" is ≈1.21 em),
   every non-blue run in the `text` role (1F1F1F), links in `primary`, code JetBrains Mono 400
   at 9 pt (the setting the 78-column doc width was calibrated at). `gdoc.page.mode` sets
-  Docs' Pageless format (`--page-mode PAGELESS`; PAGES by default); a pageless Doc's PDF
+  Docs' Pageless format, **the default since 3.2.0** (`--page-mode PAGES` for a paged Doc; `--check` fails a Doc in the other mode); a pageless Doc's PDF
   export is still paginated. Doc tables use the `container` fill (D9DEE5) and horizontal
   rules only, because the Docs app's dark theme flattens a light-blue `tint` fill to near
   black and draws every border colour as the same light grey (measured on an emulator).

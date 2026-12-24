@@ -189,11 +189,13 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     - **Colours, roles only:** H1/H2 and links `primary` (underlined); every other run the
       `text` role (1F1F1F, M3 on-surface); `border` horizontal rules only (`gdoc.table.vertical_rules`
       false) under a `container` header row (2.12.0, below).
-    - **Page:** 72 pt margins and `page.mode` `PAGES` (below).
-  - **Pageless (2.11.0):** `doc_style.py` sends `updateDocumentStyle` with fields
-    `documentFormat.documentMode` first in every batch: `gdoc.page.mode` (`PAGES`), or
-    `--page-mode PAGELESS` on both the build and `--check` (operator, 2026-12-23: an option,
-    PAGES stays the default). Measured on a scratch Doc: the write is accepted and reads back,
+    - **Page:** 72 pt margins and `page.mode` `PAGELESS` (below).
+  - **Pageless is the default (3.2.0):** `doc_style.py` sends `updateDocumentStyle` with fields
+    `documentFormat.documentMode` first in every batch: `gdoc.page.mode` (`PAGELESS`,
+    operator, 2026-12-24), or `--page-mode PAGES` on both the build and `--check` for a paged
+    Doc. `--check` enforces it: a PAGES Doc fails the default (2.11.0 made Pageless an
+    option; 3.2.0 makes it the default). `doc_profile.py --diff` leaves `page.mode` out,
+    because the benchmark Doc is PAGES and the mode is a format choice, not a measured style. Measured on a scratch Doc: the write is accepted and reads back,
     the four 72 pt margins stay, Chrome shows a continuous page, and the **PDF export of a
     pageless Doc is paginated** onto the stored page size (Letter, 72 pt margins). Pageless
     drops headers, footers and page numbers, which the Doc does not get anyway.
