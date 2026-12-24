@@ -289,7 +289,7 @@ set. Without a config no author is set.
 
 | Decision | Value | Lives in |
 |---|---|---|
-| Fonts | Google Sans; Google Sans Text for a Doc's prose and tables; JetBrains Mono for diagrams and code | `style.json` (the PDF uses `font` and `mono`) |
+| Fonts | Google Sans; Google Sans Text for a Doc's prose and tables; JetBrains Mono for diagrams and code | `style.json` (the PDF uses `font` and `mono`; its text sizes already set the vendored `Google Sans 17pt` cut, which IS Google Sans Text: upstream googlefonts/googlesans names the opsz-17 design "Google Sans Text", and its advances match the Doc export's `GoogleSansText-Regular` at a constant 4/3 unit scale over 49 glyphs, 2026-12-23; the default cut does not) |
 | Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
 | Google Doc profile | per-role paragraph, run and table-cell styles measured from the benchmark Doc | `style.json` `gdoc` (Doc: `doc_style.py`, measured by `doc_profile.py`) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |

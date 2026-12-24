@@ -97,6 +97,8 @@ keeping a copy.
   command that turns any Markdown file into a PDF at run time, also where Nix is absent.
 - **The Google Sans in nixpkgs' `google-fonts`** is the variable font. The PDF theme uses
   static cuts, including the 17pt optical size, so the fonts are vendored with their licences.
+  That 17pt cut is the design upstream names **Google Sans Text** (opsz 17), so the PDF's
+  prose already matches a Doc's `text_font`; no extra cut is needed (measured 2026-12-23).
 - **Drive's own Markdown import** is the Doc route: it beat 1.0.x's pandoc → .docx →
   conversion because the operator ruled out .docx files, and it needs no local dependency.
 
