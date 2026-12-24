@@ -12,8 +12,8 @@ result back.
 The target is style.json's "gdoc" section: the profile of the M3 benchmark Doc, measured by
 scripts/doc_profile.py (2026-12-23). Every paragraph gets a ROLE and the role's
 paragraph style and run style; tables get the cell style. One batch, in this order:
-  0. updateDocumentStyle documentFormat.documentMode: gdoc.page.mode (PAGES), or
-     --page-mode PAGELESS (pass the same flag to --check);
+  0. updateDocumentStyle documentFormat.documentMode: gdoc.page.mode (PAGELESS), or
+     --page-mode PAGES (pass the same flag to --check);
   1. per run of same-role paragraphs: updateParagraphStyle (lineSpacing, spaceAbove,
      spaceBelow) and updateTextStyle (font family WITH its weight, size, colour, and bold
      where the role fixes it). A field the profile leaves unset is sent in `fields` with no

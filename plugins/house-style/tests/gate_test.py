@@ -250,7 +250,7 @@ check(G["heading_1"]["color"] == "primary" and G["heading_2"]["color"] == "prima
 check(all(G[r]["font"] == "text_font" for r in ("body", "bullet", "table_header", "table_body"))
       and all(G[r]["font"] == "font" for r in ("heading_1", "heading_2", "heading_3")) and STYLE["text_font"] == "Google Sans Text",
       "gdoc: M3 brand vs plain: headings take font (Google Sans), prose and tables text_font (Google Sans Text)")
-check(G["page"]["mode"] == "PAGES", "gdoc: page.mode defaults to PAGES (operator, 2026-12-23: Pageless is an option)")
+check(G["page"]["mode"] == "PAGELESS", "gdoc: page.mode defaults to PAGELESS (operator, 2026-12-24; PAGES is the option)")
 check(G["table_header"]["fill"] == G["details"]["fill"] == "container" and STYLE["tint"] == "E8F0FE" and G["table"]["vertical_rules"] is False,
       "gdoc: tables take the container role (dark-theme-safe) and horizontal rules; the shared tint role stays for the PDF (operator, 2026-12-23)")
 check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "container", "border")}
@@ -302,7 +302,12 @@ def apply(doc, reqs):
                 target.pop(f, None)
 
     for q in reqs:
-        if "updateParagraphStyle" in q:
+        if "updateDocumentStyle" in q:
+            u = q["updateDocumentStyle"]
+            ds = doc["tabs"][0]["documentTab"].setdefault("documentStyle", {})
+            if u["fields"] == "documentFormat.documentMode":
+                ds.setdefault("documentFormat", {})["documentMode"] = u["documentStyle"]["documentFormat"]["documentMode"]
+        elif "updateParagraphStyle" in q:
             u = q["updateParagraphStyle"]; g = u["range"]
             for p in paras():
                 if g["startIndex"] < p["endIndex"] and p["startIndex"] < g["endIndex"]:
@@ -423,18 +428,20 @@ size = len(r.stdout.encode())
 # 2.11.1: +1 page mode, +1 per author-bold span (re-sent after the font write clears it)
 check(len(reqs) <= 26 and size <= 7 * 1024, f"doc_style: the batch is coalesced (<= 26 requests, <= 7 KB; got {len(reqs)}, {size} B)")
 check("\n" not in r.stdout.strip() and ": " not in r.stdout, "doc_style: the batch is printed compact (no indent, no spaces after separators)")
-check(reqs[0] == {"updateDocumentStyle": {"documentStyle": {"documentFormat": {"documentMode": "PAGES"}}, "fields": "documentFormat.documentMode"}},
+check(reqs[0] == {"updateDocumentStyle": {"documentStyle": {"documentFormat": {"documentMode": "PAGELESS"}}, "fields": "documentFormat.documentMode"}},
       "doc_style: the page mode comes first, from gdoc.page.mode")
 first = [q.get("updateParagraphStyle", q.get("updateTextStyle", {})).get("range", {}) for q in reqs[1:3]]
 check([g.get("startIndex") for g in first] == [1, 1], "doc_style: the two body-wide defaults follow it; every override follows them")
-r = style_run("--page-mode", "PAGELESS", str(IMPORT))
+r = style_run("--page-mode", "PAGES", str(IMPORT))
 pl = flat(r.stdout) if r.returncode == 0 else []
-check(pl and pl[0]["updateDocumentStyle"]["documentStyle"]["documentFormat"]["documentMode"] == "PAGELESS" and pl[1:] == reqs[1:],
-      "--page-mode PAGELESS: changes only the page-mode request")
+check(pl and pl[0]["updateDocumentStyle"]["documentStyle"]["documentFormat"]["documentMode"] == "PAGES" and pl[1:] == reqs[1:],
+      "--page-mode PAGES: changes only the page-mode request")
 r = style_run("--check", "-", inp=json.dumps({"content": styled}))
-r2 = style_run("--check", "--page-mode", "PAGELESS", "-", inp=json.dumps({"content": styled}))
-check(r.returncode == 0 and r2.returncode == 1 and "documentMode is PAGES, profile says PAGELESS" in r2.stderr,
-      "--check: the page mode is checked (a PAGES Doc fails --page-mode PAGELESS)")
+r2 = style_run("--check", "--page-mode", "PAGES", "-", inp=json.dumps({"content": styled}))
+r3 = style_run("--check", "-", inp=json.dumps({"content": apply(json.load(open(IMPORT)).get("content", json.load(open(IMPORT))), pl)}))
+check(r.returncode == 0 and r2.returncode == 1 and "documentMode is PAGELESS, profile says PAGES" in r2.stderr
+      and r3.returncode == 1 and "documentMode is PAGES, profile says PAGELESS" in r3.stderr,
+      "--check: the page mode is enforced (a PAGES Doc fails the PAGELESS default, and the reverse)")
 check(style_run("--page-mode", "WIDE", str(IMPORT)).returncode != 0, "--page-mode: an unknown mode is refused")
 r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
 check(r.returncode == 0 and "ignored" in r.stderr and flat(r.stdout) == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
@@ -465,7 +472,7 @@ roles = [(p[2]["startIndex"], p[3]) for p in DS.paragraphs(closing)]
 check(roles == [(1, "code"), (8, "code"), (14, "heading_2"), (24, "body"), (36, "code"), (44, "body")],
       f"doc_style: a closing marker that leads a text paragraph ends the code block ({roles})")
 r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"content": []},
-                                              "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
+                                              "documentStyle": {"documentFormat": {"documentMode": "PAGELESS"}, **{k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}}))
 check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")
 
 # ---- the showcase: a real Doc, offline --------------------------------------------------

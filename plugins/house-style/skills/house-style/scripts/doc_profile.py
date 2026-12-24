@@ -119,7 +119,11 @@ def main():
     raw = json.load(open(args[0], encoding="utf-8"))
     prof = profile(raw.get("content", raw))
     if len(args) == 2:
-        same = json.loads(json.dumps(prof)) == STYLE.get("gdoc")
+        # page.mode is the operator's format choice (PAGELESS, 2026-12-24), not a style the
+        # benchmark measures: the benchmark Doc is PAGES, so the drift check leaves it out
+        prof = json.loads(json.dumps(prof))
+        prof["page"]["mode"] = (STYLE.get("gdoc") or {}).get("page", {}).get("mode")
+        same = prof == STYLE.get("gdoc")
         sys.stderr.write("doc_profile: style.json gdoc " + ("matches" if same else "DIFFERS from") + " the profile\n")
         if not same:
             json.dump(prof, sys.stdout, indent=2); sys.stdout.write("\n")
