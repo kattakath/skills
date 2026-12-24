@@ -297,6 +297,27 @@ imp = json.loads(IMPORT.read_text(encoding="utf-8"))["content"]
 styled = apply(imp, reqs)
 r = style_run("--check", "-", inp=json.dumps({"content": styled}))
 check(r.returncode == 0 and "PASS" in r.stderr and "0 problem(s)" in r.stderr, "--check: the import with the batch applied passes the whole profile")
+# A code span that must stay bold: one in a header cell (`gdoc` on the 2.12 showcase) and an
+# author's **`x`**. The inline-code font write came after the bold write and cleared it (2.12.3).
+MONO_RUN = {"weightedFontFamily": {"fontFamily": "Roboto Mono", "weight": 400}, "bold": True}
+monob = copy.deepcopy(imp)
+mbody = monob["tabs"][0]["documentTab"]["body"]["content"]
+hdr_p = next(el for el in mbody if "table" in el)["table"]["tableRows"][0]["tableCells"][0]["content"][0]["paragraph"]
+hdr_p["elements"] = [{"startIndex": 129, "endIndex": 131, "textRun": {"content": "Na", "textStyle": dict(MONO_RUN)}},  # `Na`me: code + text
+                     {"startIndex": 131, "endIndex": 134, "textRun": {"content": "me\n", "textStyle": {"bold": True}}}]
+for el in mbody:
+    for e in (el.get("paragraph") or {}).get("elements", []):
+        if e["startIndex"] == 30 and e["textRun"]["textStyle"].get("bold"):
+            e["textRun"]["textStyle"] = dict(MONO_RUN)  # the author's **`bold`**
+r = style_run("-", inp=json.dumps({"content": monob}))
+mb = apply(monob, json.loads(r.stdout)["requests"]) if r.returncode == 0 else monob
+mruns = {e["startIndex"]: e["textRun"]["textStyle"] for el in mb["tabs"][0]["documentTab"]["body"]["content"]
+         for p in ([el] if "paragraph" in el else [c for row in (el.get("table") or {}).get("tableRows", []) for cell in row["tableCells"] for c in cell["content"]])
+         for e in p["paragraph"]["elements"] if "textRun" in e}
+r = style_run("--check", "-", inp=json.dumps({"content": mb}))
+check(r.returncode == 0 and "0 problem(s)" in r.stderr and mruns[129].get("bold") is True and mruns[30].get("bold") is True
+      and mruns[129]["weightedFontFamily"]["fontFamily"] == mruns[30]["weightedFontFamily"]["fontFamily"] == "JetBrains Mono",
+      f"doc_style: a bold code span (in a header cell, an author's **`x`**) is mono AND keeps its bold ({r.stderr.strip()[-120:]})")
 def strip_defaults(o):
     """What documents.get returns: a field at its API default left out (live, 2026-12-23)."""
     if isinstance(o, dict):
