@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Write the two synthetic docs_read_doc fixtures for the gdoc profile (placeholder text only):
 
-  read-doc-benchmark.json  the operator's benchmark Doc's STYLES, measured 2026-12-23 and
-                           written below as literals (never read from style.json, so the drift
+  read-doc-benchmark.json  the M3 benchmark Doc's STYLES (house-style 2.11.0: the operator's
+                           2026-12-23 benchmark moved to Material 3 roles and Body M, measured
+                           live on a test Doc 2026-12-23), written below as literals (never read from style.json, so the drift
                            test compares two independent copies). No text, id or name of the
                            benchmark is here.
   read-doc-import.json     what Drive's Markdown import gives the same content (measured on a
@@ -58,7 +59,8 @@ class Doc:
         self.i += 0
 
     def read(self, doc_id, named=None):
-        tab = {"documentStyle": {k: pt(72) for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}, "body": {"content": self.content}}
+        tab = {"documentStyle": {"documentFormat": {"documentMode": "PAGES"}, **{k: pt(72) for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}},
+               "body": {"content": self.content}}
         if named:
             tab["namedStyles"] = {"styles": named}
         return {"content": {"documentId": doc_id, "revisionId": "REV-" + doc_id,
@@ -85,29 +87,31 @@ CODE = ["┌──────┐", "│ box  │", "└──────┘"]
 
 def benchmark():
     d = Doc()
+    ink = c("1F1F1F")  # the text role (M3 on-surface)
     gs = lambda w, s, **k: {"weightedFontFamily": {"fontFamily": "Google Sans", "weight": w}, "fontSize": pt(s), **k}
+    gt = lambda w, s, **k: {"weightedFontFamily": {"fontFamily": "Google Sans Text", "weight": w}, "fontSize": pt(s), "foregroundColor": ink, **k}
     blue = c("0B57D0")
     d.para([("Example Title\n", gs(400, 26, foregroundColor=blue, bold=False))], {"namedStyleType": "HEADING_1", "lineSpacing": 115, "spaceBelow": pt(10)})
-    body = {"lineSpacing": 115, "spaceBelow": pt(8)}
-    d.para([("Body text with ", gs(400, 10)), ("bold", gs(400, 10, bold=True)), (" and a ", gs(400, 10)),
-            ("link", gs(400, 10, foregroundColor=c("0000EE"), underline=True, link={"url": "https://example.invalid"})), (".\n", gs(400, 10))], body)
+    body = {"lineSpacing": 118, "spaceBelow": pt(8)}
+    d.para([("Body text with ", gt(400, 10.5)), ("bold", gt(400, 10.5, bold=True)), (" and a ", gt(400, 10.5)),
+            ("link", gt(400, 10.5, foregroundColor=blue, underline=True, link={"url": "https://example.invalid"})), (".\n", gt(400, 10.5))], body)
     d.para([("Second Part\n", gs(500, 16, foregroundColor=blue, bold=False))], {"namedStyleType": "HEADING_2", "lineSpacing": 115, "spaceAbove": pt(18), "spaceBelow": pt(6)})
-    d.para([("A point\n", gs(400, 10))], {"lineSpacing": 115, "spaceBelow": pt(3)}, bullet=True)
-    d.para([("Another point\n", gs(400, 10))], {"lineSpacing": 115, "spaceBelow": pt(3)}, bullet=True)
-    d.para([("A Detail\n", gs(500, 12, bold=False))], {"namedStyleType": "HEADING_3", "lineSpacing": 115, "spaceAbove": pt(14), "spaceBelow": pt(4)})
+    d.para([("A point\n", gt(400, 10.5))], {"lineSpacing": 118, "spaceBelow": pt(3)}, bullet=True)
+    d.para([("Another point\n", gt(400, 10.5))], {"lineSpacing": 118, "spaceBelow": pt(3)}, bullet=True)
+    d.para([("A Detail\n", gs(500, 12, bold=False, foregroundColor=ink))], {"namedStyleType": "HEADING_3", "lineSpacing": 115, "spaceAbove": pt(14), "spaceBelow": pt(4)})
     for l in CODE:
-        d.para([(l + "\n", {"weightedFontFamily": {"fontFamily": "JetBrains Mono", "weight": 400}, "fontSize": pt(8), "bold": True})], {"lineSpacing": 100})
+        d.para([(l + "\n", {"weightedFontFamily": {"fontFamily": "JetBrains Mono", "weight": 400}, "fontSize": pt(9), "foregroundColor": ink, "bold": False})], {"lineSpacing": 100})
     b = {"color": c("C4C7C5"), "width": pt(0.75), "dashStyle": "SOLID"}
     cell = lambda fill: {**{k: b for k in ("borderTop", "borderBottom", "borderLeft", "borderRight")}, "paddingTop": pt(3), "paddingBottom": pt(3),
                          "paddingLeft": pt(4.5), "paddingRight": pt(4.5), "contentAlignment": "TOP", **({"backgroundColor": c(fill)} if fill else {})}
     cp = {"lineSpacing": 115, "spaceBelow": pt(3)}
     d.table(GRID, lambda ri, ci: cell("E8F0FE" if ri == 0 else None),
-            lambda dd, into, ri, ci, t: dd.para([(t + "\n", gs(400, 9, **({"bold": True} if ri == 0 else {})))], cp, into=into))
-    d.para([("Closing words.\n", gs(400, 10))], body)
+            lambda dd, into, ri, ci, t: dd.para([(t + "\n", gt(400, 9, **({"bold": True} if ri == 0 else {})))], cp, into=into))
+    d.para([("Closing words.\n", gt(400, 10.5))], body)
     # the benchmark's details table: no empty first row, the label column tinted
     d.table(DETAILS[1:], lambda ri, ci: cell("E8F0FE" if ci == 0 else None),
-            lambda dd, into, ri, ci, t: dd.para([(t + "\n", gs(400, 9, **({"bold": True} if ci == 0 else {})))], cp, into=into))
-    d.para([("End.\n", gs(400, 10))], body)
+            lambda dd, into, ri, ci, t: dd.para([(t + "\n", gt(400, 9, **({"bold": True} if ci == 0 else {})))], cp, into=into))
+    d.para([("End.\n", gt(400, 10.5))], body)
     return d.read("DOC-BENCH")
 
 

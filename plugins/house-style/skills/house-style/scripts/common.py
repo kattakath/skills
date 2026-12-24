@@ -1,7 +1,7 @@
 """Shared by doc_md.py, doc_style.py and pdf.py: the style, the identity, and Title Case.
 
-The style is ONE file, the Typst package's style.json: the two fonts and five colour roles
-every output uses, plus the "categories" palette doc_style.py --heading-colors draws from. The identity comes from a JSON config, so no person's name or account is written
+The style is ONE file, the Typst package's style.json: the fonts (font, text_font, mono) and
+five colour roles every output uses, plus "gdoc", the Google Doc profile. The identity comes from a JSON config, so no person's name or account is written
 in this plugin:
 
     {"identity": {"author": "Full Name", "owner": "account@example.com"}}

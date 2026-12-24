@@ -20,6 +20,7 @@ from common import STYLE  # noqa: E402
 import doc_style as D  # noqa: E402
 
 COLOR_KEYS = ("primary", "tint", "border", "text", "meta")
+FONT_KEYS = ("font", "text_font", "mono")  # brand (headings), plain (prose and tables), code
 
 
 def name(hexv):
@@ -30,7 +31,10 @@ def name(hexv):
 
 
 def font_name(f):
-    return "font" if f == STYLE["font"] else "mono" if f == STYLE["mono"] else f
+    for k in FONT_KEYS:
+        if f == STYLE.get(k):
+            return k
+    return f
 
 
 def mode(values):
@@ -64,7 +68,7 @@ def profile(doc):
     out = {}
     doc_tab = D.tabs(doc)[0].get("documentTab") or {}
     ds = doc_tab.get("documentStyle") or {}
-    out["page"] = {"margin": mode([D.mag(ds.get("margin" + s)) for s in ("Top", "Bottom", "Left", "Right")])}
+    out["page"] = {"margin": mode([D.mag(ds.get("margin" + s)) for s in ("Top", "Bottom", "Left", "Right")]), "mode": D.page_mode(ds)}
     for role in ("body", "bullet", "heading_1", "heading_2", "heading_3", "table_header", "table_body", "code"):
         entry = {f: mode(v) for f, v in para[role].items()}
         rr = run.get(role) or run.get("body" if role == "bullet" else role) or {}
