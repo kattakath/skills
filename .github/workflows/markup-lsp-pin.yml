@@ -68,7 +68,7 @@ jobs:
       # variable OPERATOR_ID (declared in nix-config's terranix from its identity). Unset, it
       # reads as "" and the issue opens unassigned. The title must stay byte-identical, or
       # the next run opens a duplicate.
-      - uses: kattakath/.github/actions/issue-keeper@a902bd23874fac263d47e9dd2f70c96dd945ea61 # v1.2.0
+      - uses: kattakath/.github/actions/issue-keeper@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
         with:
           title: "markup-lsp: nixpkgs pin lags nix-config"
           state: ${{ steps.parity.outputs.state }}
