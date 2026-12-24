@@ -150,7 +150,22 @@ check(denied and "not prepared" in reason and "MD040" in reason, "a bare fence u
 
 # PDF gate: pdf.py checks every fence against the spec's pdf surface (97) BEFORE building,
 # so the refusals need neither pandoc nor typst.
-from common import fence_problems  # noqa: E402
+from common import fence_problems, title_case  # noqa: E402
+# Title Case (2.12.1, operator 2026-12-23): Gruber's rules (the titlecase package's) for what a
+# word is, Chicago 8.161 for hyphens, and a code span as the ONE marker of an identifier: no
+# published rule tells `gdoc` from a word, and a keep-list would be a second copy.
+for src, want, label in [
+        ("A Flow From `mermaid-ascii`", "A Flow From `mermaid-ascii`", "a code span is never recased"),
+        ("Using `foo bar baz` here", "Using `foo bar baz` Here", "a multi-word code span is left whole"),
+        ("the `gdoc` profile", "The `gdoc` Profile", "a code-span term keeps its case"),
+        ("shipping on iOS and macOS", "Shipping on iOS and macOS", "mixed-case words keep their case"),
+        ("the JSON api", "The JSON Api", "ALL-CAPS words keep their case"),
+        ("read example.com today", "Read example.com Today", "a dotted word (domain, file) is left alone"),
+        ("notes on v2.12 and x86_64", "Notes on v2.12 and x86_64", "a word with a digit is left alone"),
+        ("a long-term plan", "A Long-Term Plan", "Chicago: every major part of a hyphenated compound"),
+        ("a step-by-step guide", "A Step-by-Step Guide", "Chicago: small words inside a compound stay lower"),
+        ("what to look for", "What to Look For", "the last word is capitalized even when small")]:
+    check(title_case(src) == want, f"title_case: {label} ({src!r} -> {title_case(src)!r})")
 PDF = SKILL / "scripts" / "pdf.py"
 fence = lambda body: f"# Example Note\n\nText.\n\n```text\n{body}\n```\n"  # noqa: E731
 ok97 = "┌" + "─" * 95 + "┐"
