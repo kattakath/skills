@@ -430,6 +430,53 @@ r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"conte
                                               "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
 check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")
 
+# ---- the showcase: a real Doc, offline --------------------------------------------------
+# fixtures/showcase: showcase.md (the source, its proof heading in lower case), read.json (the
+# docs_read_doc of its native import, before styling; the name swapped for a same-length
+# placeholder, ids replaced) and batch.json (doc_style's expected output). Every bug the 2.12
+# showcase found has a check here against Docs' own JSON.
+SHOW = FIX / "showcase"
+REGEN = f"python3 -I {STYLE_PY.relative_to(HERE.parent)} {(SHOW / 'read.json').relative_to(HERE.parent)} > {(SHOW / 'batch.json').relative_to(HERE.parent)}"
+sread = json.loads((SHOW / "read.json").read_text(encoding="utf-8"))
+sbody = sread["tabs"][0]["documentTab"]["body"]["content"]
+
+
+def ptext(p):
+    return "".join(e["textRun"]["content"] for e in p["paragraph"]["elements"] if "textRun" in e).replace("", "").strip()
+
+
+# Title Case (2.12.1): prepare(source) gives exactly the headings Docs imported
+md_heads = [re.sub(r"`([^`]*)`", r"\1", ln.lstrip("#").strip()) for ln in prepare((SHOW / "showcase.md").read_text(encoding="utf-8")).splitlines()
+            if re.match(r"#{1,6} ", ln)]
+doc_heads = [ptext(el) for el in sbody if el.get("paragraph", {}).get("paragraphStyle", {}).get("namedStyleType", "").startswith("HEADING_")]
+check(md_heads == doc_heads, f"showcase: prepare() gives the imported headings ({[a for a, b in zip(md_heads, doc_heads) if a != b][:2]})")
+check("Title Case on mermaid-ascii, iOS, JSON, example.com, v2.12 and a Long-Term Step-by-Step Plan" in md_heads,
+      "showcase: Title Case keeps a code span, iOS, JSON, example.com and v2.12; Chicago capitals the compounds (2.12.1)")
+# the U+E907 closing marker on a heading (2.12.2): every heading is a heading, prose after a block is prose
+sroles = __import__("collections").Counter(p[3] for p in DS.paragraphs(sread))
+check(dict(sroles) == {"body": 11, "bullet": 23, "code": 59, "heading_1": 1, "heading_2": 8, "heading_3": 17, "table_body": 76, "table_header": 14},
+      f"showcase: the paragraph roles are as measured on the real Doc ({dict(sroles)})")
+check(not any(p[3] == "code" and p[2]["paragraph"]["paragraphStyle"].get("namedStyleType", "").startswith("HEADING_") for p in DS.paragraphs(sread)),
+      "showcase: no heading is classed as code, the closing marker's included (2.12.2)")
+# the whole batch, byte for byte
+r = style_run(str(SHOW / "read.json"))
+check(r.returncode == 0 and r.stdout == (SHOW / "batch.json").read_text(encoding="utf-8"),
+      f"showcase: doc_style's batch matches batch.json (after an intended change: {REGEN})")
+sbatch = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+sstyled = apply(sread, sbatch)
+r = style_run("--check", "-", inp=json.dumps(sstyled))
+check(r.returncode == 0 and "0 problem(s)" in r.stderr, f"showcase: the batch applied passes --check ({r.stderr.strip()[-200:]})")
+sruns = {e["startIndex"]: e["textRun"]["textStyle"] for el in sstyled["tabs"][0]["documentTab"]["body"]["content"]
+         for p in ([el] if "paragraph" in el else [c for row in (el.get("table") or {}).get("tableRows", []) for cell in row["tableCells"] for c in cell["content"]])
+         for e in p["paragraph"]["elements"] if "textRun" in e}
+check(sruns[218].get("bold") is True and sruns[218]["weightedFontFamily"]["fontFamily"] == "JetBrains Mono",
+      "showcase: the `gdoc` code span in a header cell is mono AND bold (2.12.3)")
+det = next(el for el in sstyled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el)["table"]["tableRows"]
+check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"]
+      and all(DS.hex_read(row["tableCells"][0]["tableCellStyle"].get("backgroundColor")) == STYLE[G["details"]["fill"]] for row in det[1:])
+      and all("backgroundColor" not in row["tableCells"][1]["tableCellStyle"] for row in det[1:]),
+      "showcase: the details table fills its label column with container, not its header row (2.11.3)")
+
 # ---- doc_md: angle-bracket lint, --prepare, --meta ---------------------------------------
 from doc_md import angle_tokens, check as md_check  # noqa: E402
 check(angle_tokens("Tailor <company> now") == ["company"], "doc_md: a <word> outside code is caught")
