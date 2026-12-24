@@ -109,27 +109,50 @@ def load_config(path=None):
 SMALL = {"a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "by", "with", "from", "as", "at", "vs", "per", "if", "nor", "but"}
 
 
+def _keep(core):
+    """A word with its own casing, left alone (Gruber's rules, as the titlecase package keeps
+    them): a capital after the first letter (iOS, JSON), a dot inside (example.com, v2.12), a
+    digit, an underscore, or no leading letter. A code span is stashed before this runs."""
+    return (not core or not core[0].isalpha() or any(c.isupper() for c in core[1:])
+            or "." in core or "_" in core or any(c.isdigit() for c in core))
+
+
+def _cap(part):
+    return part[:1].upper() + part[1:]
+
+
 def _tc_plain(s):
     words, out = s.split(" "), []
     for i, w in enumerate(words):
-        core = w.strip("()[]:;,.\"'*`")
+        core = w.strip("()[]:;,.\"'*")
         first = i == 0 or (i == 1 and re.match(r"^[\d.]+$|^Appendix$", words[0])) or (out and out[-1].endswith(":"))
-        if not core or not core[0].isalpha() or core[0].isupper() or any(c.isupper() for c in core[1:]) or "_" in core or "`" in w:
-            out.append(w)  # a name with its own casing, a code span, or not a word: leave alone
-        elif core.lower() in SMALL and not first and i != len(words) - 1:
+        last = i == len(words) - 1
+        if "\x01" in w or _keep(core) or core[0].isupper():
+            out.append(w)  # a code span, a name with its own casing, or not a word
+        elif core.lower() in SMALL and not first and not last:
             out.append(w)
         else:
-            j = w.index(core[0]); out.append(w[:j] + w[j].upper() + w[j + 1:])
+            # Chicago 8.161: every major part of a hyphenated compound (Long-Term, Step-by-Step)
+            parts = core.split("-")
+            cased = "-".join(_cap(p) if k == 0 or p.lower() not in SMALL or k == len(parts) - 1 else p
+                             for k, p in enumerate(parts))
+            j = w.index(core); out.append(w[:j] + cased + w[j + len(core):])
     return " ".join(out)
 
 
 def title_case(s):
-    """Title Case, leaving link targets alone."""
-    links = []
-    def stash(m):
+    """Title Case, leaving link targets and code spans alone. A code span is the one marker of
+    an identifier (`mermaid-ascii`, `gdoc`): no published rule tells a tool name from a word,
+    and the titlecase package also gives Mermaid-Ascii and Gdoc (measured 2026-12-23)."""
+    spans, links = [], []
+    def code(m):
+        spans.append(m[0]); return f"\x01{len(spans) - 1}\x01"
+    def link(m):
         links.append(m.groups()); return f"\x00{len(links) - 1}\x00"
-    s = _tc_plain(re.sub(r"\[([^\]]+)\]\(([^)]+)\)", stash, s))
-    return re.sub(r"\x00(\d+)\x00", lambda m: f"[{_tc_plain(links[int(m[1])][0])}]({links[int(m[1])][1]})", s)
+    s = re.sub(r"`[^`]*`", code, s)
+    s = _tc_plain(re.sub(r"\[([^\]]+)\]\(([^)]+)\)", link, s))
+    s = re.sub(r"\x00(\d+)\x00", lambda m: f"[{_tc_plain(links[int(m[1])][0])}]({links[int(m[1])][1]})", s)
+    return re.sub(r"\x01(\d+)\x01", lambda m: spans[int(m[1])], s)
 
 
 def title_case_markdown(lines, bold_lines_as_headings=False):
