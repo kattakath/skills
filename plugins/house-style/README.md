@@ -53,7 +53,7 @@ keeping a copy.
   | Font after `doc_style.py` | **JetBrains Mono 400**, 9 pt (5.4 pt advance), `lineSpacing` 100 |
   | Columns before a wrap | **82** fit, 84 wrap (styled and unstyled alike) → the doc width **78** (4-column margin), kept in brain-signals' `diagram-spec.json` |
   | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all drawn by JetBrains Mono itself: aligned, solid boxes |
-  | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console` and `mermaid` alike, so Markdown cannot remove it |
+  | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console`, `mermaid`, `txt`, `plain` and `nohighlight` alike, so Markdown cannot remove it; nor can the API (no language field, and deleting the `U+E907` marker is refused), so it stays (operator, 2026-12-24) |
 
   A Doc that shipped with broken diagrams had been drawn to the terminal's 80 columns with
   no check at all, which is why the gate exists.
