@@ -97,7 +97,13 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   no Markdown or style setting prevents it.
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
   language (none, `text`, `plaintext`, `console` and `mermaid` were tried): it is Docs'
-  code-block language chip and the Markdown cannot remove it.
+  code-block language chip and the Markdown cannot remove it. **The Docs API cannot either**
+  (scratch Doc, 2026-12-24): `txt`, `plain` and `nohighlight` also read "None" (`bash` reads
+  "Shell"); the read has no language field, only the `U+E907` marker runs; a
+  `deleteContentRange` on a marker alone is refused ("Invalid deletion range"). Deleting the
+  whole block and re-inserting its lines does drop the chip, but also the native grey block,
+  and it shifts every later index. The operator chose to keep native blocks and the chip
+  (2026-12-24). Docs' own PDF export prints the chip; the Typst PDF route never has one.
 
 - **Create it with the `kattakath-workspace` plugin's `drive_create_file`, and only that
   connector:** `title`, `textContent` (the prepared Markdown, byte for byte) and

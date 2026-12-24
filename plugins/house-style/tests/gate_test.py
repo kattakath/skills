@@ -531,6 +531,12 @@ wide = next(el for el in sstyled["tabs"][0]["documentTab"]["body"]["content"] if
 aligns = {tuple(c["content"][0]["paragraph"]["paragraphStyle"].get("alignment") for c in row["tableCells"]) for row in wide}
 check(aligns == {("START",) * 3 + ("END",) * 3 + ("START",)} and not any("alignment" in q.get("updateParagraphStyle", {}).get("fields", "") for q in sbatch),
       f"showcase: |---:| columns stay right-aligned through the import and the restyle ({aligns})")
+# the "None" chip stays (operator, 2026-12-24): the API cannot blank it, and the only way
+# out (delete the block, re-insert its lines) drops the native block and shifts indexes;
+# so doc_style sends style requests only, which is also what lets chunks share one read
+kinds = {next(iter(q)) for q in sbatch}
+check(kinds and all(k.startswith("update") for k in kinds),
+      f"showcase: the batch only styles, never deletes or inserts ({sorted(kinds)})")
 det = next(el for el in sstyled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el)["table"]["tableRows"]
 check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"]
       and all(DS.hex_read(row["tableCells"][0]["tableCellStyle"].get("backgroundColor")) == STYLE[G["details"]["fill"]] for row in det[1:])
