@@ -203,10 +203,13 @@ def paragraphs(doc):
                 lead_marker = bool(elems) and is_marker(elems[0]["textRun"]["content"])
                 runs = runs_of(p)
                 text = "".join(r[2] for r in runs)
-                if lead_marker and in_code and not text.strip():
-                    in_code = False  # closing marker paragraph
-                    continue
-                if lead_marker and not in_code:
+                if lead_marker and in_code:
+                    # the closing marker: Docs puts it at the start of the NEXT paragraph, which
+                    # may carry text (a heading, prose); that text is past the block (2.12.2)
+                    in_code = False
+                    if not text.strip():
+                        continue
+                elif lead_marker:
                     in_code = True
                 if not text.strip():
                     continue

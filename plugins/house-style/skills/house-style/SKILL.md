@@ -214,6 +214,11 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     marker run, so it skipped every block's first line, and nothing noticed. On one Doc
     `docs_update_doc` also applied a block's `lineSpacing` but not its font, with no error;
     after the first-line fix the restyle took (2.9.0, `--check` PASS), cause not isolated.
+  - **The closing marker leads the NEXT paragraph (2.12.2):** a block ends with a `U+E907`
+    run at the start of whatever follows, often a heading with text. Up to 2.12.1 only an
+    empty marker paragraph closed a block, so the prose after such a heading was styled, and
+    `--check`ed, as JetBrains Mono. A table had hidden it by resetting the state (found on the
+    2.12 showcase Doc).
 - **Check the render: ONE check, on the HTML export.** `drive_download_file_content` with
   `exportMimeType` `text/html`; save the reply as `export.json`, then:
 
