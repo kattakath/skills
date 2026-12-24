@@ -524,6 +524,13 @@ sruns = {e["startIndex"]: e["textRun"]["textStyle"] for el in sstyled["tabs"][0]
          for e in p["paragraph"]["elements"] if "textRun" in e}
 check(sruns[218].get("bold") is True and sruns[218]["weightedFontFamily"]["fontFamily"] == "JetBrains Mono",
       "showcase: the `gdoc` code span in a header cell is mono AND bold (2.12.3)")
+# |---:| alignment: Docs' import keeps it (END on the wide table's Size, Weight and Line
+# columns, read 2026-12-23) and doc_style must never touch it (the 2.12 report's finding 6,
+# that the import drops it, was measured false on both showcase Docs)
+wide = next(el for el in sstyled["tabs"][0]["documentTab"]["body"]["content"] if el.get("startIndex") == 3141)["table"]["tableRows"]
+aligns = {tuple(c["content"][0]["paragraph"]["paragraphStyle"].get("alignment") for c in row["tableCells"]) for row in wide}
+check(aligns == {("START",) * 3 + ("END",) * 3 + ("START",)} and not any("alignment" in q.get("updateParagraphStyle", {}).get("fields", "") for q in sbatch),
+      f"showcase: |---:| columns stay right-aligned through the import and the restyle ({aligns})")
 det = next(el for el in sstyled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el)["table"]["tableRows"]
 check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"]
       and all(DS.hex_read(row["tableCells"][0]["tableCellStyle"].get("backgroundColor")) == STYLE[G["details"]["fill"]] for row in det[1:])
