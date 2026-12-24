@@ -60,7 +60,12 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
 - **A gate enforces this.** This plugin's `PreToolUse` hook (`scripts/doc-gate.py`) runs
   `doc_md.py --check` on every `drive_create_file` with `contentMimeType` `text/markdown` and
   **denies** the call with the reasons (a deny, not an ask: an ask passes silently under
-  bypass). It passes only Markdown that:
+  bypass). **Which copy checks (3.1.0):** when the session's `cwd` is inside a checkout whose
+  `.claude-plugin/marketplace.json` is named `kattakath`, that tree's `doc_md.py` checks, so
+  a change to house-style is gated by itself, not by the installed copy (which lags until the
+  marketplace refreshes); if it fails to load, the call is denied, never passed to the
+  installed copy. Anywhere else the installed copy checks, fail-closed as before. It passes
+  only Markdown that:
   - starts with the `# Title` line and is already `doc_md.py`'s output;
   - passes `markdownlint-cli2` under `doc.markdownlint-cli2.jsonc` (ATX headings that step up
     one level, one `# Title`, fenced blocks with a language, **diagram lines at most the

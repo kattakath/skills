@@ -196,6 +196,36 @@ hooks = json.loads((HERE.parent / "hooks" / "hooks.json").read_text(encoding="ut
 h = hooks["hooks"]["PreToolUse"][0]
 check(h["matcher"] == "^mcp__.+__drive_create_file$" and h["hooks"][0]["onFailure"] == "block" and h["hooks"][0]["args"][0].endswith("/doc-gate.py"), "hooks.json: drive_create_file, onFailure block, runs doc-gate.py")
 
+# Inside a kattakath/skills checkout the gate checks with THAT tree's doc_md, not the installed
+# copy (3.1.0: the installed gate refused Markdown the repo's newer doc_md had prepared).
+def fake_repo(root, doc_md_src, name="kattakath"):
+    (root / ".claude-plugin").mkdir(parents=True)
+    (root / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+    s = root / "plugins" / "house-style" / "skills" / "house-style" / "scripts"
+    s.mkdir(parents=True)
+    (s / "doc_md.py").write_text(doc_md_src, encoding="utf-8")
+    (root / "sub" / "dir").mkdir(parents=True)
+    return str(root / "sub" / "dir")
+
+
+def gate_in(cwd):
+    return gate(None, raw=json.dumps({"tool_name": "mcp__x__drive_create_file", "cwd": cwd, "tool_input": doc(md("pass.md"))}))
+
+
+REFUSE_ALL = "def check(text):\n    return ['REPO-COPY-RAN']\n"
+with tempfile.TemporaryDirectory() as t:
+    cwd = fake_repo(pathlib.Path(t) / "skills", REFUSE_ALL)
+    rc, denied, reason, _ = gate_in(cwd)
+    check(denied and "REPO-COPY-RAN" in reason, f"doc-gate: inside a kattakath/skills checkout, the checkout's doc_md checks ({reason[:80]!r})")
+    cwd = fake_repo(pathlib.Path(t) / "broken", "raise ImportError('half-edited')\n")
+    rc, denied, reason, _ = gate_in(cwd)
+    check(denied and "fail closed" in reason and "half-edited" in reason, "doc-gate: the checkout's doc_md failing to load is a deny, never a fallback")
+    cwd = fake_repo(pathlib.Path(t) / "other", REFUSE_ALL, name="someone-else")
+    rc, denied, reason, _ = gate_in(cwd)
+    check(not denied, "doc-gate: another marketplace's tree is ignored (the installed copy checks)")
+rc, denied, reason, _ = gate_in("/")
+check(not denied, "doc-gate: outside any checkout the installed copy checks, as before")
+
 # ---- doc_style.py: the gdoc profile (style.json), one batch, and the --check read-back --------
 # Fixtures (tests/fixtures/build_gdoc.py, placeholder text): read-doc-benchmark.json carries the
 # benchmark Doc's measured styles as literals; read-doc-import.json is the import's shape (U+E907
