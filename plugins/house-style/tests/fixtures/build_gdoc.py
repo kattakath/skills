@@ -102,14 +102,16 @@ def benchmark():
     for l in CODE:
         d.para([(l + "\n", {"weightedFontFamily": {"fontFamily": "JetBrains Mono", "weight": 400}, "fontSize": pt(9), "foregroundColor": ink, "bold": False})], {"lineSpacing": 100})
     b = {"color": c("C4C7C5"), "width": pt(0.75), "dashStyle": "SOLID"}
-    cell = lambda fill: {**{k: b for k in ("borderTop", "borderBottom", "borderLeft", "borderRight")}, "paddingTop": pt(3), "paddingBottom": pt(3),
+    # horizontal rules only (2.12.0): the left and right sides are width 0
+    bv = {"color": c("C4C7C5"), "width": {"unit": "PT"}, "dashStyle": "SOLID"}
+    cell = lambda fill: {"borderTop": b, "borderBottom": b, "borderLeft": bv, "borderRight": bv, "paddingTop": pt(3), "paddingBottom": pt(3),
                          "paddingLeft": pt(4.5), "paddingRight": pt(4.5), "contentAlignment": "TOP", **({"backgroundColor": c(fill)} if fill else {})}
     cp = {"lineSpacing": 115, "spaceBelow": pt(3)}
-    d.table(GRID, lambda ri, ci: cell("E8F0FE" if ri == 0 else None),
+    d.table(GRID, lambda ri, ci: cell("D9DEE5" if ri == 0 else None),
             lambda dd, into, ri, ci, t: dd.para([(t + "\n", gt(400, 9, **({"bold": True} if ri == 0 else {})))], cp, into=into))
     d.para([("Closing words.\n", gt(400, 10.5))], body)
     # the benchmark's details table: no empty first row, the label column tinted
-    d.table(DETAILS[1:], lambda ri, ci: cell("E8F0FE" if ci == 0 else None),
+    d.table(DETAILS[1:], lambda ri, ci: cell("D9DEE5" if ci == 0 else None),
             lambda dd, into, ri, ci, t: dd.para([(t + "\n", gt(400, 9, **({"bold": True} if ci == 0 else {})))], cp, into=into))
     d.para([("End.\n", gt(400, 10.5))], body)
     return d.read("DOC-BENCH")

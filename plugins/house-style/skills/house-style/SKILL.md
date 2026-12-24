@@ -164,7 +164,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
       line (measured on the PDF export; 130 measured 16.5 pt, 1.57 em). Headings and tables
       115, code 100.
     - **Colours, roles only:** H1/H2 and links `primary` (underlined); every other run the
-      `text` role (1F1F1F, M3 on-surface); a `border` grid with a `tint` header row.
+      `text` role (1F1F1F, M3 on-surface); `border` horizontal rules only (`gdoc.table.vertical_rules`
+      false) under a `container` header row (2.12.0, below).
     - **Page:** 72 pt margins and `page.mode` `PAGES` (below).
   - **Pageless (2.11.0):** `doc_style.py` sends `updateDocumentStyle` with fields
     `documentFormat.documentMode` first in every batch: `gdoc.page.mode` (`PAGES`), or
@@ -176,9 +177,15 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   - **Dark theme is the viewer's, not the Doc's:** the Docs mobile app recolours it on its
     own. Measured on the `pixel` emulator (Docs app, dark theme, screencap pixels,
     2026-12-23), the colours survive: `primary` shows as #8BB5F9 (10.1:1 on black), `text`
-    as #E0E0E0 (15.9:1), the `border` grid stays light (#BFC2C0, much heavier than on white).
-    **The `tint` fill nearly vanishes** (#010917, 1.05:1 against the page; 1.15:1 on white),
-    so a header row in dark theme is marked only by its bold.
+    as #E0E0E0 (15.9:1). Two table traps, and the 2.12.0 answer (operator's pick from swatches):
+    - **Fills are inverted and clamped:** none renders past about 1.32:1 against the black
+      page, and blues collapse to navy. The old `tint` E8F0FE showed as #010917 (1.05:1). So
+      Doc tables take `container` D9DEE5 (M3 surface-container blue-grey): #1A1F26 in dark
+      (1.27:1), 1.35:1 on white; text on it 12.2:1 light, 12.6:1 dark; a link 4.7:1 light
+      (AA, narrowly), 8.0:1 dark. The PDF keeps `tint`.
+    - **Every border colour renders as about #C1C3C2** (444746 through DADCE0 alike), and 0.5 pt
+      draws 2 px like 0.75 pt, so neither colour nor width lightens the grid. Only fewer lines
+      do: `vertical_rules: false` writes the left and right sides at width 0.
   - **Every profiled value is sent explicitly, never cleared.** An unset field falls back to
     the named style, and the import's differ from the benchmark's: its HEADING_3 is grey and
     its HEADING_1 has 20 pt above (measured). A font family always carries its weight. The
@@ -291,7 +298,7 @@ set. Without a config no author is set.
 | Decision | Value | Lives in |
 |---|---|---|
 | Fonts | Google Sans; Google Sans Text for a Doc's prose and tables; JetBrains Mono for diagrams and code | `style.json` (the PDF uses `font` and `mono`; its text sizes already set the vendored `Google Sans 17pt` cut, which IS Google Sans Text: upstream googlefonts/googlesans names the opsz-17 design "Google Sans Text", and its advances match the Doc export's `GoogleSansText-Regular` at a constant 4/3 unit scale over 49 glyphs, 2026-12-23; the default cut does not) |
-| Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
+| Colours | six roles: `primary`, `tint`, `container` (Doc tables only), `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
 | Google Doc profile | per-role paragraph, run and table-cell styles measured from the benchmark Doc | `style.json` `gdoc` (Doc: `doc_style.py`, measured by `doc_profile.py`) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
 | Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |

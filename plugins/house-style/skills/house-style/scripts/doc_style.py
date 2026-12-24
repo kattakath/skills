@@ -273,9 +273,23 @@ def text_request(tab_id, s, e, rule):
     return {"updateTextStyle": {"range": _rng(tab_id, s, e), "textStyle": ts, "fields": ",".join(fields)}}
 
 
-def border():
+SIDES = ("borderTop", "borderBottom", "borderLeft", "borderRight")
+VERTICAL = ("borderLeft", "borderRight")
+
+
+def side_width(side):
+    """gdoc.table.vertical_rules false -> the left and right sides are width 0: horizontal rules
+    only. Docs' Android dark theme draws EVERY border colour as about C1C3C2 (11.9:1 on its black
+    page, 444746..DADCE0 alike) and 0.5 pt as 2 px like 0.75 pt, so only fewer lines lighten it
+    (measured on the emulator, 2026-12-23)."""
+    if side in VERTICAL and not G["table"].get("vertical_rules", True):
+        return 0
+    return G["table"]["border"]["width"]
+
+
+def border(side):
     b = G["table"]["border"]
-    return {"color": color_json(hexof(b["color"])), "width": pt(b["width"]), "dashStyle": b["dash"]}
+    return {"color": color_json(hexof(b["color"])), "width": pt(side_width(side)), "dashStyle": b["dash"]}
 
 
 def _para_key(rule):
@@ -447,7 +461,7 @@ def requests_for(doc, mode=None):
         tab_id = None if single else tab_id
         loc = {"index": el["startIndex"], **({"tabId": tab_id} if tab_id else {})}
         pad = dict(zip(("paddingTop", "paddingBottom", "paddingLeft", "paddingRight"), tb["padding"]))
-        cs = {**{k: border() for k in ("borderTop", "borderBottom", "borderLeft", "borderRight")},
+        cs = {**{k: border(k) for k in SIDES},
               **{k: pt(v) for k, v in pad.items()}, "contentAlignment": tb["align"]}
         reqs.append({"updateTableCellStyle": {"tableStartLocation": loc, "tableCellStyle": cs,
                                               "fields": ",".join(list(cs) + ["backgroundColor"])}})
@@ -513,8 +527,11 @@ def check_styled(doc, mode=None):
             for ci, cell in enumerate(row["tableCells"]):
                 cs = cell.get("tableCellStyle") or {}
                 w = f"table@{el['startIndex']} cell({ri},{ci})"
-                for k in ("borderTop", "borderBottom", "borderLeft", "borderRight"):
+                for k in SIDES:
                     b = cs.get(k) or {}
+                    if not side_width(k):  # an unruled side: only its width counts (0 reads as missing)
+                        want(w, k + " width", mag(b.get("width")), None)
+                        continue
                     want(w, k, (hex_read(b.get("color")), mag(b.get("width")), api_value("dashStyle", b.get("dashStyle")) if b else None),
                          (hexof(tb["border"]["color"]), tb["border"]["width"], tb["border"]["dash"]))
                 want(w, "padding", tuple(mag(cs.get(k)) for k in ("paddingTop", "paddingBottom", "paddingLeft", "paddingRight")), tuple(tb["padding"]))
