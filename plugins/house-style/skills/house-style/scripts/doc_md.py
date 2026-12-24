@@ -22,7 +22,8 @@ the same way:
     (<https://...>, <a@b>) render as links and pass.
 
 The Doc's title is the `# Title` text, nothing added (operator, 2026-12-22). Its folder is the
-caller's, else the config's `docs_parent`, else My Drive root (--meta prints both).
+caller's, else the config's `docs_parent`, else My Drive root (--meta prints both); kattakath-workspace
+denies a create with no folder when its `drive_inbox` setting is set.
 """
 import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 

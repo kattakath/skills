@@ -24,7 +24,7 @@ description: "Use this, not google-workspace, for the user's own Google Workspac
 | C7 | Always (restores mail Google filtered) | `gmail_untrash_thread`, `gmail_untrash_message`, `gmail_unmark_thread_spam`, `gmail_unmark_message_spam` |
 | C8 | Any label is not a user label `Label_<digits>` (a system or `CATEGORY_*` label moves mail) | `gmail_label_thread`, `gmail_label_message` |
 | C9 | Always (acts with no page for the user) | `portal_toggle_single_server` |
-| C10 | A parent-like argument (`parentId`, `parents`…) is set; `drive_copy_file` always (lands beside the original) | `drive_create_file`, `drive_copy_file` |
+| C10 | A parent-like argument (`parentId`, `parents`…) is set, not all inbox/trusted; `drive_copy_file` always (beside the original) | `drive_create_file`, `drive_copy_file` |
 | C11 | Always (to Trash or Spam) | `gmail_trash_thread`, `gmail_trash_message`, `gmail_mark_thread_spam`, `gmail_mark_message_spam`, `gmail_apply_sensitive_thread_label`, `gmail_apply_sensitive_message_label` |
 | C12 | Always; names labels added and removed | `gmail_unlabel_thread`, `gmail_unlabel_message`, `gmail_update_message_labels` |
 | C13 | Always; lists attendees, says who is emailed | `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_respond_to_event` |
@@ -50,7 +50,7 @@ Before a C1–C18 call, or any write the user did not ask for, name the change a
 | Other file / PDF / .docx | `drive_read_file_content`; raw bytes only via `drive_download_file_content` |
 | Sheet | `sheets_get_spreadsheet` → `sheets_get_values` (Drive gives a sample) |
 | Deck | `slides_read_presentation` with `fields` → `slides_read_slide_page` |
-| Save output; new Doc | `drive_create_file` / `drive_copy_file` (C10); Doc: `house-style` Markdown, never .docx |
+| Save output; new Doc | `drive_create_file` / `drive_copy_file` (C10; no folder: deny); Doc: `house-style` Markdown, never .docx |
 | Email/phone lookup | `people_search_contacts`; colleague → `people_search_directory_people` |
 | Add/edit a contact | `contacts_search_contacts` (dedupe) → `contacts_manage_contact` (C2) |
 | Chat with X | email via `people_search_contacts` → `chat_search_conversations` → `chat_list_messages` (an empty page with a token is not "none") |
@@ -63,16 +63,16 @@ Before a C1–C18 call, or any write the user did not ask for, name the change a
 
 ## Sign-in or missing tools
 
-- Tell the user to reconnect (`/mcp` → Kattakath Workspace, or claude.ai → Connectors), then
-  press **Authorize** for the missing app on the portal.
-- A tool can show before the portal applies it.
+- Reconnect (`/mcp` → Kattakath Workspace, or claude.ai → Connectors), then press
+  **Authorize** for the missing app on the portal.
+- A tool can show before the portal has it.
 - `/kattakath-workspace:status` shows which apps are missing.
 - No retry loop, no other Google connector, no browser automation.
 
 ## Headless
 
-In `claude -p`, scheduled tasks and routines a guarded write is refused, not
-prompted: report it, no retry.
+Under `claude -p`, scheduled tasks or routines a guarded write is refused: report it,
+no retry.
 
 ## More
 

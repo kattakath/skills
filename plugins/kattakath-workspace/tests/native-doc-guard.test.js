@@ -10,6 +10,22 @@ const { classify } = require("../scripts/native-doc-guard.js");
 const SCRIPT = path.join(__dirname, "..", "scripts", "native-doc-guard.js");
 const TOOL = "mcp__claude_ai_Kattakath_Workspace__drive_create_file";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const INBOX_KEY = "CLAUDE_PLUGIN_OPTION_DRIVE_INBOX";
+// Hermetic: the operator's own /config must not change these results (spawned hooks inherit it).
+delete process.env[INBOX_KEY];
+
+/** Run fn with the drive_inbox setting set to v (undefined = unset), then restore it. */
+function withInbox(v, fn) {
+  const saved = process.env[INBOX_KEY];
+  if (v === undefined) delete process.env[INBOX_KEY];
+  else process.env[INBOX_KEY] = v;
+  try {
+    fn();
+  } finally {
+    if (saved === undefined) delete process.env[INBOX_KEY];
+    else process.env[INBOX_KEY] = saved;
+  }
+}
 
 const denied = (args) => {
   const r = classify(args);
@@ -84,4 +100,72 @@ test("hooks.json routes every drive_create_file, under any surface prefix, to th
     assert.ok(re.test(p + "drive_create_file"), `misses ${p}`);
   }
   assert.ok(!re.test("mcp__x__drive_copy_file"));
+});
+
+// ---- G4: the root deny ----------------------------------------------------------------
+const NATIVE = { textContent: "# x", contentMimeType: "text/markdown" };
+const rootDenied = (args) => {
+  const r = classify(args);
+  assert.ok(r, `expected a G4 deny for ${JSON.stringify(args)}`);
+  assert.match(r, /^native-doc-guard G4: /);
+  assert.match(r, /parentId "INBOX-FAKE-1"/, "the deny names the configured inbox id");
+  return r;
+};
+
+test("G4 configured: no parent, a blank parent or root is denied and names the inbox", () => {
+  withInbox("INBOX-FAKE-1", () => {
+    assert.match(rootDenied({ title: "a", ...NATIVE }), /no parent folder/);
+    rootDenied({ title: "a", ...NATIVE, parentId: "" });
+    rootDenied({ title: "a", ...NATIVE, parentId: "   " });
+    rootDenied({ title: "a", ...NATIVE, parentId: "root" });
+    rootDenied({ title: "a", ...NATIVE, parent_id: " ROOT " }); // any key spelling, any case
+    rootDenied({ title: "a", ...NATIVE, parents: [] });
+    rootDenied({ title: "a", ...NATIVE, parents: ["FOLDER-FAKE-2", "root"] }); // a loose one beside a real one
+    rootDenied({ title: "a", ...NATIVE, parents: '["root"]' }); // JSON text
+    rootDenied({ title: "a", ...NATIVE, parentId: null });
+    rootDenied({ title: "a", ...NATIVE, parents: [null] }); // C10 drops these, so G4 must catch them
+    rootDenied({ title: "a", ...NATIVE, parents: [[]] });
+    rootDenied({ title: "a", ...NATIVE, parents: ["FOLDER-FAKE-2", null] });
+    rootDenied({ title: "Folder", contentMimeType: "application/vnd.google-apps.folder" }); // folders too
+  });
+});
+
+test("G4 configured: the inbox, a trusted or any other named folder passes G4 (C10 judges the folder)", () => {
+  withInbox("INBOX-FAKE-1", () => {
+    allowed({ title: "a", ...NATIVE, parentId: "INBOX-FAKE-1" });
+    allowed({ title: "a", ...NATIVE, parentId: "TRUSTED-FAKE-3" });
+    allowed({ title: "a", ...NATIVE, parentId: "UNTRUSTED-FAKE-4" });
+    allowed({ title: "a", ...NATIVE, parents: ["FOLDER-FAKE-2"] });
+    allowed({ title: "a", ...NATIVE, parentId: { id: "FOLDER-FAKE-2" } }); // not a string: C10 asks
+    allowed({ title: "Folder", contentMimeType: "application/vnd.google-apps.folder", parentId: "INBOX-FAKE-1" });
+  });
+});
+
+test("G4 configured: the native-Doc denies still apply inside a folder", () => {
+  withInbox("INBOX-FAKE-1", () => {
+    assert.match(denied({ title: "x", base64Content: "UEsDBA==", contentMimeType: DOCX, parentId: "INBOX-FAKE-1" }), /Word\/Office/);
+  });
+});
+
+test("G4 unconfigured (other installs, CI): a save with no folder stays silent, as before", () => {
+  for (const v of [undefined, "", "   "]) {
+    withInbox(v, () => {
+      allowed({ title: "a", ...NATIVE });
+      allowed({ title: "a", ...NATIVE, parentId: "root" });
+      allowed({ title: "Folder", contentMimeType: "application/vnd.google-apps.folder" });
+    });
+  }
+});
+
+test("G4 hook entry: the setting reaches the spawned guard and the deny is one JSON with exit 0", () => {
+  const run = (input) => spawnSync(process.execPath, [SCRIPT], { input, encoding: "utf8" });
+  withInbox("INBOX-FAKE-1", () => {
+    const r = run(JSON.stringify({ tool_name: TOOL, tool_input: { title: "x", ...NATIVE } }));
+    assert.equal(r.status, 0);
+    const out = JSON.parse(r.stdout).hookSpecificOutput;
+    assert.equal(out.permissionDecision, "deny");
+    assert.match(out.permissionDecisionReason, /G4: .*INBOX-FAKE-1/);
+    const ok = run(JSON.stringify({ tool_name: TOOL, tool_input: { title: "x", ...NATIVE, parentId: "INBOX-FAKE-1" } }));
+    assert.equal(ok.stdout + ok.stderr, "");
+  });
 });

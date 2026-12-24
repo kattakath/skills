@@ -21,6 +21,9 @@ const GUARD = path.join(ROOT, "scripts", "write-guard.js");
 const { decide, RULES, ACTIONS } = require(GUARD);
 
 const PREFIX = "mcp__claude_ai_Kattakath_Workspace__";
+// Hermetic: the operator's own config must not change these results (spawned guards inherit it).
+delete process.env.CLAUDE_PLUGIN_OPTION_DRIVE_INBOX;
+delete process.env.KATTAKATH_WS_TRUSTED_PARENTS;
 const OURS = { name: "claude.ai Kattakath Workspace", source: "claudeai" };
 
 function call(tool, toolInput, extra = {}) {
@@ -285,6 +288,32 @@ test("C10 trusted parents: silent only when EVERY parent exactly matches KATTAKA
   withTrusted(undefined, () => asks(call("drive_create_file", { title: "a", parentId: "STRAT1" }), "C10"));
   withTrusted("", () => asks(call("drive_create_file", { title: "a", parentId: "STRAT1" }), "C10"));
   withTrusted(" , ", () => asks(call("drive_create_file", { title: "a", parentId: "" + "STRAT1" }), "C10"));
+});
+
+test("C10 inbox: a save into the drive_inbox folder is silent; any other folder still asks", () => {
+  const key = "CLAUDE_PLUGIN_OPTION_DRIVE_INBOX";
+  const saved = process.env[key];
+  try {
+    process.env[key] = " INBOX-FAKE-1 ";
+    withTrusted(undefined, () => {
+      silent(call("drive_create_file", { title: "a", parentId: "INBOX-FAKE-1" }));
+      silent(call("drive_create_file", { title: "a", parents: ["INBOX-FAKE-1"] }));
+      asks(call("drive_create_file", { title: "a", parentId: "UNTRUSTED-FAKE-4" }), "C10");
+      asks(call("drive_create_file", { title: "a", parents: ["INBOX-FAKE-1", "UNTRUSTED-FAKE-4"] }), "C10");
+      asks(call("drive_copy_file", { fileId: "F", parentId: "INBOX-FAKE-1" }), "C10"); // copies always ask
+      // No parent: write-guard stays silent (it never denies); native-doc-guard G4 refuses it.
+      silent(call("drive_create_file", { title: "a", textContent: "x" }));
+    });
+    withTrusted("TRUSTED-FAKE-3", () => {
+      silent(call("drive_create_file", { title: "a", parentId: "TRUSTED-FAKE-3" }));
+      silent(call("drive_create_file", { title: "a", parents: ["TRUSTED-FAKE-3", "INBOX-FAKE-1"] }));
+    });
+    process.env[key] = "";
+    withTrusted(undefined, () => asks(call("drive_create_file", { title: "a", parentId: "INBOX-FAKE-1" }), "C10"));
+  } finally {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  }
 });
 
 test("C10 negative: a new file in My Drive root stays silent", () => {

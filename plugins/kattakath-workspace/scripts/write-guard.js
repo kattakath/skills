@@ -9,7 +9,8 @@
 //   - a hit prints {"hookSpecificOutput":{"hookEventName":"PreToolUse",
 //     "permissionDecision":"ask","permissionDecisionReason":"C<n>: …"}};
 //   - a call whose arguments are PROVABLY safe prints nothing;
-//   - it NEVER prints "allow" and never "deny", and it always exits 0.
+//   - it NEVER prints "allow" and never "deny", and it always exits 0. (A drive_create_file
+//     with no folder is denied by native-doc-guard G4 when `drive_inbox` is set, not here.)
 //
 // Every call the matcher sends here is treated as this connector's. `mcp_server` is not
 // read: a label is not proof of anything, and a wrong guess would mean asking too little.
@@ -18,7 +19,8 @@
 // parse, a tool that reached it but has no rule, a missing sanitizer, or any thrown error
 // → ask. Silence needs POSITIVE evidence: an allowlist the arguments fully satisfy
 // (C6: every request kind is in SAFE_FORM_REQUESTS; C8: every label-ish value is a user
-// label `Label_<digits>`; C10: no parent-like key carries a value). C11-C18 never go
+// label `Label_<digits>`; C10: no parent-like key carries a value, or every parent is the
+// `drive_inbox` folder or a trusted one). C11-C18 never go
 // silent: they always ask, and exist to make the reason precise. Key names are compared
 // case- and underscore-insensitively, so `label_ids`, `parent_id` or `delete_item` count.
 //
@@ -293,7 +295,7 @@ const RULES = [
   {
     id: 'C10',
     tools: ['drive_create_file', 'drive_copy_file'],
-    summary: 'A parent-like argument (`parentId`, `parents`…) is set; `drive_copy_file` always (lands beside the original)',
+    summary: 'A parent-like argument (`parentId`, `parents`…) is set, not all inbox/trusted; `drive_copy_file` always (beside the original)',
     when(tool, args) {
       const parent = flat(collectBy(args, (k) => k.includes('parent'))).filter(present);
       const title = args.title ? ` ${quote(args.title, 50)}` : '';
@@ -308,7 +310,12 @@ const RULES = [
       // the launchd agent that starts that run passes no environment). Unset or
       // empty means no carve-out; one untrusted or non-string parent still asks. native-doc-guard
       // still denies a .docx or base64 document whatever the folder.
+      // The inbox (operator, 2026-12-23): the plugin's `drive_inbox` setting
+      // (CLAUDE_PLUGIN_OPTION_DRIVE_INBOX) joins the trusted set, so a save into it needs no
+      // click, while native-doc-guard G4 denies a save that names no folder.
       const trusted = new Set(String(process.env.KATTAKATH_WS_TRUSTED_PARENTS || '').split(',').map((s) => s.trim()).filter(Boolean));
+      const inbox = String(process.env.CLAUDE_PLUGIN_OPTION_DRIVE_INBOX || '').trim();
+      if (inbox) trusted.add(inbox);
       if (tool === 'drive_create_file' && parent.length && trusted.size && parent.every((p) => typeof p === 'string' && trusted.has(p.trim()))) return null;
       if (parent.length) return `saves${title} into folder(s) ${parent.map(shown).join(', ')}, which may be shared or owned by someone else`;
       if (tool === 'drive_copy_file') return `copies file ${quote(args.fileId)}${title} into the ORIGINAL's folder (no parentId), which may be shared or owned by someone else`;
@@ -466,7 +473,7 @@ const RULES = [
 const EXEMPT_WRITES = [
   { tool: 'gmail_create_draft', reason: 'Nothing leaves the account. The user presses Send' },
   { tool: 'gmail_create_label', reason: 'Additive and private, and has no effect on delivery' },
-  { tool: 'drive_create_file', reason: 'With no parent-like argument it lands in the user\'s own My Drive root' },
+  { tool: 'drive_create_file', reason: 'With no parent-like argument it lands in the user\'s own My Drive root; native-doc-guard G4 denies that when `drive_inbox` is set' },
   { tool: 'forms_create_form', reason: 'Assumed to start unpublished (spike S8). Publishing is C5' },
   { tool: 'portal_toggle_servers', reason: 'The user finishes it on a portal page' },
   // mcp-nixos declares no ToolAnnotations (tools/list, measured 2026-11-19), so the verb

@@ -25,6 +25,7 @@ are documented once, in this repo's `CLAUDE.md`.
 | Locator | `scripts/corpus-locator.js` | Gates `workspace_search_corpus` and reduces its ~100k-char result to a table |
 | Foreign guard | `scripts/foreign-guard.js` | PreToolUse **deny** for the write tools of every other Google connector (the claude.ai Google Drive and Gmail connectors), naming the Kattakath call to use instead. Reads stay allowed; any non-read verb counts as a write. Added 2026-11-28, after a Doc uploaded through the claude.ai Google Drive connector landed in a different account |
 | Native-doc guard (G1) | `scripts/native-doc-guard.js` | PreToolUse **deny** on `drive_create_file` for every non-native Doc route: a base64 upload that is not a PDF or an image, any Word/ODF/Office type, a .md or Word-named file kept unconverted. Unreadable arguments are refused |
+| Root deny (G4) | `scripts/native-doc-guard.js` | Only when the `drive_inbox` setting is set: PreToolUse **deny** on a `drive_create_file` (folders included) with no parent, a blank parent or `root`; the reason names the inbox id to retry with. Unset: off |
 | Drive-sync guard (G2 + G3) | `scripts/drive-sync-guard.js` | PreToolUse **deny** on writing a .docx/.doc/.odt, or a human-read .md, into the Google Drive sync folder. Only script-parsed files pass: `status.md`, `posting.md`, `base/profile.md`, `base/application-profile.md`, `claude-desktop/instructions-personal.md` (assembled into the Claude Desktop instructions). G2 covers Write, Edit, MultiEdit and desktop-commander's write_file, edit_block and move_file. G3 covers Bash and is **heuristic**: it reads write targets from the command text. Since 3.7.4 it starts only for a Bash command that names `GoogleDrive-` or `JOBSEEK_DRIVE_DIR` (two `if:` rules, a superset of what it refuses, pinned in its test); about 23% fewer spawns |
 | Connector | `.mcp.json` | `Kattakath Workspace` → `https://mcp.kattakath.com/mcp` |
 
@@ -65,7 +66,8 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
   because a server name proves nothing and a wrong guess would ask too little.
 - **Silence needs positive evidence.** C6 is silent only when every request kind is
   `createItem`, `moveItem` or `updateFormInfo`; C8 only when every label-ish value is a user
-  label `Label_<digits>`; C10 only when no parent-like key carries a value. Keys are matched
+  label `Label_<digits>`; C10 only when no parent-like key carries a value, or every parent is
+  the `drive_inbox` folder or a trusted parent. Keys are matched
   case- and underscore-insensitively (`label_ids`, `parent_id`, `delete_item`).
 - **C10's one carve-out: trusted parents** (operator, 2026-11-29, for agentic-jobseek's
   unattended weekly run, where an ask is refused).
@@ -82,6 +84,22 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
     - the call is a `drive_copy_file`.
   - **No effect on documents:** native-doc-guard (G1) still denies a .docx or base64 document
     in any folder.
+- **The Drive inbox and the root deny (G4)** (operator, 2026-12-23). Before it, filing in a
+  folder cost a click (C10) and a save with no folder landed silently at the top level of My
+  Drive.
+  - **Setting:** `drive_inbox` in `/config` (a Drive folder id; Claude Code exports it to the
+    hooks as `CLAUDE_PLUGIN_OPTION_DRIVE_INBOX`). No id is in this repo.
+  - **Set:** a `drive_create_file` with no parent, a blank one or `root` (any case) is
+    **denied** and told to pass the inbox id; folders count too. A save into the inbox needs
+    no prompt (it joins C10's trusted set). Any other folder asks, as before.
+  - **Unset or blank (the default, other installs, CI):** G4 is off, and a save with no folder
+    lands in My Drive root as before.
+  - **Why a deny, not an ask:** an ask gets no prompt under bypass (§ Enforcement by surface).
+  - **Why a new setting, not `KATTAKATH_WS_TRUSTED_PARENTS`:** that variable is a list the
+    caller's own run environment sets, so an interactive session's hooks never see it, and a
+    list cannot name the one folder a deny should send Claude to.
+  - **Known gap:** an explicit real root folder id passed as `parentId` is not recognised; it
+    asks (C10) like any other folder.
   - **Why `drive_copy_file` gets an ask, not a deny:** its schema has only `fileId`,
     `parentId`, `title` and `pregeneratedId`, with **no `mimeType` or conversion field**. So a
     copy cannot make a Doc, convert to a .docx, or upload bytes; it only duplicates a file that
@@ -188,9 +206,9 @@ sessions; local Claude Code can use this plugin's `.mcp.json`. Connect once, the
 `kattakath/nix-config` (`infra/cloudflare/mcp-portals.nix`): the operator's own portal, not
 one this plugin can stand up for another account.
 
-`KATTAKATH_WS_TRUSTED_PARENTS` (set by the caller's own run environment, e.g. agentic-jobseek's `weekly-strategy.sh`) is the only folder carve-out in
-the write guard (`scripts/write-guard.js`). Unset or empty, every create or copy into a folder
-asks.
+`KATTAKATH_WS_TRUSTED_PARENTS` (set by the caller's own run environment, e.g. agentic-jobseek's `weekly-strategy.sh`) and the `drive_inbox` setting are the only folder carve-outs in
+the write guard (`scripts/write-guard.js`). Both unset or empty, every create or copy into a
+folder asks. With `drive_inbox` set, a create with no folder is denied (G4).
 
 ## History
 
