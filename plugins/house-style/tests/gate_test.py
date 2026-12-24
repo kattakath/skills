@@ -206,7 +206,9 @@ check(all(G[r]["font"] == "text_font" for r in ("body", "bullet", "table_header"
       and all(G[r]["font"] == "font" for r in ("heading_1", "heading_2", "heading_3")) and STYLE["text_font"] == "Google Sans Text",
       "gdoc: M3 brand vs plain: headings take font (Google Sans), prose and tables text_font (Google Sans Text)")
 check(G["page"]["mode"] == "PAGES", "gdoc: page.mode defaults to PAGES (operator, 2026-12-23: Pageless is an option)")
-check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "border")}
+check(G["table_header"]["fill"] == G["details"]["fill"] == "container" and STYLE["tint"] == "E8F0FE" and G["table"]["vertical_rules"] is False,
+      "gdoc: tables take the container role (dark-theme-safe) and horizontal rules; the shared tint role stays for the PDF (operator, 2026-12-23)")
+check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "container", "border")}
               for role in G.values() for v in (role.values() if isinstance(role, dict) else [])),
       "gdoc: no hex copies a top-level colour; roles name the key")
 check("categories" not in STYLE, "style.json: the 2.8 categories palette is retired")
@@ -302,7 +304,7 @@ for want, label in [(r"heading_3 run colour is 6750A4, profile says 1F1F1F", "a 
                     (r"code run font is \('Roboto Mono', 400\)", "Roboto Mono code is a difference"),
                     (r"link colour is 1155CC, profile says 0B57D0", "the import's link colour is a difference"),
                     (r"cell\(0,0\) borderTop is \(None, None, None\)", "a borderless cell is a difference"),
-                    (r"cell\(0,0\) fill is None, profile says E8F0FE", "an untinted header row is a difference")]:
+                    (r"cell\(0,0\) fill is None, profile says D9DEE5", "an untinted header row is a difference")]:
     check(re.search(want, r.stderr) is not None, f"--check: {label}")
 bp = [p for p in styled["tabs"][0]["documentTab"]["body"]["content"] if "paragraph" in p]
 h3 = next(p for p in bp if p["paragraph"]["paragraphStyle"].get("namedStyleType") == "HEADING_3")
@@ -322,6 +324,16 @@ tbls = [el for el in styled["tabs"][0]["documentTab"]["body"]["content"] if "tab
 det = tbls[1]["table"]["tableRows"]
 check("backgroundColor" not in det[0]["tableCells"][0]["tableCellStyle"] and "backgroundColor" in det[1]["tableCells"][0]["tableCellStyle"]
       and "backgroundColor" not in det[1]["tableCells"][1]["tableCellStyle"], "doc_style: a details table (empty first row) tints its label column, not its header")
+c00 = tbls[0]["table"]["tableRows"][0]["tableCells"][0]["tableCellStyle"]
+check(c00["borderTop"]["width"]["magnitude"] == G["table"]["border"]["width"] and not c00["borderLeft"]["width"].get("magnitude")
+      and not c00["borderRight"]["width"].get("magnitude"), "doc_style: horizontal rules only: top/bottom at the border width, left/right width 0")
+ruled = copy.deepcopy(styled)
+for el in ruled["tabs"][0]["documentTab"]["body"]["content"]:
+    for row in el.get("table", {}).get("tableRows", []):
+        for cell in row["tableCells"]:
+            cell["tableCellStyle"]["borderLeft"]["width"] = {"magnitude": 0.75, "unit": "PT"}
+r = style_run("--check", "-", inp=json.dumps(ruled))
+check(r.returncode == 1 and "borderLeft width is 0.75, profile says None" in r.stderr, "--check: a vertical rule left on a cell is a difference")
 with tempfile.TemporaryDirectory() as t:
     (pathlib.Path(t) / "styled.json").write_text(json.dumps(styled))
     r = subprocess.run([sys.executable, "-I", str(PROFILE_PY), str(pathlib.Path(t) / "styled.json")], capture_output=True, text=True)

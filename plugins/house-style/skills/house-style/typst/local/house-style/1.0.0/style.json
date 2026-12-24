@@ -4,6 +4,7 @@
   "mono": "JetBrains Mono",
   "primary": "0B57D0",
   "tint": "E8F0FE",
+  "container": "D9DEE5",
   "border": "C4C7C5",
   "text": "1F1F1F",
   "meta": "444746",
@@ -14,11 +15,11 @@
     "heading_1": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 10, "font": "font", "weight": 400, "size": 26, "color": "primary", "bold": false},
     "heading_2": {"lineSpacing": 115, "spaceAbove": 18, "spaceBelow": 6, "font": "font", "weight": 500, "size": 16, "color": "primary", "bold": false},
     "heading_3": {"lineSpacing": 115, "spaceAbove": 14, "spaceBelow": 4, "font": "font", "weight": 500, "size": 12, "color": "text", "bold": false},
-    "table_header": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 9, "color": "text", "bold": true, "fill": "tint"},
+    "table_header": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 9, "color": "text", "bold": true, "fill": "container"},
     "table_body": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 9, "color": "text"},
     "code": {"lineSpacing": 100, "spaceAbove": 0, "spaceBelow": 0, "font": "mono", "weight": 400, "size": 9, "color": "text", "bold": false},
     "link": {"color": "primary", "underline": true},
-    "table": {"border": {"color": "border", "width": 0.75, "dash": "SOLID"}, "padding": [3, 3, 4.5, 4.5], "align": "TOP"},
-    "details": {"fill": "tint"}
+    "table": {"border": {"color": "border", "width": 0.75, "dash": "SOLID"}, "vertical_rules": false, "padding": [3, 3, 4.5, 4.5], "align": "TOP"},
+    "details": {"fill": "container"}
   }
 }

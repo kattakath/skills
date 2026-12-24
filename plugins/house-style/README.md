@@ -77,8 +77,9 @@ keeping a copy.
   every non-blue run in the `text` role (1F1F1F), links in `primary`, code JetBrains Mono 400
   at 9 pt (the setting the 78-column doc width was calibrated at). `gdoc.page.mode` sets
   Docs' Pageless format (`--page-mode PAGELESS`; PAGES by default); a pageless Doc's PDF
-  export is still paginated. In the Docs app's dark theme the colours survive but the `tint`
-  fill nearly vanishes (measured on an emulator).
+  export is still paginated. Doc tables use the `container` fill (D9DEE5) and horizontal
+  rules only, because the Docs app's dark theme flattens a light-blue `tint` fill to near
+  black and draws every border colour as the same light grey (measured on an emulator).
 - **Two traps it encodes:** Docs opens every code block's first paragraph with a fontless
   `U+E907` marker run (2.8.1 counted it and skipped every first line), and an unset field
   falls back to the import's named styles, which differ from the benchmark's (grey H3, 20 pt

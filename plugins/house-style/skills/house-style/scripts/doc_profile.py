@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # siblings impor
 from common import STYLE  # noqa: E402
 import doc_style as D  # noqa: E402
 
-COLOR_KEYS = ("primary", "tint", "border", "text", "meta")
+COLOR_KEYS = ("primary", "tint", "container", "border", "text", "meta")
 FONT_KEYS = ("font", "text_font", "mono")  # brand (headings), plain (prose and tables), code
 
 
@@ -97,6 +97,7 @@ def profile(doc):
                 cs = cell.get("tableCellStyle") or {}
                 b = cs.get("borderTop") or {}
                 cells["border"].append((name(D.hex_read(b.get("color"))), D.mag(b.get("width")), D.api_value("dashStyle", b.get("dashStyle")) if b else None))
+                cells["vertical"].append(bool(D.mag((cs.get("borderLeft") or {}).get("width"))))
                 cells["padding"].append(tuple(D.mag(cs.get(k)) for k in ("paddingTop", "paddingBottom", "paddingLeft", "paddingRight")))
                 cells["align"].append(D.api_value("contentAlignment", cs.get("contentAlignment")))
                 fill = name(D.hex_read(cs.get("backgroundColor")))
@@ -105,7 +106,7 @@ def profile(doc):
                 elif ri == 0 and not col0_tinted:
                     hdr_fill.append(fill)
     bc, bw, bd = mode(cells["border"])
-    out["table"] = {"border": {"color": bc, "width": bw, "dash": bd}, "padding": list(mode(cells["padding"])), "align": mode(cells["align"])}
+    out["table"] = {"border": {"color": bc, "width": bw, "dash": bd}, "vertical_rules": mode(cells["vertical"]), "padding": list(mode(cells["padding"])), "align": mode(cells["align"])}
     out["table_header"]["fill"] = mode(hdr_fill)
     out["details"] = {"fill": mode(details_fill)}
     return out
