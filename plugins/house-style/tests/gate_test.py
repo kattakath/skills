@@ -389,6 +389,22 @@ check([(g["startIndex"], g["endIndex"]) for g in code_fonts] == [(27, 54), (69, 
 dflt = next(q["updateTextStyle"] for q in mreqs if "updateTextStyle" in q)
 check(dflt["range"]["startIndex"] == 1 and dflt["textStyle"]["weightedFontFamily"]["fontFamily"] == STYLE["text_font"] and "bold" not in dflt["fields"],
       "markers: in a code-heavy Doc the text default is still prose (text_font, no bold field)")
+# Docs puts a code block's CLOSING U+E907 marker at the start of the NEXT paragraph; when that
+# paragraph has text (a heading, measured on the 2.12 showcase), the block still ends there.
+# 2.12.1 kept in_code on, so the prose after the heading was styled (and --check'd) as code.
+import doc_style as DS  # noqa: E402
+def _p(s, e, text, style="NORMAL_TEXT", marker=False):
+    els = ([{"startIndex": s, "endIndex": s + 1, "textRun": {"content": "", "textStyle": {}}}] if marker else [])
+    t0 = s + (1 if marker else 0)
+    els.append({"startIndex": t0, "endIndex": e, "textRun": {"content": text, "textStyle": {}}})
+    return {"startIndex": s, "endIndex": e, "paragraph": {"elements": els, "paragraphStyle": {"namedStyleType": style}}}
+closing = {"body": {"content": [_p(1, 8, "a = 1\n", marker=True), _p(8, 14, "b = 2\n"),
+                                 _p(14, 24, "Heading\n", "HEADING_2", marker=True), _p(24, 36, "Prose after\n"),
+                                 _p(36, 43, "c = 3\n", marker=True), _p(43, 44, "\n", marker=False),
+                                 _p(44, 60, "Prose again.\n", marker=True)]}}
+roles = [(p[2]["startIndex"], p[3]) for p in DS.paragraphs(closing)]
+check(roles == [(1, "code"), (8, "code"), (14, "heading_2"), (24, "body"), (36, "code"), (44, "body")],
+      f"doc_style: a closing marker that leads a text paragraph ends the code block ({roles})")
 r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"content": []},
                                               "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
 check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")

@@ -81,7 +81,8 @@ keeping a copy.
   rules only, because the Docs app's dark theme flattens a light-blue `tint` fill to near
   black and draws every border colour as the same light grey (measured on an emulator).
 - **Two traps it encodes:** Docs opens every code block's first paragraph with a fontless
-  `U+E907` marker run (2.8.1 counted it and skipped every first line), and an unset field
+  `U+E907` marker run (2.8.1 counted it and skipped every first line), and closes the block
+  with one at the start of the next paragraph, even a heading (2.12.2), and an unset field
   falls back to the import's named styles, which differ from the benchmark's (grey H3, 20 pt
   above H1), so every value is sent explicitly. `doc_check.py` reads text, not styles.
 - **Retired:** the 2.8 `--heading-colors` map and its `categories` palette (operator ruling
