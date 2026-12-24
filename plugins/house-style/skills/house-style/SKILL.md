@@ -116,9 +116,10 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
 - **Style the Doc to the benchmark profile, every time, right after the create.** The import
   leaves Arial 11, borderless tables and Roboto Mono code (which has no box glyphs: on screen
   the browser's fallback `─` is wider than a letter, so every box breaks). One
-  `docs_update_doc` call restyles the whole Doc to style.json's `gdoc` section:
+  batch, sent in the chunks the script cuts, restyles the whole Doc to style.json's `gdoc` section:
   1. `docs_read_doc` with the new Doc's id. Save the JSON reply as `doc.json` (the script
-     unwraps the connector's `content`).
+     unwraps the connector's `content`). **Keep it: every chunk and every retry is cut from
+     this one read**, never from a later one.
   2. `python3 -I scripts/doc_style.py doc.json > batch.json`. It gives every paragraph a role
      (`heading_1`–`heading_3`, `body`, `bullet`, `code`, `table_header`, `table_body`) and
      sends that role's paragraph style and run style, then the table cell styles. stderr
@@ -131,14 +132,25 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
        1 for the page mode, about 2 per heading, 4 per table, 1 per link, inline-code or
        bold span. Measured on a
        230-paragraph Doc: 329 requests / 101 KB per-range, 79 / 22 KB coalesced.
-  3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
-     `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
-     kattakath-workspace's write-guard asks for this call (C17): approve it.
+     stderr ends `N chunk(s)`: the batch cut, in order, into calls of at most 14 KB
+     (`CHUNK_BYTES`; 3.0.0).
+  3. **For K = 1 … N:** `python3 -I scripts/doc_style.py doc.json --chunk K` (K > 1 adds
+     `--revision <requiredRevisionId from chunk K-1's reply>`), then `docs_update_doc` with
+     exactly what it printed (`documentId`, `requests`, `writeControl`). Chunk 1 carries the
+     read's revision, so it refuses the write if anyone edited the Doc since the read; each
+     later chunk is chained on the last reply. `--chunk K` without `--revision` is refused.
+     Do not cut, merge or rebuild chunks by hand. kattakath-workspace's write-guard asks for
+     each call (C17): approve it.
   4. **Read it back, every time:** `docs_read_doc` again, save as `after.json`, then
      `python3 -I scripts/doc_style.py --check after.json`. It compares every paragraph, run,
      table cell, the page margins and the page mode with `gdoc` and fails (exit 1, one `- `
      line per difference). `PASS` names the role counts; `NOTHING CHECKED` means it found no
-     paragraph. On a FAIL, run steps 1–4 again: a second run is a harmless restyle.
+     paragraph. On a FAIL, fix the cause, then send steps 2–3 again **from the saved
+     `doc.json`** (fresh `--chunk 1` with the revision the last reply returned as
+     `--revision`): styling never shifts an index, so the first read stays valid. **Never
+     re-read and restyle a partly styled Doc:** the body-wide font write merges away the code
+     markers and the mono font, so that read classifies 0 code paragraphs (measured on the
+     2.12 showcase, 2026-12-23).
      `doc_check.py` (below) cannot see any of this: it reads text, not styles. A read is
      rounded to 2 places first: Docs stores lineSpacing 118 as `117.99999` (live, 2026-12-23).
   - **The profile (`gdoc`) is measured.** `scripts/doc_profile.py bench.json` reads a

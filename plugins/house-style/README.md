@@ -71,6 +71,15 @@ keeping a copy.
   `doc_profile.py` (per-role mode of the effective values); the benchmark never enters the
   repo, and a synthetic fixture with its styles keeps style.json in step. Page numbers stay
   a gap (the API cannot insert the field).
+- **The batch comes in chunks** (3.0.0, 2026-12-23): the 2.12 showcase's batch was 39 KB,
+  sent by hand in three calls, and a re-read halfway through classified 0 code paragraphs.
+  `doc_style.py` now cuts the batch itself (≤ 14 KB a call, all from the one pre-style read)
+  and `--chunk K --revision <last reply's>` prints each call ready to send; chunk K > 1
+  without a revision is refused. The stdout shape changed (`chunks`, not `requests`), hence
+  the major version.
+- **A regression fixture from a real Doc** (2.12.4): `tests/fixtures/showcase/` holds the
+  showcase source, its imported `docs_read_doc` JSON and the expected batch, so every bug
+  found on it is tested offline against Docs' own JSON.
 - **Material 3 profile** (2.11.0, 2026-12-23, operator-approved): Google Sans Text for
   prose and tables (it is in the Docs font list and embeds in the PDF export), body 10.5 pt
   (M3 Body M) at lineSpacing 118 (a measured 15.0 pt pitch: Docs' "single" is ≈1.21 em),
