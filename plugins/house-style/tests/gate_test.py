@@ -199,8 +199,13 @@ r = subprocess.run([sys.executable, "-I", str(PROFILE_PY), str(BENCH), "--diff"]
 check(r.returncode == 0 and "matches" in r.stderr, "doc_profile: the benchmark fixture's measured styles == style.json gdoc (no drift)")
 G = STYLE["gdoc"]
 G_MONO = STYLE["mono"]
-check(G["heading_1"]["color"] == "primary" and G["heading_2"]["color"] == "primary" and G["heading_3"]["color"] == "000000",
-      "gdoc: H1/H2 take primary by key (one source), H3 the benchmark's effective black")
+check(G["heading_1"]["color"] == "primary" and G["heading_2"]["color"] == "primary"
+      and all(G[r]["color"] == "text" for r in ("heading_3", "body", "bullet", "table_header", "table_body", "code")) and G["link"]["color"] == "primary",
+      "gdoc: colours are roles by key (one source): H1/H2 and links primary, every other run the text role (M3 on-surface)")
+check(all(G[r]["font"] == "text_font" for r in ("body", "bullet", "table_header", "table_body"))
+      and all(G[r]["font"] == "font" for r in ("heading_1", "heading_2", "heading_3")) and STYLE["text_font"] == "Google Sans Text",
+      "gdoc: M3 brand vs plain: headings take font (Google Sans), prose and tables text_font (Google Sans Text)")
+check(G["page"]["mode"] == "PAGES", "gdoc: page.mode defaults to PAGES (operator, 2026-12-23: Pageless is an option)")
 check(not any(isinstance(v, str) and v.upper() in {STYLE[k].upper() for k in ("primary", "tint", "border")}
               for role in G.values() for v in (role.values() if isinstance(role, dict) else [])),
       "gdoc: no hex copies a top-level colour; roles name the key")
@@ -279,28 +284,36 @@ def strip_defaults(o):
     return [strip_defaults(v) for v in o] if isinstance(o, list) else o
 r = style_run("--check", "-", inp=json.dumps({"content": strip_defaults(styled)}))
 check(r.returncode == 0 and "0 problem(s)" in r.stderr, "--check: a read that leaves out contentAlignment TOP and dashStyle SOLID still passes")
+floaty = copy.deepcopy(styled)  # Docs reads lineSpacing 118 back as 117.99999 (live, 2026-12-23)
+for el in floaty["tabs"][0]["documentTab"]["body"]["content"]:
+    ps = (el.get("paragraph") or {}).get("paragraphStyle") or {}
+    if ps.get("lineSpacing") == G["body"]["lineSpacing"]:
+        ps["lineSpacing"] = G["body"]["lineSpacing"] - 0.00001
+r = style_run("--check", "-", inp=json.dumps({"content": floaty}))
+check(r.returncode == 0 and "0 problem(s)" in r.stderr, "--check: a float read (117.99999 for 118) is the profile value")
 r = style_run("--check", str(IMPORT))
 check(r.returncode == 1 and "FAIL" in r.stderr, "--check: the raw import fails")
-for want, label in [(r"heading_3 run colour is 6750A4, profile says 000000", "a 2.8 heading colour is a difference"),
+for want, label in [(r"heading_3 run colour is 6750A4, profile says 1F1F1F", "a 2.8 heading colour is a difference"),
                     (r"heading_1 spaceAbove is 20, profile says 0", "a value inherited from the import's named style is a difference"),
                     (r"body run font is \('Arial', 400\)", "the import's inherited Arial is a difference"),
                     (r"code run font is \('Roboto Mono', 400\)", "Roboto Mono code is a difference"),
-                    (r"link colour is 1155CC, profile says 0000EE", "the import's link colour is a difference"),
+                    (r"link colour is 1155CC, profile says 0B57D0", "the import's link colour is a difference"),
                     (r"cell\(0,0\) borderTop is \(None, None, None\)", "a borderless cell is a difference"),
                     (r"cell\(0,0\) fill is None, profile says E8F0FE", "an untinted header row is a difference")]:
     check(re.search(want, r.stderr) is not None, f"--check: {label}")
 bp = [p for p in styled["tabs"][0]["documentTab"]["body"]["content"] if "paragraph" in p]
 h3 = next(p for p in bp if p["paragraph"]["paragraphStyle"].get("namedStyleType") == "HEADING_3")
-check(h3["paragraph"]["elements"][0]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] == {}
+INK = {"red": round(0x1F / 255, 3), "green": round(0x1F / 255, 3), "blue": round(0x1F / 255, 3)}
+check(h3["paragraph"]["elements"][0]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"] == INK
       and h3["paragraph"]["paragraphStyle"]["spaceAbove"] == {"magnitude": 14, "unit": "PT"},
-      "doc_style: values are sent explicitly (black H3, not a clear that falls back to the import's grey named style)")
+      "doc_style: values are sent explicitly (a 1F1F1F H3, not a clear that falls back to the import's grey named style)")
 prose = bp[1]["paragraph"]["elements"]
 check(prose[1]["textRun"]["textStyle"].get("bold") is True, "doc_style: inline bold survives the prose restyle")
 pts = prose[5]["textRun"]["textStyle"]
 check(pts["weightedFontFamily"]["fontFamily"] == "JetBrains Mono" and pts["fontSize"]["magnitude"] == G["body"]["size"]
-      and pts["foregroundColor"]["color"]["rgbColor"] == {},
+      and pts["foregroundColor"]["color"]["rgbColor"] == INK,
       "doc_style: inline code becomes the mono family at the prose size, its green replaced by the text colour")
-check(prose[3]["textRun"]["textStyle"].get("underline") is True and prose[3]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["blue"] == round(0xEE / 255, 3),
+check(prose[3]["textRun"]["textStyle"].get("underline") is True and prose[3]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["blue"] == round(0xD0 / 255, 3),
       "doc_style: a link gets the link colour and underline after the prose clear")
 tbls = [el for el in styled["tabs"][0]["documentTab"]["body"]["content"] if "table" in el]
 det = tbls[1]["table"]["tableRows"]
@@ -314,8 +327,19 @@ r = style_run(str(IMPORT))
 size = len(r.stdout.encode())
 check(len(reqs) <= 24 and size <= 7 * 1024, f"doc_style: the batch is coalesced (<= 24 requests, <= 7 KB; got {len(reqs)}, {size} B)")
 check("\n" not in r.stdout.strip() and ": " not in r.stdout, "doc_style: the batch is printed compact (no indent, no spaces after separators)")
-first = [q.get("updateParagraphStyle", q.get("updateTextStyle", {})).get("range", {}) for q in reqs[:2]]
-check([g.get("startIndex") for g in first] == [1, 1], "doc_style: the two body-wide defaults come first; every override follows them")
+check(reqs[0] == {"updateDocumentStyle": {"documentStyle": {"documentFormat": {"documentMode": "PAGES"}}, "fields": "documentFormat.documentMode"}},
+      "doc_style: the page mode comes first, from gdoc.page.mode")
+first = [q.get("updateParagraphStyle", q.get("updateTextStyle", {})).get("range", {}) for q in reqs[1:3]]
+check([g.get("startIndex") for g in first] == [1, 1], "doc_style: the two body-wide defaults follow it; every override follows them")
+r = style_run("--page-mode", "PAGELESS", str(IMPORT))
+pl = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
+check(pl and pl[0]["updateDocumentStyle"]["documentStyle"]["documentFormat"]["documentMode"] == "PAGELESS" and pl[1:] == reqs[1:],
+      "--page-mode PAGELESS: changes only the page-mode request")
+r = style_run("--check", "-", inp=json.dumps({"content": styled}))
+r2 = style_run("--check", "--page-mode", "PAGELESS", "-", inp=json.dumps({"content": styled}))
+check(r.returncode == 0 and r2.returncode == 1 and "documentMode is PAGES, profile says PAGELESS" in r2.stderr,
+      "--check: the page mode is checked (a PAGES Doc fails --page-mode PAGELESS)")
+check(style_run("--page-mode", "WIDE", str(IMPORT)).returncode != 0, "--page-mode: an unknown mode is refused")
 r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
 check(r.returncode == 0 and "ignored" in r.stderr and json.loads(r.stdout)["requests"] == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
 
@@ -325,9 +349,9 @@ mreqs = json.loads(r.stdout)["requests"] if r.returncode == 0 else []
 code_fonts = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("weightedFontFamily", {}).get("fontFamily") == "JetBrains Mono"
               and q["updateTextStyle"]["textStyle"].get("fontSize", {}).get("magnitude") == G["code"]["size"]]
 check([(g["startIndex"], g["endIndex"]) for g in code_fonts] == [(27, 54), (69, 128)], "markers: each code range starts after the marker and covers the first line")
-bolds = [q["updateTextStyle"]["range"] for q in mreqs if "updateTextStyle" in q and q["updateTextStyle"]["textStyle"].get("bold") is True]
-check(bolds and all(not (g["startIndex"] < 26 and 15 < g["endIndex"]) for g in bolds),
-      "markers: in a code-heavy Doc the text default is still prose (no bold reaches the body paragraph)")
+dflt = next(q["updateTextStyle"] for q in mreqs if "updateTextStyle" in q)
+check(dflt["range"]["startIndex"] == 1 and dflt["textStyle"]["weightedFontFamily"]["fontFamily"] == STYLE["text_font"] and "bold" not in dflt["fields"],
+      "markers: in a code-heavy Doc the text default is still prose (text_font, no bold field)")
 r = style_run("--check", "-", inp=json.dumps({"documentId": "x", "body": {"content": []},
                                               "documentStyle": {k: {"magnitude": 72, "unit": "PT"} for k in ("marginTop", "marginBottom", "marginLeft", "marginRight")}}))
 check(r.returncode == 0 and "NOTHING CHECKED" in r.stderr, "--check: a Doc with nothing to check says so, not PASS")

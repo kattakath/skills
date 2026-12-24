@@ -1,5 +1,6 @@
 {
   "font": "Google Sans",
+  "text_font": "Google Sans Text",
   "mono": "JetBrains Mono",
   "primary": "0B57D0",
   "tint": "E8F0FE",
@@ -7,16 +8,16 @@
   "text": "1F1F1F",
   "meta": "444746",
   "gdoc": {
-    "page": {"margin": 72},
-    "body": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 8, "font": "font", "weight": 400, "size": 10, "color": "000000"},
-    "bullet": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "font", "weight": 400, "size": 10, "color": "000000"},
+    "page": {"margin": 72, "mode": "PAGES"},
+    "body": {"lineSpacing": 118, "spaceAbove": 0, "spaceBelow": 8, "font": "text_font", "weight": 400, "size": 10.5, "color": "text"},
+    "bullet": {"lineSpacing": 118, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 10.5, "color": "text"},
     "heading_1": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 10, "font": "font", "weight": 400, "size": 26, "color": "primary", "bold": false},
     "heading_2": {"lineSpacing": 115, "spaceAbove": 18, "spaceBelow": 6, "font": "font", "weight": 500, "size": 16, "color": "primary", "bold": false},
-    "heading_3": {"lineSpacing": 115, "spaceAbove": 14, "spaceBelow": 4, "font": "font", "weight": 500, "size": 12, "color": "000000", "bold": false},
-    "table_header": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "font", "weight": 400, "size": 9, "color": "000000", "bold": true, "fill": "tint"},
-    "table_body": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "font", "weight": 400, "size": 9, "color": "000000"},
-    "code": {"lineSpacing": 100, "spaceAbove": 0, "spaceBelow": 0, "font": "mono", "weight": 400, "size": 8, "color": "000000", "bold": true},
-    "link": {"color": "0000EE", "underline": true},
+    "heading_3": {"lineSpacing": 115, "spaceAbove": 14, "spaceBelow": 4, "font": "font", "weight": 500, "size": 12, "color": "text", "bold": false},
+    "table_header": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 9, "color": "text", "bold": true, "fill": "tint"},
+    "table_body": {"lineSpacing": 115, "spaceAbove": 0, "spaceBelow": 3, "font": "text_font", "weight": 400, "size": 9, "color": "text"},
+    "code": {"lineSpacing": 100, "spaceAbove": 0, "spaceBelow": 0, "font": "mono", "weight": 400, "size": 9, "color": "text", "bold": false},
+    "link": {"color": "primary", "underline": true},
     "table": {"border": {"color": "border", "width": 0.75, "dash": "SOLID"}, "padding": [3, 3, 4.5, 4.5], "align": "TOP"},
     "details": {"fill": "tint"}
   }

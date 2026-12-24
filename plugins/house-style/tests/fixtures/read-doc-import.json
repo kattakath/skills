@@ -11,6 +11,9 @@
     },
     "documentTab": {
      "documentStyle": {
+      "documentFormat": {
+       "documentMode": "PAGES"
+      },
       "marginTop": {
        "magnitude": 72,
        "unit": "PT"

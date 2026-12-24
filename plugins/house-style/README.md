@@ -71,6 +71,14 @@ keeping a copy.
   `doc_profile.py` (per-role mode of the effective values); the benchmark never enters the
   repo, and a synthetic fixture with its styles keeps style.json in step. Page numbers stay
   a gap (the API cannot insert the field).
+- **Material 3 profile** (2.11.0, 2026-12-23, operator-approved): Google Sans Text for
+  prose and tables (it is in the Docs font list and embeds in the PDF export), body 10.5 pt
+  (M3 Body M) at lineSpacing 118 (a measured 15.0 pt pitch: Docs' "single" is ≈1.21 em),
+  every non-blue run in the `text` role (1F1F1F), links in `primary`, code JetBrains Mono 400
+  at 9 pt (the setting the 78-column doc width was calibrated at). `gdoc.page.mode` sets
+  Docs' Pageless format (`--page-mode PAGELESS`; PAGES by default); a pageless Doc's PDF
+  export is still paginated. In the Docs app's dark theme the colours survive but the `tint`
+  fill nearly vanishes (measured on an emulator).
 - **Two traps it encodes:** Docs opens every code block's first paragraph with a fontless
   `U+E907` marker run (2.8.1 counted it and skipped every first line), and an unset field
   falls back to the import's named styles, which differ from the benchmark's (grey H3, 20 pt

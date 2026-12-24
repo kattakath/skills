@@ -11,6 +11,9 @@
     },
     "documentTab": {
      "documentStyle": {
+      "documentFormat": {
+       "documentMode": "PAGES"
+      },
       "marginTop": {
        "magnitude": 72,
        "unit": "PT"
@@ -85,12 +88,21 @@
             "content": "Body text with ",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -102,12 +114,21 @@
             "content": "bold",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              },
              "bold": true
             }
@@ -120,12 +141,21 @@
             "content": " and a ",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -137,19 +167,19 @@
             "content": "link",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
              },
              "foregroundColor": {
               "color": {
                "rgbColor": {
-                "red": 0.0,
-                "green": 0.0,
-                "blue": 0.9333333333333333
+                "red": 0.043137254901960784,
+                "green": 0.3411764705882353,
+                "blue": 0.8156862745098039
                }
               }
              },
@@ -167,12 +197,21 @@
             "content": ".\n",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -180,7 +219,7 @@
          ],
          "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT",
-          "lineSpacing": 115,
+          "lineSpacing": 118,
           "spaceBelow": {
            "magnitude": 8,
            "unit": "PT"
@@ -247,12 +286,21 @@
             "content": "A point\n",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -260,7 +308,7 @@
          ],
          "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT",
-          "lineSpacing": 115,
+          "lineSpacing": 118,
           "spaceBelow": {
            "magnitude": 3,
            "unit": "PT"
@@ -283,12 +331,21 @@
             "content": "Another point\n",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -296,7 +353,7 @@
          ],
          "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT",
-          "lineSpacing": 115,
+          "lineSpacing": 118,
           "spaceBelow": {
            "magnitude": 3,
            "unit": "PT"
@@ -326,7 +383,16 @@
               "magnitude": 12,
               "unit": "PT"
              },
-             "bold": false
+             "bold": false,
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
+             }
             }
            }
           }
@@ -361,10 +427,19 @@
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 8,
+              "magnitude": 9,
               "unit": "PT"
              },
-             "bold": true
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
+             },
+             "bold": false
             }
            }
           }
@@ -391,10 +466,19 @@
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 8,
+              "magnitude": 9,
               "unit": "PT"
              },
-             "bold": true
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
+             },
+             "bold": false
             }
            }
           }
@@ -421,10 +505,19 @@
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 8,
+              "magnitude": 9,
               "unit": "PT"
              },
-             "bold": true
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
+             },
+             "bold": false
             }
            }
           }
@@ -460,12 +553,21 @@
                    "content": "Name\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     },
                     "bold": true
                    }
@@ -592,12 +694,21 @@
                    "content": "Value\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     },
                     "bold": true
                    }
@@ -728,12 +839,21 @@
                    "content": "alpha\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -850,12 +970,21 @@
                    "content": "one\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -976,12 +1105,21 @@
                    "content": "beta\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -1098,12 +1236,21 @@
                    "content": "two\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -1221,12 +1368,21 @@
             "content": "Closing words.\n",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -1234,7 +1390,7 @@
          ],
          "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT",
-          "lineSpacing": 115,
+          "lineSpacing": 118,
           "spaceBelow": {
            "magnitude": 8,
            "unit": "PT"
@@ -1267,12 +1423,21 @@
                    "content": "Prepared for\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     },
                     "bold": true
                    }
@@ -1399,12 +1564,21 @@
                    "content": "Someone\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -1525,12 +1699,21 @@
                    "content": "Date\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     },
                     "bold": true
                    }
@@ -1657,12 +1840,21 @@
                    "content": "Today\n",
                    "textStyle": {
                     "weightedFontFamily": {
-                     "fontFamily": "Google Sans",
+                     "fontFamily": "Google Sans Text",
                      "weight": 400
                     },
                     "fontSize": {
                      "magnitude": 9,
                      "unit": "PT"
+                    },
+                    "foregroundColor": {
+                     "color": {
+                      "rgbColor": {
+                       "red": 0.12156862745098039,
+                       "green": 0.12156862745098039,
+                       "blue": 0.12156862745098039
+                      }
+                     }
                     }
                    }
                   }
@@ -1780,12 +1972,21 @@
             "content": "End.\n",
             "textStyle": {
              "weightedFontFamily": {
-              "fontFamily": "Google Sans",
+              "fontFamily": "Google Sans Text",
               "weight": 400
              },
              "fontSize": {
-              "magnitude": 10,
+              "magnitude": 10.5,
               "unit": "PT"
+             },
+             "foregroundColor": {
+              "color": {
+               "rgbColor": {
+                "red": 0.12156862745098039,
+                "green": 0.12156862745098039,
+                "blue": 0.12156862745098039
+               }
+              }
              }
             }
            }
@@ -1793,7 +1994,7 @@
          ],
          "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT",
-          "lineSpacing": 115,
+          "lineSpacing": 118,
           "spaceBelow": {
            "magnitude": 8,
            "unit": "PT"

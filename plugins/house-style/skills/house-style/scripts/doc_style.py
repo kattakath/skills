@@ -9,9 +9,11 @@ result back.
     docs_read_doc {documentId}                       -> after.json
     python3 -I scripts/doc_style.py --check after.json      (exit 1 lists every difference)
 
-The target is style.json's "gdoc" section: the profile of the operator's benchmark Doc,
-measured by scripts/doc_profile.py (2026-12-23). Every paragraph gets a ROLE and the role's
+The target is style.json's "gdoc" section: the profile of the M3 benchmark Doc, measured by
+scripts/doc_profile.py (2026-12-23). Every paragraph gets a ROLE and the role's
 paragraph style and run style; tables get the cell style. One batch, in this order:
+  0. updateDocumentStyle documentFormat.documentMode: gdoc.page.mode (PAGES), or
+     --page-mode PAGELESS (pass the same flag to --check);
   1. per run of same-role paragraphs: updateParagraphStyle (lineSpacing, spaceAbove,
      spaceBelow) and updateTextStyle (font family WITH its weight, size, colour, and bold
      where the role fixes it). A field the profile leaves unset is sent in `fields` with no
@@ -40,6 +42,12 @@ from common import STYLE  # noqa: E402
 
 MONO_FONTS = {"Roboto Mono", "JetBrains Mono", "Courier New", "Consolas", "Source Code Pro"}
 G = STYLE["gdoc"]
+PAGE_MODES = ("PAGES", "PAGELESS")
+
+
+def page_mode(ds):
+    """A documentStyle's documentFormat.documentMode; a read that leaves it out is PAGES."""
+    return ((ds or {}).get("documentFormat") or {}).get("documentMode") or "PAGES"
 
 
 # ---- values: style.json names a role colour or font by its top-level key ----------------------
@@ -110,7 +118,9 @@ def named_styles(tab):
 def _ps_value(ps, f):
     if f not in ps:
         return None
-    return ps[f] if f == "lineSpacing" else (ps[f].get("magnitude") or 0)
+    # Docs stores some values as binary floats: lineSpacing 118 reads back 117.99999 (measured
+    # 2026-12-23), so a read is rounded to 2 places before any comparison
+    return round(ps[f] if f == "lineSpacing" else (ps[f].get("magnitude") or 0), 2)
 
 
 def _ts_value(ts, f):
@@ -118,7 +128,8 @@ def _ts_value(ts, f):
         wf = ts.get("weightedFontFamily")
         return (wf.get("fontFamily"), wf.get("weight", 400)) if wf and wf.get("fontFamily") else None
     if f == "size":
-        return (ts.get("fontSize") or {}).get("magnitude")
+        m = (ts.get("fontSize") or {}).get("magnitude")
+        return None if m is None else round(m, 2)  # a float read, as lineSpacing (10.5 read exact)
     if f == "color":
         return hex_read(ts.get("foregroundColor"))
     return ts.get(f)
@@ -344,7 +355,7 @@ def _diff_text(tid, s, e, rule, base):
     return {"updateTextStyle": {"range": _rng(tid, s, e), "textStyle": ts, "fields": ",".join(f)}}
 
 
-def requests_for(doc):
+def requests_for(doc, mode=None):
     """The batch, coalesced (2.10.1), in this order (later wins):
     1. per tab, a default paragraph style and a default text style over the whole body: each
        the one most units want (a table counts as one unit);
@@ -356,7 +367,11 @@ def requests_for(doc):
     4. per table, the cell style and the fill.
     A model copies the batch into the tool call, so its size is the cost: on a 230-paragraph
     Doc, one request per range was 329 requests / 101 KB."""
-    reqs, overrides = [], []
+    # 0. the page mode (gdoc.page.mode, or --page-mode): PAGES or PAGELESS, one document-wide
+    # request (no tabId; measured 2026-12-23: the write is accepted and reads back, margins kept)
+    reqs = [{"updateDocumentStyle": {"documentStyle": {"documentFormat": {"documentMode": mode or G["page"]["mode"]}},
+                                     "fields": "documentFormat.documentMode"}}]
+    overrides = []
     single = len(tabs(doc)) == 1  # one tab: tabId may be omitted (the API targets the first tab)
     tb_body = role_of("table_body")
     for tab_id, seq, last in units(doc):
@@ -447,15 +462,17 @@ def requests_for(doc):
 
 
 # ---- check ----------------------------------------------------------------------------------
-def check_styled(doc):
-    """Read-back on a docs_read_doc taken AFTER the update: every paragraph, run, table cell and
-    the page margins against the profile. Returns (counts, problems)."""
+def check_styled(doc, mode=None):
+    """Read-back on a docs_read_doc taken AFTER the update: every paragraph, run, table cell, the
+    page margins and the page mode against the profile. Returns (counts, problems)."""
     problems, counts = [], {}
 
     def want(where, field, got, exp):
         if got != exp:
             problems.append(f"{where} {field} is {got}, profile says {exp}")
 
+    first = (tabs(doc)[0].get("documentTab") or {}).get("documentStyle") or {}
+    want("page", "documentMode", page_mode(first), mode or G["page"]["mode"])
     for tab in tabs(doc):
         ds = (tab.get("documentTab") or {}).get("documentStyle") or {}
         for side in ("Top", "Bottom", "Left", "Right"):
@@ -504,13 +521,20 @@ def check_styled(doc):
 
 def main():
     args = sys.argv[1:]
-    usage = ("usage: doc_style.py <docs_read_doc JSON | ->\n"
-             "       doc_style.py --check <docs_read_doc JSON read AFTER the update | ->")
+    usage = ("usage: doc_style.py [--page-mode PAGES|PAGELESS] <docs_read_doc JSON | ->\n"
+             "       doc_style.py --check [--page-mode PAGES|PAGELESS] <docs_read_doc JSON read AFTER the update | ->")
+    mode = None
+    if "--page-mode" in args:  # overrides gdoc.page.mode; pass the same value to --check
+        i = args.index("--page-mode")
+        if i + 1 >= len(args) or args[i + 1] not in PAGE_MODES:
+            sys.exit(usage)
+        mode = args[i + 1]
+        del args[i:i + 2]
     if args and args[0] == "--check":
         if len(args) != 2:
             sys.exit(usage)
         raw = json.load(sys.stdin if args[1] == "-" else open(args[1], encoding="utf-8"))
-        counts, problems = check_styled(raw.get("content", raw))
+        counts, problems = check_styled(raw.get("content", raw), mode)
         for p in problems:
             sys.stderr.write(f"- {p}\n")
         n = sum(counts.values())
@@ -526,7 +550,7 @@ def main():
         sys.exit(usage)
     raw = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))
     doc = raw.get("content", raw)  # the connector wraps documents.get in {"content": ...}
-    reqs = requests_for(doc)
+    reqs = requests_for(doc, mode)
     body = json.dumps({"documentId": doc.get("documentId"), "requests": reqs,
                        "writeControl": {"requiredRevisionId": doc.get("revisionId")}}, ensure_ascii=False, separators=(",", ":"))
     sys.stdout.write(body + "\n")

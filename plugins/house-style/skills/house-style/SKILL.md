@@ -15,8 +15,8 @@ description: >-
 
 # House style: native Google Docs and PDF from one Markdown source
 
-The style is data. `typst/local/house-style/1.0.0/style.json` holds the two fonts, five
-colour roles and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
+The style is data. `typst/local/house-style/1.0.0/style.json` holds the fonts (`font`,
+`text_font`, `mono`), five colour roles and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
 `scripts/doc_md.py` prepares the Markdown a Google Doc is imported from, and
 `scripts/doc_style.py` styles the imported Doc to `gdoc`. Do not restate the style in a prompt and do not build a PDF another
 way.
@@ -84,9 +84,12 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   come from JetBrains Mono itself, so the borders line up. The unstyled import (Roboto Mono)
   also fit 82, so the width holds even if the styling step is missed. 78 keeps a 4-column
   margin. Repeat the calibration if Google changes the code-block font or size, then change
-  the spec. Since 2.10.0 the styled code is 8 pt bold (the benchmark's): narrower per
-  column than the calibrated 9 pt, so 78 stays safe (inferred from the smaller size, not
-  re-measured).
+  the spec. Since 2.11.0 the styled code is the calibrated setting again (JetBrains Mono 400,
+  9 pt; 2.10's 8 pt bold is gone). Re-measured 2026-12-23 on the PDF export: a 78-column
+  line spans 426.6 pt (5.47 pt a column), every glyph one width; on screen in Chrome the
+  borders line up, paged and pageless. **The Docs Android app reflows a code block to the
+  phone's width**, so a 78-column diagram wraps there (measured on the `pixel` emulator);
+  no Markdown or style setting prevents it.
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
   language (none, `text`, `plaintext`, `console` and `mermaid` were tried): it is Docs'
   code-block language chip and the Markdown cannot remove it.
@@ -132,21 +135,48 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
      kattakath-workspace's write-guard asks for this call (C17): approve it.
   4. **Read it back, every time:** `docs_read_doc` again, save as `after.json`, then
      `python3 -I scripts/doc_style.py --check after.json`. It compares every paragraph, run,
-     table cell and the page margins with `gdoc` and fails (exit 1, one `- ` line per
-     difference). `PASS` names the role counts; `NOTHING CHECKED` means it found no
+     table cell, the page margins and the page mode with `gdoc` and fails (exit 1, one `- `
+     line per difference). `PASS` names the role counts; `NOTHING CHECKED` means it found no
      paragraph. On a FAIL, run steps 1–4 again: a second run is a harmless restyle.
-     `doc_check.py` (below) cannot see any of this: it reads text, not styles.
-  - **The profile (`gdoc`) is measured, not chosen.** `scripts/doc_profile.py bench.json`
-    reads a benchmark Doc's `docs_read_doc` JSON and prints the section: per role, the most
-    common EFFECTIVE value (the paragraph's own value, else its named style's, else
-    NORMAL_TEXT's, else Docs' default). `--diff` exits 1 when style.json differs. The
-    benchmark (2026-12-23) was the operator's reference Doc from the retired .docx route; it
-    never enters the repo. `tests/fixtures/build_gdoc.py` writes a synthetic Doc carrying its
-    measured styles, and the tests assert `doc_profile.py` on it equals style.json.
-  - **What the profile says** (values in `style.json` only): Google Sans everywhere but code;
-    H1 weight 400 and H2/H3 weight 500 with bold off; H1/H2 in `primary`, H3 and text black;
-    links `0000EE` and underlined; tables with a `border` grid, a `tint` header row, 9 pt
-    text; code JetBrains Mono bold, line spacing 100; 72 pt margins.
+     `doc_check.py` (below) cannot see any of this: it reads text, not styles. A read is
+     rounded to 2 places first: Docs stores lineSpacing 118 as `117.99999` (live, 2026-12-23).
+  - **The profile (`gdoc`) is measured.** `scripts/doc_profile.py bench.json` reads a
+    benchmark Doc's `docs_read_doc` JSON and prints the section: per role, the most common
+    EFFECTIVE value (the paragraph's own value, else its named style's, else NORMAL_TEXT's,
+    else Docs' default). `--diff` exits 1 when style.json differs. The 2.10 benchmark was the
+    operator's reference Doc from the retired .docx route; 2.11.0 moved it to Material 3
+    (operator-approved changes, below) and re-measured it on a live test Doc (2026-12-23:
+    `doc_profile.py` on that Doc equals `gdoc` except `details.fill`, because the profiler
+    reads a details table without doc_md's empty first row). No benchmark enters the repo.
+    `tests/fixtures/build_gdoc.py` writes a synthetic Doc carrying the measured styles, and
+    the tests assert `doc_profile.py` on it equals style.json.
+  - **What the profile says** (values in `style.json` only), on the M3 baseline type scale
+    (material-web `tokens/versions/v0_192/_md-sys-typescale.scss`, px × 0.75 = pt):
+    - **Fonts, M3 brand vs plain:** headings in `font` (Google Sans); body, bullets and
+      tables in `text_font` (Google Sans Text: in the Docs font list, and the PDF export
+      embeds `GoogleSansText-Regular`/`-Bold`, measured 2026-12-23); code in `mono`.
+    - **Sizes:** H1 26/400 (≈ Display S), H2 16/500, H3 12/500 (Title M), body and bullets
+      10.5 (Body M, 14 px), tables 9 (Body S), code 9/400.
+    - **Rhythm:** body and bullets at lineSpacing **118**: Docs' "single" for Google Sans
+      Text is ≈1.21 em, not 1 em, so 118 gives a 15.0 pt pitch at 10.5 pt, Body M's 20 px
+      line (measured on the PDF export; 130 measured 16.5 pt, 1.57 em). Headings and tables
+      115, code 100.
+    - **Colours, roles only:** H1/H2 and links `primary` (underlined); every other run the
+      `text` role (1F1F1F, M3 on-surface); a `border` grid with a `tint` header row.
+    - **Page:** 72 pt margins and `page.mode` `PAGES` (below).
+  - **Pageless (2.11.0):** `doc_style.py` sends `updateDocumentStyle` with fields
+    `documentFormat.documentMode` first in every batch: `gdoc.page.mode` (`PAGES`), or
+    `--page-mode PAGELESS` on both the build and `--check` (operator, 2026-12-23: an option,
+    PAGES stays the default). Measured on a scratch Doc: the write is accepted and reads back,
+    the four 72 pt margins stay, Chrome shows a continuous page, and the **PDF export of a
+    pageless Doc is paginated** onto the stored page size (Letter, 72 pt margins). Pageless
+    drops headers, footers and page numbers, which the Doc does not get anyway.
+  - **Dark theme is the viewer's, not the Doc's:** the Docs mobile app recolours it on its
+    own. Measured on the `pixel` emulator (Docs app, dark theme, screencap pixels,
+    2026-12-23), the colours survive: `primary` shows as #8BB5F9 (10.1:1 on black), `text`
+    as #E0E0E0 (15.9:1), the `border` grid stays light (#BFC2C0, much heavier than on white).
+    **The `tint` fill nearly vanishes** (#010917, 1.05:1 against the page; 1.15:1 on white),
+    so a header row in dark theme is marked only by its bold.
   - **Every profiled value is sent explicitly, never cleared.** An unset field falls back to
     the named style, and the import's differ from the benchmark's: its HEADING_3 is grey and
     its HEADING_1 has 20 pt above (measured). A font family always carries its weight. The
@@ -254,7 +284,7 @@ set. Without a config no author is set.
 
 | Decision | Value | Lives in |
 |---|---|---|
-| Fonts | Google Sans; JetBrains Mono for diagrams and code | `style.json` (PDF) |
+| Fonts | Google Sans; Google Sans Text for a Doc's prose and tables; JetBrains Mono for diagrams and code | `style.json` (the PDF uses `font` and `mono`) |
 | Colours | five roles: `primary`, `tint`, `border`, `text`, `meta` (the hex values are in `style.json` only) | `style.json` (PDF) |
 | Google Doc profile | per-role paragraph, run and table-cell styles measured from the benchmark Doc | `style.json` `gdoc` (Doc: `doc_style.py`, measured by `doc_profile.py`) |
 | Titles | Title Case for headings, table headers and detail labels; names with their own casing are left alone | `scripts/common.py` (Doc and PDF) |
