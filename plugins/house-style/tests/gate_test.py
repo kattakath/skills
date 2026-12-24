@@ -257,7 +257,10 @@ def apply(doc, reqs):
             for p in paras():
                 for e in p["paragraph"]["elements"]:
                     if "textRun" in e and g["startIndex"] <= e["startIndex"] and e["endIndex"] <= g["endIndex"]:
-                        setf(e["textRun"].setdefault("textStyle", {}), u["textStyle"], u["fields"])
+                        ts = e["textRun"].setdefault("textStyle", {})
+                        if "weightedFontFamily" in u["fields"].split(",") and "bold" not in u["textStyle"]:
+                            ts.pop("bold", None)  # live 2026-12-23: a font write clears bold, weight or not
+                        setf(ts, u["textStyle"], u["fields"])
         elif "updateTableCellStyle" in q:
             u = q["updateTableCellStyle"]
             loc = u.get("tableStartLocation") or u["tableRange"]["tableCellLocation"]["tableStartLocation"]
@@ -325,7 +328,8 @@ check(mark and mark[0]["paragraph"]["elements"][0]["textRun"]["textStyle"].get("
 # size: a model copies the batch into the tool call (2.10.0 sent 42 requests here, 329 / 101 KB on a real Doc)
 r = style_run(str(IMPORT))
 size = len(r.stdout.encode())
-check(len(reqs) <= 24 and size <= 7 * 1024, f"doc_style: the batch is coalesced (<= 24 requests, <= 7 KB; got {len(reqs)}, {size} B)")
+# 2.11.1: +1 page mode, +1 per author-bold span (re-sent after the font write clears it)
+check(len(reqs) <= 26 and size <= 7 * 1024, f"doc_style: the batch is coalesced (<= 26 requests, <= 7 KB; got {len(reqs)}, {size} B)")
 check("\n" not in r.stdout.strip() and ": " not in r.stdout, "doc_style: the batch is printed compact (no indent, no spaces after separators)")
 check(reqs[0] == {"updateDocumentStyle": {"documentStyle": {"documentFormat": {"documentMode": "PAGES"}}, "fields": "documentFormat.documentMode"}},
       "doc_style: the page mode comes first, from gdoc.page.mode")
