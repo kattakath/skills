@@ -24,7 +24,8 @@ paragraph style and run style; tables get the cell style. One batch, in this ord
   3. per table: updateTableCellStyle for every cell (borders, padding, alignment, no fill),
      then the fill on the header row, or on the first column of a details table (a table
      whose first row is empty: doc_md's details block).
-Bold inside prose is never touched (bold is its own field). A font family is never sent
+Bold inside prose is the author's: the font write clears it (live, 2026-12-23), so every run
+the read marks bold is sent bold again after the defaults. A font family is never sent
 without its weight: a bare family erases bold.
 
 Roles: heading_1..3 (namedStyleType); code (a paragraph inside Docs' U+E907 code-block
@@ -427,6 +428,11 @@ def requests_for(doc, mode=None):
             continue
         for rs, re_, content, ts in runs:
             tab_id = tid
+            if ts.get("bold") is True and content.strip() and "bold" not in role_of(role):
+                # the author's bold, re-sent: the body-wide weightedFontFamily write clears bold
+                # even with a weight (live, 2026-12-23: "bold emphasis" read bold:true before the
+                # batch and no bold after, and the PDF drew it in GoogleSansText-Regular)
+                overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": {"bold": True}, "fields": "bold"}})
             if ts.get("link"):
                 overrides.append({"updateTextStyle": {"range": _rng(tab_id, rs, re_), "textStyle": {
                     "foregroundColor": color_json(hexof(G["link"]["color"])), "underline": G["link"]["underline"]},

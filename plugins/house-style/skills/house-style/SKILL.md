@@ -86,8 +86,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
   margin. Repeat the calibration if Google changes the code-block font or size, then change
   the spec. Since 2.11.0 the styled code is the calibrated setting again (JetBrains Mono 400,
   9 pt; 2.10's 8 pt bold is gone). Re-measured 2026-12-23 on the PDF export: a 78-column
-  line spans 426.6 pt (5.47 pt a column), every glyph one width; on screen in Chrome the
-  borders line up, paged and pageless. **The Docs Android app reflows a code block to the
+  line (79 glyphs with its trailing one) spans 426.6 pt, 5.4 pt a column, every glyph one
+  width; on screen in Chrome (the Doc set pageless) the borders line up. **The Docs Android app reflows a code block to the
   phone's width**, so a 78-column diagram wraps there (measured on the `pixel` emulator);
   no Markdown or style setting prevents it.
 - **Every code block shows a "None" label above it** in the Doc, whatever the fence's
@@ -128,7 +128,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
        want; the text default never carries bold, so prose bold survives). Then overrides
        carrying only the differing fields, one range per run of units that want the same
        values (a table is one unit). Then links, inline code, header bold, cell styles. Floor:
-       about 2 per heading, 4 per table, 1 per link or inline-code span. Measured on a
+       1 for the page mode, about 2 per heading, 4 per table, 1 per link, inline-code or
+       bold span. Measured on a
        230-paragraph Doc: 329 requests / 101 KB per-range, 79 / 22 KB coalesced.
   3. `docs_update_doc` with `batch.json`'s `requests` and `writeControl`. The
      `requiredRevisionId` from the read refuses the write if anyone edited the Doc since the read.
@@ -186,7 +187,11 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     its documented default out of the read: 122 cells styled `contentAlignment` TOP read back
     with none (live, 2026-12-23). `API_DEFAULTS` in `doc_style.py` (TOP, SOLID) normalises both
     the read and the profile, so "missing" and "default" compare equal.
-  - **Prose keeps its emphasis.** Bold in body text and table bodies is never touched; a
+  - **Prose keeps its emphasis.** A run the read marks bold in body text and table bodies
+    gets `bold: true` re-sent after the defaults (2.11.1). **The body-wide font write clears
+    bold even with a weight**: live 2026-12-23, "bold emphasis" read `bold: true` before the
+    batch and nothing after, and the PDF drew it in `GoogleSansText-Regular`; 2.10's
+    "never touched" lost every author bold. The test model now clears it the same way. A
     link gets the link colour and underline; an inline code span gets JetBrains Mono at the
     prose size (the benchmark has none, so this is a choice).
   - **A details table** (doc_md's: an empty first row) tints its label column, not the
