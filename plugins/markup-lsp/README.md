@@ -69,66 +69,43 @@ for `e713fda5`.
 CI runs on Linux only, so the darwin numbers come from a local run. Rerun the gate on a Mac
 after a pin bump.
 
-## Bumping the nixpkgs pin (by hand)
+## Bumping the nixpkgs pin (a draft PR CI opens)
 
-`flake.lock` has **no updater**, and the cache verdict above holds only for the rev it pins.
-Bump it by hand, on a Mac, when nix-config's own nixpkgs pin moves. **A GitHub issue
-tells you when.** The daily `markup-lsp-pin` workflow runs `tests/lock-parity.py` against
-nix-config's `main`. Its exit code (cases in `tests/lock-parity-cases.sh`) feeds the
-fleet's one issue-keeper, `kattakath/.github/actions/issue-keeper`, pinned by sha. The
-keeper's own logic and stubbed-`gh` cases live in that repo.
-- the pins differ: it opens **one** issue, *markup-lsp: nixpkgs pin lags nix-config*,
-  **assigned** to the operator. Assignment is what notifies someone; a bot-opened issue
-  alone reaches only repo watchers. The workflow passes the operator's **immutable numeric
-  account id** from the kattakath org variable `OPERATOR_ID` (declared in nix-config's terranix),
-  and the keeper resolves it to a login at run time, so a renamed login still works. Only
-  a `User` account is assigned. If the lookup fails, or names a bot, the issue opens
-  **unassigned**, never on a bot. It doesn't use `github.triggering_actor`: on scheduled
-  runs nix-config measured that resolving to a bot. It comments on that issue only when the
-  revs change again;
-- the pins match: it closes that issue;
-- the check itself breaks: the run **fails**. Whether that sends mail depends on the
-  schedule owner's GitHub Actions notification settings.
+The cache verdict above holds only for the rev `flake.lock` pins, and that pin follows
+nix-config's. The daily `markup-lsp-pin` workflow runs `tests/lock-parity.py` against
+nix-config's `main` (exit codes and cases in `tests/lock-parity-cases.sh`):
 
-The lag can sit for up to a day after nix-config's Monday bump merges before the issue opens.
+- **the pins differ:** it relocks `flake.lock` to nix-config's exact nixpkgs URL, bumps this
+  plugin's PATCH version (so the `Plugin version bumped` gate passes), and opens **one
+  draft PR** from `bot/markup-lsp-pin`, assigned to the operator. The assignee comes from
+  the org variable `OPERATOR_ID` (an immutable numeric id, resolved to a login at run time;
+  only a `User` is assigned). It re-pushes that branch only when nix-config's rev moves
+  again, so a waiting PR costs no daily CI.
+- **the pins match:** it closes a stale bump PR, if one is open.
+- **the check itself breaks:** the run **fails**.
+
+The PR uses the CI App token, not `GITHUB_TOKEN`, because a `GITHUB_TOKEN` PR starts no
+workflow runs and its `gate` would never report.
+
+**Why draft — the human step:** the darwin half of the cache gate runs only on a Mac, and
+CI is Linux. A draft is never armed for auto-merge, so nothing lands unchecked:
 
 ```bash
-cd plugins/markup-lsp
-nix flake lock --override-input nixpkgs "$(jq -r .nodes.nixpkgs.locked.url <nix-config>/flake.lock)"
-bash tests/run.sh --cache   # must print "nothing to compile" on aarch64-darwin
+gh pr checkout <n>
+bash plugins/markup-lsp/tests/run.sh --cache   # must print "nothing to compile" on aarch64-darwin
 ```
 
-Then bump the PATCH version, update the rev and numbers in § Cache, and push. CI reruns
-`--cache` on Linux.
+Then update the rev and numbers in § Cache if they moved, push, and mark the PR ready.
+Auto-merge takes it from there.
 
-Why not a bot:
-- Dependabot's `nix` ecosystem updates GitHub, GitLab, SourceHut and plain-git inputs. It
-  doesn't list tarball or FlakeHub URLs, and this pin is a FlakeHub tarball, matching
-  nix-config.
-- A lock-only PR would also fail this repo's `Plugin version bumped` gate, which has no
-  exemptions.
-- The darwin half of the gate runs only on a Mac, so an automatic bump would land unchecked.
-- **Considered and rejected: `DeterminateSystems/update-flake-lock`**, the action nix-config
-  itself runs weekly (`.github/workflows/update-flake-lock.yml`). It runs `nix flake update`,
-  which moves the pin to whatever the FlakeHub URL serves now, not to nix-config's rev. The
-  goal here is parity with nix-config, so that is the wrong target. Its PR would also be
-  lock-only, failing the version gate above, and still need the darwin rerun. The
-  `markup-lsp-pin` workflow above is the watcher instead.
-
-How the watcher reports, and what it beat:
+What it beat:
 
 | Option | Why it lost |
 |---|---|
-| `JasonEtco/create-an-issue` | It can find an open issue by title and overwrite its body (`update_existing`, `search_existing`), but it can't comment only when the revs change, and it can't close the issue on parity. It also adds a third-party pin. |
-| `peter-evans/create-issue-from-file` | It updates an issue only by number (`issue-number`), with no lookup by title and no close. It also adds a third-party pin. |
-| `repository_dispatch` from nix-config's bump | It needs a token that can write to this repo from nix-config, and it couples nix-config's lock bump to one plugin here. |
-| Warnings in ci-watch's GREEN line | ci-watch wakes only on pushes to this repo, and the lag is created by a nix-config merge, not by a push here. |
-
-**What has not run for real.** The keeper's create, comment and close paths are tested
-against a stub `gh` only, in kattakath/.github. This workflow's live runs so far hit the
-match path. A real `gh` call that **errors** fails the step, so the run goes **red** rather
-than passing silently. A call that succeeds but returns a different shape from the stub's
-(say, a title that no longer matches) is **not** caught, and could open a second issue.
+| An issue (the fleet's issue-keeper), bump by hand | Left a mechanical relock and version bump to a human (fleet audit L10, detected-drift-manual-fix). |
+| `DeterminateSystems/update-flake-lock` | It runs `nix flake update`, which moves the pin to whatever FlakeHub serves now, not to nix-config's rev. Its PR is lock-only (fails the version gate) and its caller arms it, so it would merge before the Mac check. |
+| Dependabot `nix` | It doesn't update tarball or FlakeHub URLs, and this pin is a FlakeHub tarball, matching nix-config. |
+| `repository_dispatch` from nix-config's bump | It needs a token that writes here from nix-config, and couples nix-config's lock bump to one plugin. |
 
 ## Tests
 

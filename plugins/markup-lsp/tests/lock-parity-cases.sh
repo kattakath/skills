@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lock-parity.py exit codes: 0 match, 3 lag, anything else a broken check. A crash must
-# never exit 0 or 3, or the watcher would close the issue or report a lag that isn't one.
+# never exit 0 or 3, or the watcher would close the bump PR or open one for a lag that isn't one.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 py="$here/lock-parity.py"

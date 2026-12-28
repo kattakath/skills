@@ -2,9 +2,9 @@
 """Compare this plugin's nixpkgs pin with nix-config's.
 
 The `--cache` verdict in the README holds only for the rev flake.lock pins, and the pin is
-bumped by hand when nix-config's moves (README § Bumping the nixpkgs pin). This is the
+bumped (by a CI draft PR, checked on a Mac) when nix-config's moves (README § Bumping the nixpkgs pin). This is the
 check behind the watcher for that hand step: .github/workflows/markup-lsp-pin.yml runs it
-daily and keeps ONE open issue while the pins differ.
+daily and keeps ONE draft bump PR open while the pins differ.
 
 Exit codes, so a lag and a broken check can never look alike:
     0  the pins match
@@ -39,8 +39,8 @@ def main():
         return
     print(
         f"markup-lsp pins nixpkgs {ours[:12]} ({ours_url}), nix-config pins {theirs[:12]}"
-        f" ({theirs_url}). Bump by hand per plugins/markup-lsp/README.md § Bumping the nixpkgs"
-        " pin, then rerun tests/run.sh --cache on a Mac."
+        f" ({theirs_url}). See plugins/markup-lsp/README.md § Bumping the nixpkgs pin: CI opens"
+        " a draft PR; run tests/run.sh --cache on a Mac before marking it ready."
     )
     sys.exit(LAG)
 

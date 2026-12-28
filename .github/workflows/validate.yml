@@ -270,7 +270,7 @@ jobs:
             exit 1
           fi
 
-      # The markup-lsp pin watcher itself is markup-lsp-pin.yml (scheduled; keeps one issue).
+      # The markup-lsp pin watcher itself is markup-lsp-pin.yml (scheduled; keeps one draft PR).
       # Here only its checker's exit codes are tested: 0 match, 3 lag, anything else broken.
       - name: markup-lsp lock-parity cases
         run: bash plugins/markup-lsp/tests/lock-parity-cases.sh

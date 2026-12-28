@@ -1,21 +1,28 @@
 name: markup-lsp-pin
 
-# markup-lsp's flake.lock is bumped by hand to follow nix-config's nixpkgs pin (the plugin
-# README says why no bot). This is the watcher for that hand step, and it must reach a human:
-#   - pins differ   -> open ONE issue, assigned (or comment once when the revs change)
-#   - pins match    -> close that issue
-#   - check broken  -> this run FAILS (GitHub notifies per the schedule owner's Actions
-#                      notification settings)
+# markup-lsp's flake.lock follows nix-config's nixpkgs pin. This job does the mechanical
+# half of that bump and hands a human only the half CI cannot do:
+#   - pins match    -> nothing to do; an open bump PR (now stale) is closed
+#   - pins differ   -> ONE DRAFT PR on branch bot/markup-lsp-pin: flake.lock relocked to
+#                      nix-config's exact nixpkgs URL + markup-lsp's PATCH version bumped,
+#                      assigned to the operator. Re-pushed only when nix-config's rev moves.
+#   - check broken  -> this run FAILS
+# DRAFT is the gate: the README's cache verdict holds per rev and only a Mac can prove it
+# (`tests/run.sh --cache` on aarch64-darwin; CI is Linux). Drafts are never armed (the
+# `land` block in kattakath/.github selects `isDraft | not`), so nothing merges until the
+# operator runs that check and marks the PR ready.
+#
+# Fleet L10 detected-drift-manual-fix: this used to open an ISSUE and leave the whole bump
+# to a human; a drift CI can fix mechanically ships as a PR. Rejected: the reusable
+# update-flake-lock.yml - it runs `nix flake update` to nixpkgs' newest rev, not to
+# nix-config's pin, and it arms the PR, which would merge before the Mac check.
+#
+# WHY THE CI APP TOKEN: a PR opened with GITHUB_TOKEN starts no workflow runs, so its
+# `gate` would never report (same reason as update-flake-lock.yml).
 #
 # Why a schedule and not a step in validate: the lag is created by nix-config's weekly
 # update-flake-lock PR (Mondays 04:23 UTC, merged whenever its CI passes), not by a push
-# here, so a check that runs only on skills pushes would wait for an unrelated push. Why
-# DAILY rather than weekly: that PR's merge time varies, and a Monday-only run that fires
-# before the merge would miss the lag by a week. A run that finds nothing to do costs one
-# API read and posts nothing.
-#
-# Why an issue and not ci-watch: ci-watch only wakes a session on pushes it watched, so
-# carrying warnings in its GREEN line would still miss a lag that no push here creates.
+# here. Why DAILY: that merge time varies. A run that finds nothing to do posts nothing.
 
 on:
   schedule:
@@ -24,7 +31,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: markup-lsp-pin
@@ -33,7 +39,10 @@ concurrency:
 jobs:
   parity:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    env:
+      BRANCH: bot/markup-lsp-pin
+      TITLE: "markup-lsp: follow nix-config's nixpkgs pin"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +56,7 @@ jobs:
           persist-credentials: false
 
       # lock-parity.py exit codes: 0 match, 3 lag, anything else a broken check, which fails
-      # here so the keeper never runs on a check that measured nothing.
+      # here so nothing is opened on a check that measured nothing.
       - name: Compare pins
         id: parity
         run: |
@@ -56,21 +65,88 @@ jobs:
           echo "$msg"
           case "$rc" in
             0) echo "state=ok" >>"$GITHUB_OUTPUT" ;;
-            3) echo "state=problem" >>"$GITHUB_OUTPUT" ;;
+            3) echo "state=lag" >>"$GITHUB_OUTPUT" ;;
             *) echo "::error::lock-parity.py failed (exit $rc); the pin watcher is blind"; exit 1 ;;
           esac
-          { echo "msg<<EOF_MSG"; echo "$msg"; echo "EOF_MSG"; } >>"$GITHUB_OUTPUT"
+          url=$(jq -er '.nodes.nixpkgs.locked.url' .nix-config/flake.lock)
+          rev=$(jq -er '.nodes.nixpkgs.locked.rev' .nix-config/flake.lock)
+          { echo "url=$url"; echo "rev=$rev"; echo "msg<<EOF_MSG"; echo "$msg"; echo "EOF_MSG"; } >>"$GITHUB_OUTPUT"
 
-      # The fleet's ONE issue-keeper (kattakath/.github, pinned by sha; its cases run there).
-      # It assigns only a User account: a bot-opened issue notifies only repo watchers, and
-      # github.triggering_actor resolves to a bot on scheduled runs (measured by nix-config).
-      # assignee-id is the operator's immutable account id, read from the kattakath org
-      # variable OPERATOR_ID (declared in nix-config's terranix from its identity). Unset, it
-      # reads as "" and the issue opens unassigned. The title must stay byte-identical, or
-      # the next run opens a duplicate.
-      - uses: kattakath/.github/actions/issue-keeper@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          title: "markup-lsp: nixpkgs pin lags nix-config"
-          state: ${{ steps.parity.outputs.state }}
-          body: ${{ steps.parity.outputs.msg }}
-          assignee-id: ${{ vars.OPERATOR_ID }}
+          client-id: ${{ vars.CI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write # assigning the operator goes through the issues API
+
+      - name: Close a stale bump PR
+        if: steps.parity.outputs.state == 'ok'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          n=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          [ -z "$n" ] || gh pr close "$n" --delete-branch --comment "Pins match nix-config now; nothing to bump."
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        if: steps.parity.outputs.state == 'lag'
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            access-tokens = github.com=${{ steps.app-token.outputs.token }}
+
+      - name: Relock, bump, open or refresh the draft PR
+        if: steps.parity.outputs.state == 'lag'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
+          URL: ${{ steps.parity.outputs.url }}
+          REV: ${{ steps.parity.outputs.rev }}
+          MSG: ${{ steps.parity.outputs.msg }}
+          OPERATOR_ID: ${{ vars.OPERATOR_ID }}
+        run: |
+          set -euo pipefail
+          # Already proposed for this rev? Then nothing to push (no daily CI churn).
+          if git ls-remote --exit-code "https://github.com/$GH_REPO" "refs/heads/$BRANCH" >/dev/null; then
+            have=$(gh api "repos/$GH_REPO/contents/plugins/markup-lsp/flake.lock?ref=$BRANCH" --jq .content |
+              base64 -d | jq -r '.nodes.nixpkgs.locked.rev')
+            open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+            if [ "$have" = "$REV" ] && [ -n "$open" ]; then echo "#$open already proposes $REV"; exit 0; fi
+          fi
+          ( cd plugins/markup-lsp && nix flake lock --override-input nixpkgs "$URL" )
+          python3 -I plugins/markup-lsp/tests/lock-parity.py .nix-config/flake.lock
+          python3 -I - <<'EOF'
+          import json, re
+          p = "plugins/markup-lsp/.claude-plugin/plugin.json"
+          raw = open(p).read(); v = json.loads(raw)["version"]
+          M, m, n = map(int, v.split("."))
+          raw = re.sub(r'"version":\s*"%s"' % re.escape(v), '"version": "%d.%d.%d"' % (M, m, n + 1), raw, count=1)
+          open(p, "w").write(raw); print("markup-lsp", v, "->", json.loads(raw)["version"])
+          EOF
+          id=$(gh api "users/${SLUG}[bot]" --jq .id)
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add plugins/markup-lsp/flake.lock plugins/markup-lsp/.claude-plugin/plugin.json
+          git commit -q -m "markup-lsp: follow nix-config's nixpkgs pin (${REV:0:12})"
+          # The bot branch is rebuilt from main on every rev change; never the default branch.
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/$GH_REPO" "HEAD:refs/heads/$BRANCH"
+          body=$(printf '%s\n\n%s\n\n%s\n' "$MSG" \
+            "CI relocked flake.lock to nix-config's exact nixpkgs URL and bumped markup-lsp's PATCH version." \
+            "**Draft until the Mac check passes:** check out this branch, run \`bash plugins/markup-lsp/tests/run.sh --cache\` on aarch64-darwin (must print \"nothing to compile\"), then mark it ready; auto-merge takes it from there.")
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --body "$body"
+            echo "refreshed #$open"
+            exit 0
+          fi
+          assignee=()
+          if [ -n "$OPERATOR_ID" ]; then
+            u=$(gh api "user/$OPERATOR_ID" --jq 'select(.type == "User") | .login' 2>/dev/null || true)
+            [ -z "$u" ] || assignee=(--assignee "$u")
+          fi
+          gh pr create --draft --base main --head "$BRANCH" --title "$TITLE" --body "$body" "${assignee[@]}"
