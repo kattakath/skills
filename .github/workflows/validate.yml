@@ -88,7 +88,7 @@ jobs:
   # THE ONLY REQUIRED CHECK. Its job name is part of every ruleset; never rename it.
   gate:
     if: ${{ !cancelled() }}
-    needs: [quick, validate, flake-check]
+    needs: [quick, validate, flake-check, gitleaks]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -103,7 +103,7 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           expect: >-
-            {"quick": ${{ github.event_name == 'pull_request' }}, "flake-check": true,
+            {"quick": ${{ github.event_name == 'pull_request' }}, "flake-check": true, "gitleaks": true,
              "validate": ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || vars.QUEUE_ENABLED != 'true' }}}
 
   validate:
@@ -596,6 +596,12 @@ jobs:
   flake-check:
     uses: kattakath/.github/.github/workflows/nix-flake-check.yml@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
 
+  # gitleaks over ALL history, through the one shared reusable (as repo-kit's template).
+  # ci-land's pre-push gate is not enough on its own: a Codespaces push or a GitHub squash
+  # merge never passes through it. Runs on every event, so `expect` is always true.
+  gitleaks:
+    uses: kattakath/.github/.github/workflows/gitleaks.yml@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+
   # The `stable` release channel (operator 2026-11-25: own marketplaces auto-update on
   # `stable`; nix-config registers this marketplace with `ref = "stable"`). `stable` is the
   # LAST GREEN MAIN: a direct push that fails `gate` never reaches a consumer, a green one
@@ -605,7 +611,8 @@ jobs:
   # Fast-forward only: `force=false` makes GitHub refuse a non-fast-forward, so an older
   # run finishing after a newer one can never move `stable` backwards. That refusal is
   # expected under concurrency and is not an error. GitHub answers it with 422, so ONLY a
-  # 422 is a notice; any other failure (403 token scope, 5xx, no response at all) fails the
+  # 422 whose compare shows stable already past this SHA is a notice (a diverged stable
+  # also answers 422, and fails); any other failure (403 token scope, 5xx, no response at all) fails the
   # job, because a `stable` that silently stops moving freezes every consumer.
   #
   # The PATCH uses the fleet CI App's token (ismailkattakath-ci, Contents + Workflows:
