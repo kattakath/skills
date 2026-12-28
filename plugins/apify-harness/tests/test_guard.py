@@ -163,6 +163,19 @@ class BashBlocks(Hook):
         ):
             self.blocked(self.bash(cmd), "api.apify.com", cmd)
 
+    def test_an_escaped_quote_is_not_a_quote(self):
+        """`\\"` and `\\'` outside quotes are literal characters, so the `;` after them IS a separator and the
+        curl runs. The old masker read `\\"; curl … \\"` as one quoted span inside an exempt `echo` segment
+        (fleet audit iteration 1, lane d3a). shellseg.py's masker is escape-aware."""
+        for cmd in (
+            'echo \\"; curl https://api.apify.com/v2/acts \\"',
+            "echo \\'; curl https://api.apify.com/v2/acts \\'",
+            "printf %s \\\"x\\\"; wget -qO- https://api.apify.com/v2/acts",
+        ):
+            self.blocked(self.bash(cmd), "api.apify.com", cmd)
+        # A real quoted string is still one echo argument: printed, never run.
+        self.passed(self.bash('echo "a; curl https://api.apify.com/v2/acts"'))
+
     def test_quoted_breaks_do_not_split_client_from_host(self):
         """A `$(…)`, or a `;` `|` `&` or newline INSIDE quotes, must not cut the segment between client and host."""
         for cmd in (

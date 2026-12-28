@@ -444,6 +444,13 @@ jobs:
       # the `requires-fleet` keyword present exactly when a plugin needs a fleet-only CLI, and
       # no exact-name tool matcher entry that names a bare MCP tool (it would never fire).
       # --self-test is the mutation proof: each rule must fail on its bad shape.
+      # The harness guards' ONE segmenter ships as two byte-identical copies (each plugin installs
+      # alone); a drift between them is the divergence fleet audit iteration 1 found.
+      - name: harness shellseg parity
+        run: |
+          cmp plugins/apify-harness/hooks/shellseg.py plugins/scrape-harness/hooks/shellseg.py
+          python3 -I plugins/apify-harness/hooks/shellseg.py
+
       # foundation-audit D4: cross-repo twins (the repo list is an input, never built in).
       - name: foundation-audit twins self-test
         run: python3 -I plugins/foundation-audit/skills/audit-duplication/scripts/twins.py --self-test

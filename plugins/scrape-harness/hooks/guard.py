@@ -27,6 +27,16 @@ import sys
 import tomllib
 from pathlib import Path
 
+# The ONE segmenter, shellseg.py, ships byte-identical in both harness plugins (validate's
+# `harness shellseg parity` step). Imported from this file's own directory; if it is missing the
+# guard FAILS CLOSED (exit 2), because a guard that crashes with exit 1 lets the tool call through.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import shellseg
+except ImportError as _e:  # pragma: no cover - a broken install
+    sys.stderr.write(f"{__name__}: hooks/shellseg.py missing ({_e}); failing closed\n")
+    raise SystemExit(2)
+
 DATA_EXT = {".jsonl", ".ndjson", ".csv", ".tsv", ".parquet", ".sqlite", ".db"}
 NETWORK = ("none", "site", "paid")
 NAME = r"[A-Z][A-Z0-9_]*"
@@ -349,16 +359,14 @@ def bash(event: dict) -> None:
         )
 
 
-SEGMENT_BREAK = re.compile(r"[;&|\n()`]")  # list/pipe operators, newlines, subshell and $( ` boundaries
+SEGMENT_BREAK = shellseg.NESTED_BREAK  # list/pipe operators, newlines, subshell and $( ` boundaries
 
 
 def segment(cmd: str, at: int) -> str:
-    """The shell segment of `cmd` holding position `at`: from the last break before it to the next one. Text-
-    only: quotes are not parsed (a ; inside quotes still breaks, which can only make a check stricter), and
-    what a script, alias, function, variable or xargs runs is invisible here."""
-    start = max((b.end() for b in SEGMENT_BREAK.finditer(cmd, 0, at)), default=0)
-    nxt = SEGMENT_BREAK.search(cmd, at)
-    return cmd[start : nxt.start() if nxt else len(cmd)]
+    """The shell segment of `cmd` holding position `at`: from the last break before it to the next one, the
+    breaks found on the UNMASKED text (shellseg.py, mask=False): a ; inside quotes still breaks, because a
+    quoted `bash -c '…'` script is run, and that can only make a check stricter. Text-only: what a script, alias, function, variable or xargs runs is invisible here."""
+    return shellseg.segment(cmd, at, SEGMENT_BREAK, mask=False)
 
 
 # The consumer's refresh app: `nix run <flake>#refresh`, `#apps.<system>.refresh`, `#packages.<system>.refresh`

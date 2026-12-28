@@ -30,6 +30,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# The ONE segmenter, shellseg.py, ships byte-identical in both harness plugins (validate's
+# `harness shellseg parity` step). Imported from this file's own directory; if it is missing the
+# guard FAILS CLOSED (exit 2), because a guard that crashes with exit 1 lets the tool call through.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import shellseg
+except ImportError as _e:  # pragma: no cover - a broken install
+    sys.stderr.write(f"{__name__}: hooks/shellseg.py missing ({_e}); failing closed\n")
+    raise SystemExit(2)
 from typing import NoReturn
 
 try:
@@ -137,7 +147,7 @@ def harness_or_block() -> dict | None:
 # sits (`echo x&python3 …`), but not inside a redirection (`>&2`, `&>`). Quoted spans are masked first
 # (segment_span), so `-d 'a=1&b=2'` stays one segment. `$(`, `(` and backticks never break: a command
 # substitution inside the curl call must not cut the client off from the host.
-SEGMENT_BREAK = re.compile(r"\|\|?|&&|(?<![<>])&(?![>&])|;|\n")
+SEGMENT_BREAK = shellseg.COMMAND_BREAK  # list/pipeline operators; see shellseg.py for why not NESTED
 # A client in command position (start, whitespace, a path, `(` or a backtick) and followed by whitespace, so
 # the scheme in `echo https://api.apify.com` is not the httpie client `https`.
 # A quote counts too, so `bash -c "curl …"` is seen.
@@ -257,32 +267,15 @@ def normalised(cmd: str) -> str:
 AT = r"(?:^|(?<=[\s;&|(`/'\"]))"
 
 
-# A single- or double-quoted span (a double-quoted one may hold \" escapes); an unclosed quote runs to the end.
-QUOTED = re.compile(r"'[^']*(?:'|\Z)|\"(?:\\.|[^\"\\])*(?:\"|\Z)", re.S)
-
-
-def mask_quotes(cmd: str) -> str:
-    """`cmd` with every quoted span's characters replaced by `_`, same length, so positions are kept. Used
-    ONLY to find segment breaks (a `;`, `|`, `&` or newline inside quotes is not a separator); every rule
-    still matches the real text, so `curl "https://api.apify.com/…"` is seen."""
-    return QUOTED.sub(lambda m: "_" * len(m.group(0)), cmd)
-
-
 def segment_span(cmd: str, at: int) -> tuple[int, int]:
-    masked = mask_quotes(cmd)
-    start = max((b.end() for b in SEGMENT_BREAK.finditer(masked, 0, at)), default=0)
-    nxt = SEGMENT_BREAK.search(masked, at)
-    return start, nxt.start() if nxt else len(cmd)
+    return shellseg.segment_span(cmd, at, SEGMENT_BREAK)
 
 
 def segment(cmd: str, at: int) -> str:
-    """The segment of `cmd` holding position `at`: breaks are found on the quote-masked text, the slice is
-    taken from the real one. Text-only otherwise: what a script, alias, function, variable or xargs runs is
-    invisible here."""
-    masked = mask_quotes(cmd)
-    start = max((b.end() for b in SEGMENT_BREAK.finditer(masked, 0, at)), default=0)
-    nxt = SEGMENT_BREAK.search(masked, at)
-    return cmd[start : nxt.start() if nxt else len(cmd)]
+    """The segment of `cmd` holding position `at` (shellseg.py: breaks found on the quote-masked text, escape-
+    aware, the slice taken from the real one). Text-only otherwise: what a script, alias, function, variable or
+    xargs runs is invisible here."""
+    return shellseg.segment(cmd, at, SEGMENT_BREAK)
 
 
 def cli_call(cli: str) -> str:
