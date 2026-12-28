@@ -88,7 +88,8 @@ The PR uses the CI App token, not `GITHUB_TOKEN`, because a `GITHUB_TOKEN` PR st
 workflow runs and its `gate` would never report.
 
 **Why draft — the human step:** the darwin half of the cache gate runs only on a Mac, and
-CI is Linux. A draft is never armed for auto-merge, so nothing lands unchecked:
+CI is Linux. Nothing arms this PR for auto-merge (a draft is skipped, and `auto-merge.yml`
+arms only the operator's own PRs, never an App's), so nothing lands unchecked:
 
 ```bash
 gh pr checkout <n>
@@ -96,7 +97,7 @@ bash plugins/markup-lsp/tests/run.sh --cache   # must print "nothing to compile"
 ```
 
 Then update the rev and numbers in § Cache if they moved, push, and mark the PR ready.
-Auto-merge takes it from there.
+Then merge it (`gh pr merge --squash <n>`) once `gate` is green; nothing merges it for you.
 
 What it beat:
 

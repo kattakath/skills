@@ -176,7 +176,7 @@ files, `writeShellApplication` names) and column-0 shell, Python and JS function
   name which repo should own it and how the others consume it (a flake input, a plugin, a
   reusable workflow).
 - Measured 2026-12-28 on the operator's 14-repo fleet: **166** twin names (122 in 2 repos,
-  45 in 3+), 165 `differs`. Fleet audit L10 had found 17 cross-repo twins by hand in D3
+  44 in 3+), 165 `differs`. Fleet audit L10 had found 17 cross-repo twins by hand in D3
   (twin-executable), with no pass that looked across repos.
 - Put the twins you judged deliberate (a vendored copy with a stated reason) in
   CONFIRMED-SOUND; repos the list named but the root lacked are UNKNOWNS (the script

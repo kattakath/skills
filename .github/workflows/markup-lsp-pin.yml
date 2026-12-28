@@ -8,9 +8,10 @@ name: markup-lsp-pin
 #                      assigned to the operator. Re-pushed only when nix-config's rev moves.
 #   - check broken  -> this run FAILS
 # DRAFT is the gate: the README's cache verdict holds per rev and only a Mac can prove it
-# (`tests/run.sh --cache` on aarch64-darwin; CI is Linux). Drafts are never armed (the
-# `land` block in kattakath/.github selects `isDraft | not`), so nothing merges until the
-# operator runs that check and marks the PR ready.
+# (`tests/run.sh --cache` on aarch64-darwin; CI is Linux). Nothing arms this PR: it is a
+# draft, and kattakath/.github's auto-merge.yml arms only PRs AUTHORED by the operator
+# (OPERATOR_ID), never an App's. So nothing merges until the operator runs that check,
+# marks the PR ready and merges it.
 #
 # Fleet L10 detected-drift-manual-fix: this used to open an ISSUE and leave the whole bump
 # to a human; a drift CI can fix mechanically ships as a PR. Rejected: the reusable
@@ -115,7 +116,15 @@ jobs:
             have=$(gh api "repos/$GH_REPO/contents/plugins/markup-lsp/flake.lock?ref=$BRANCH" --jq .content |
               base64 -d | jq -r '.nodes.nixpkgs.locked.rev')
             open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
-            if [ "$have" = "$REV" ] && [ -n "$open" ]; then echo "#$open already proposes $REV"; exit 0; fi
+            # ...and its version still rises over main's (main may have bumped markup-lsp since;
+            # then the branch is rebuilt, or the version gate would fail on it).
+            bv=$(gh api "repos/$GH_REPO/contents/plugins/markup-lsp/.claude-plugin/plugin.json?ref=$BRANCH" --jq .content |
+              base64 -d | jq -r .version)
+            mv=$(jq -r .version plugins/markup-lsp/.claude-plugin/plugin.json)
+            newer=$(printf '%s\n%s\n' "$mv" "$bv" | sort -V | tail -1)
+            if [ "$have" = "$REV" ] && [ -n "$open" ] && [ "$bv" != "$mv" ] && [ "$newer" = "$bv" ]; then
+              echo "#$open already proposes $REV at $bv"; exit 0
+            fi
           fi
           ( cd plugins/markup-lsp && nix flake lock --override-input nixpkgs "$URL" )
           python3 -I plugins/markup-lsp/tests/lock-parity.py .nix-config/flake.lock
@@ -137,7 +146,7 @@ jobs:
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/$GH_REPO" "HEAD:refs/heads/$BRANCH"
           body=$(printf '%s\n\n%s\n\n%s\n' "$MSG" \
             "CI relocked flake.lock to nix-config's exact nixpkgs URL and bumped markup-lsp's PATCH version." \
-            "**Draft until the Mac check passes:** check out this branch, run \`bash plugins/markup-lsp/tests/run.sh --cache\` on aarch64-darwin (must print \"nothing to compile\"), then mark it ready; auto-merge takes it from there.")
+            "**Draft until the Mac check passes:** check out this branch, run \`bash plugins/markup-lsp/tests/run.sh --cache\` on aarch64-darwin (must print \"nothing to compile\"), then mark it ready and merge it once \`gate\` is green. Nothing arms it: auto-merge.yml arms only the operator's own PRs.")
           open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then
             gh pr edit "$open" --body "$body"
