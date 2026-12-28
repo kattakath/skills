@@ -23,6 +23,16 @@ requires-fleet
       - a `scripts/path-check.sh` (the SessionStart hook that reports a missing fleet CLI).
     Why: fleet audit d3a-03 / d7-12. build-index renders the keyword into INDEX.md and the
     README table, so a reader sees it before installing.
+
+hook-matcher-names
+    A tool-event hook matcher (PreToolUse, PostToolUse, PostToolUseFailure,
+    PermissionRequest, PermissionDenied) in EXACT form - only letters, digits, `_`, `-`,
+    spaces, `,` and `|`, which Claude Code compares as a list of exact tool names
+    (https://code.claude.com/docs/en/hooks § Matcher patterns) - names only built-in tools
+    or full `mcp__<server>__<tool>` names. A bare MCP tool name (`app_type`) matches no tool,
+    so the hook never runs while tests that call its script directly stay green. Why:
+    mac-app-send shipped `Bash|app_type|request_access`, its guard dead on both MCP tools
+    (fleet audit iteration 1, lane d3a). A regex matcher must compile.
 """
 import json
 import re
@@ -33,6 +43,39 @@ LIMIT = 150
 LAUNCHERS = {"npx", "uvx", "uv", "node", "python3", "python", "docker", "bunx", "bun",
              "deno", "pipx", "sh", "bash"}
 KEYWORD = "requires-fleet"
+TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"}
+# Claude Code's built-in tool names. A new built-in fails this check until it is added
+# here - loud on purpose, since the alternative is a silent never-firing hook.
+BUILTIN_TOOLS = {"Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "EnterPlanMode",
+                 "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "KillShell",
+                 "LSP", "Monitor", "MultiEdit", "NotebookEdit", "Read", "SendMessage", "Skill",
+                 "SlashCommand", "Task", "TaskCreate", "TaskGet", "TaskList", "TaskStop",
+                 "TaskUpdate", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Write"}
+EXACT = re.compile(r"^[A-Za-z0-9_\- ,|]+$")
+MCP_NAME = re.compile(r"^mcp__[A-Za-z0-9_-]+?__[A-Za-z0-9_-]+$")
+
+
+def matcher_problems(hooks_json):
+    """(event, matcher, why) for each tool-event matcher that can never match as written."""
+    out = []
+    for event, entries in (hooks_json.get("hooks") or {}).items():
+        if event not in TOOL_EVENTS:
+            continue
+        for e in entries:
+            m = e.get("matcher")
+            if m in (None, "", "*"):
+                continue
+            if EXACT.match(m):
+                for name in (s.strip() for s in re.split(r"[|,]", m)):
+                    if name and name not in BUILTIN_TOOLS and not MCP_NAME.match(name):
+                        out.append((event, m, f"'{name}' is neither a built-in tool nor mcp__<server>__<tool>;"
+                                               " an exact-name matcher never fires on it"))
+            else:
+                try:
+                    re.compile(m)
+                except re.error as err:
+                    out.append((event, m, f"regex does not compile: {err}"))
+    return out
 
 
 def frontmatter_description(text):
@@ -115,6 +158,10 @@ def main(argv):
                     fails.append(f"agent-description-150b: {rel}: no description")
                 elif len(d.encode()) > LIMIT:
                     fails.append(f"agent-description-150b: {rel}: {len(d.encode())} B > {LIMIT} B")
+        hj = pdir / "hooks" / "hooks.json"
+        if hj.exists():
+            for event, m, why in matcher_problems(json.loads(hj.read_text())):
+                fails.append(f"hook-matcher-names: {hj.relative_to(root)}: {event} \"{m}\": {why}")
         ev = fleet_evidence(pdir)
         has = KEYWORD in (meta.get("keywords") or [])
         rel = pj.relative_to(root)
@@ -160,6 +207,20 @@ def self_test():
         ("npx launcher is generic", tree("s", ["k"], mcp_cmd="npx"), 0, ""),
         ("keyword without evidence", tree("s", ["requires-fleet"]), 1, "no fleet-CLI evidence"),
         ("keyword with evidence", tree("s", ["requires-fleet"], path_check=True), 0, ""),
+    ]
+    def with_hooks(matcher, event="PreToolUse"):
+        d = tree("s", ["k"])
+        (d / "plugins" / "x" / "hooks").mkdir()
+        (d / "plugins" / "x" / "hooks" / "hooks.json").write_text(
+            json.dumps({"hooks": {event: [{"matcher": matcher, "hooks": []}]}}))
+        return d
+    cases += [
+        ("bare MCP tool name in an exact matcher", with_hooks("Bash|app_type|request_access"), 1, "hook-matcher-names"),
+        ("full mcp__server__tool exact name", with_hooks("Bash|mcp__computer-use__app_type"), 0, ""),
+        ("built-in exact list", with_hooks("Write|Edit|MultiEdit|NotebookEdit"), 0, ""),
+        ("regex matcher passes", with_hooks("^(Bash|mcp__.+(app_type|request_access))$"), 0, ""),
+        ("non-tool event is not checked", with_hooks("startup|resume", "SessionStart"), 0, ""),
+        ("PostToolUse checked too", with_hooks("Write|write_file", "PostToolUse"), 1, "hook-matcher-names"),
     ]
     bad = 0
     for name, d, want_rc, want_text in cases:

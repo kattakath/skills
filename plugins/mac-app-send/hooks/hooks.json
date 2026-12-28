@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|app_type|request_access",
+        "matcher": "^(Bash|mcp__.+(app_type|request_access))$",
         "hooks": [
           {
             "type": "command",

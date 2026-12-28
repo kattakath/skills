@@ -82,7 +82,7 @@ jobs:
         run: python3 -I scripts/check-pins.py
       - name: Plugin dependencies met in-tree
         run: python3 -I scripts/check-deps.py
-      - name: Plugin shape (agent descriptions, requires-fleet)
+      - name: Plugin shape (agent descriptions, requires-fleet, hook matchers)
         run: python3 -I scripts/check-plugin-shape.py
       - name: Index up to date
         run: python3 scripts/build-index.py --check
@@ -314,8 +314,12 @@ jobs:
           HOUSE_STYLE_MARKDOWNLINT: ${{ github.workspace }}/node_modules/.bin/markdownlint-cli2
         run: python3 plugins/brag-dossier/tests/nugget_check_test.py
 
+      # guard-cases feeds the guard directly; matcher-cases proves the LIVE hook reaches it
+      # (hooks.json's matcher vs the real mcp__<server>__<tool> names).
       - name: mac-app-send guard cases
-        run: bash plugins/mac-app-send/tests/guard-cases.sh
+        run: |
+          bash plugins/mac-app-send/tests/guard-cases.sh
+          node plugins/mac-app-send/tests/matcher-cases.mjs
 
       # disk-cleanup's guard is the human gate in front of every removal during a cleanup:
       # must-ASK (KEEP, outside the plan, unapproved cleaner, halt) and must-ALLOW halves.
@@ -437,7 +441,8 @@ jobs:
 
       # Rules `claude plugin validate` does not know (scripts/check-plugin-shape.py header):
       # owned agent descriptions <= 150 B (each is loaded into every session's agent list),
-      # and the `requires-fleet` keyword present exactly when a plugin needs a fleet-only CLI.
+      # the `requires-fleet` keyword present exactly when a plugin needs a fleet-only CLI, and
+      # no exact-name tool matcher entry that names a bare MCP tool (it would never fire).
       # --self-test is the mutation proof: each rule must fail on its bad shape.
       # foundation-audit D4: cross-repo twins (the repo list is an input, never built in).
       - name: foundation-audit twins self-test
@@ -447,7 +452,7 @@ jobs:
       - name: history-scrub remap-shas self-test
         run: python3 -I plugins/history-scrub/skills/history-scrub/scripts/remap-shas.py --self-test
 
-      - name: Plugin shape (agent descriptions, requires-fleet)
+      - name: Plugin shape (agent descriptions, requires-fleet, hook matchers)
         run: |
           python3 -I scripts/check-plugin-shape.py --self-test
           python3 -I scripts/check-plugin-shape.py
