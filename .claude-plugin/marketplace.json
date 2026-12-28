@@ -16,6 +16,7 @@
       },
       "category": "development",
       "keywords": [
+        "requires-fleet",
         "android",
         "adb",
         "scrcpy",
@@ -215,6 +216,7 @@
       },
       "category": "productivity",
       "keywords": [
+        "requires-fleet",
         "macos",
         "disk-space",
         "cleanup",
@@ -276,6 +278,7 @@
       },
       "category": "productivity",
       "keywords": [
+        "requires-fleet",
         "gif",
         "meme",
         "tenor",
@@ -590,6 +593,7 @@
       },
       "category": "development",
       "keywords": [
+        "requires-fleet",
         "nix",
         "flakes",
         "hooks",
@@ -661,6 +665,7 @@
       },
       "category": "browser",
       "keywords": [
+        "requires-fleet",
         "playwright",
         "chrome-devtools",
         "chrome",
@@ -926,6 +931,7 @@
       },
       "category": "productivity",
       "keywords": [
+        "requires-fleet",
         "totp",
         "2fa",
         "otp",

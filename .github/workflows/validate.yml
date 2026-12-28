@@ -82,6 +82,8 @@ jobs:
         run: python3 -I scripts/check-pins.py
       - name: Plugin dependencies met in-tree
         run: python3 -I scripts/check-deps.py
+      - name: Plugin shape (agent descriptions, requires-fleet)
+        run: python3 -I scripts/check-plugin-shape.py
       - name: Index up to date
         run: python3 scripts/build-index.py --check
 
@@ -432,6 +434,15 @@ jobs:
         run: |
           python3 -I scripts/check-deps.py --self-test
           python3 -I scripts/check-deps.py
+
+      # Rules `claude plugin validate` does not know (scripts/check-plugin-shape.py header):
+      # owned agent descriptions <= 150 B (each is loaded into every session's agent list),
+      # and the `requires-fleet` keyword present exactly when a plugin needs a fleet-only CLI.
+      # --self-test is the mutation proof: each rule must fail on its bad shape.
+      - name: Plugin shape (agent descriptions, requires-fleet)
+        run: |
+          python3 -I scripts/check-plugin-shape.py --self-test
+          python3 -I scripts/check-plugin-shape.py
 
       - name: Runner specs pinned
         run: |

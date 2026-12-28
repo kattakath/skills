@@ -174,6 +174,10 @@ def ships(name):
         out.append(f"{len(lsp)} LSP server" + ("s" if len(lsp) != 1 else ""))
     if (d / "hooks" / "hooks.json").exists():
         out.append("hooks")
+    # `requires-fleet`: a CLI or MCP binary only the operator's fleet installs; the keyword is
+    # enforced both ways by scripts/check-plugin-shape.py, so this column is a fact.
+    if "requires-fleet" in json.loads((d / ".claude-plugin" / "plugin.json").read_text()).get("keywords", []):
+        out.append("**needs a fleet CLI**")
     if not out:
         out.append("skills only")
     return ", ".join(out)
@@ -194,7 +198,9 @@ def render_readme(readme, market):
         rows.append(f"| [`{name}`](plugins/{name}) | {desc} | {ships(name)} | {deps} |")
     rows += ["", f"{len(market['plugins'])} plugins. An MCP server, LSP server or hook runs as a local process, so"
              " it needs a surface that runs local processes (Claude Code); a skills-only plugin"
-             " needs only the skill loader.", ""]
+             " needs only the skill loader. **needs a fleet CLI** marks a plugin whose runtime"
+             " expects a binary the operator's fleet (kattakath/nix-config) puts on PATH; elsewhere"
+             " it reports what is missing and does nothing.", ""]
     return readme[:begin] + "\n".join(rows) + readme[end:]
 
 

@@ -1,6 +1,6 @@
 ---
 name: minister
-description: Implements changes inside one repo end to end — reads that repo's own conventions, makes the change, and verifies it with the repo's own gates (nix flake check where a flake exists, the project's own test command otherwise).
+description: "Implements a change in one repo end to end, following its conventions and verifying with the repo's own gates."
 tools: Read, Grep, Glob, Bash, Write, Edit, Agent, Skill
 model: opus
 effort: medium
@@ -8,6 +8,8 @@ maxTurns: 60
 memory: project
 color: green
 ---
+
+> **Scope.** Implements changes inside one repo end to end — reads that repo's own conventions, makes the change, and verifies it with the repo's own gates (nix flake check where a flake exists, the project's own test command otherwise).
 
 # Minister
 
