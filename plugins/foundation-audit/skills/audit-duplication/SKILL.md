@@ -6,7 +6,8 @@ description: >-
   they share no code; one fact (a port, a path, a label, a URL, a UID) declared in
   two places that can silently disagree; and custom code that an upstream dependency
   already ships, proved by grepping the PINNED input's option surface and citing the
-  result. Use when running the foundation audit, or when asked "what is redundant
+  result; plus a cross-repo twin pass (the same-named script or function in 2+ repos of a
+  given list). Use when running the foundation audit, or when asked "what is redundant
   here", "are we reinventing something upstream has", or "where can these two configs
   drift apart". Returns findings, a CONFIRMED-SOUND list, and mandatory UNKNOWNS.
 ---
@@ -153,6 +154,33 @@ Delta: upstream lacks <Y> (which this repo needs) / upstream covers it entirely.
 
 **Include the delta honestly.** Most hand-rolled code exists because upstream was 90% right.
 A finding that ignores the missing 10% gets rejected and costs the whole report credibility.
+
+## D4 — the same job in two REPOS (cross-repo twins)
+
+D1 to D3 see one repo. A fleet also grows **twins**: the same-named script or function in
+two repos, copied once and drifting since. Run this pass when the audit has a repo list
+(a fleet's own list, passed in, never built into this skill):
+
+```bash
+python3 -I scripts/twins.py --repos-file <fleet-repos.txt> [--root ~/Developer]
+python3 -I scripts/twins.py <checkout> <checkout> ...
+```
+
+It lists every name defined in 2+ repos: executables (`scripts/`, `bin/`, executable
+files, `writeShellApplication` names) and column-0 shell, Python and JS functions, with
+`same` (byte-identical bodies after whitespace: a copy one repo should own) or `differs`
+(two versions of one job, a drift risk), and `repo:path:line` for each copy.
+
+- **A shared name is a lead, not a finding.** Judge each by purpose, as in D1. Promote it
+  when the copies do one job (SEV-2 if they differ in behaviour, SEV-3 if identical), and
+  name which repo should own it and how the others consume it (a flake input, a plugin, a
+  reusable workflow).
+- Measured 2026-12-28 on the operator's 14-repo fleet: **166** twin names (122 in 2 repos,
+  45 in 3+), 165 `differs`. Fleet audit L10 had found 17 cross-repo twins by hand in D3
+  (twin-executable), with no pass that looked across repos.
+- Put the twins you judged deliberate (a vendored copy with a stated reason) in
+  CONFIRMED-SOUND; repos the list named but the root lacked are UNKNOWNS (the script
+  prints `skipped`).
 
 ## What is NOT this lane's finding
 
