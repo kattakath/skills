@@ -1,6 +1,6 @@
 ---
 name: pipeline-engineer
-description: "Diagnoses a stopped or degraded scrape-harness run from its files and fixes forward in code with tests via the gated push."
+description: "Fixes a scrape-harness pipeline forward in code with tests. Use when a run stops, a field goes missing, or the operator asks for a pipeline change."
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: inherit
 memory: project

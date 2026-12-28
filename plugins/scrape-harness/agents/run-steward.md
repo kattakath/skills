@@ -1,6 +1,6 @@
 ---
 name: run-steward
-description: "Watches a long scrape-harness run; reports start, progress, stops and finish in verified bullets. Read-only."
+description: "Watches a long scrape-harness run, reports in verified bullets; read-only. Use when a crawl-lists / fetch-ads / ab run is started."
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit, WebFetch, WebSearch
 model: inherit

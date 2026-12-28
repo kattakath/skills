@@ -1,6 +1,6 @@
 ---
 name: analyst
-description: "Judges one hypothesis from numbers a program already computed; returns one finding.v1 JSON. Never computes or fetches."
+description: "Judges one hypothesis from computed numbers; returns one finding.v1 JSON. Use when a hypothesis needs (re)testing against a summary."
 tools: Read, Grep, Glob
 disallowedTools: Bash, Edit, Write, NotebookEdit, WebFetch, WebSearch
 model: inherit
