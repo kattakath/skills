@@ -5,11 +5,23 @@ name: release-tags
 # The tags are what a dependency's version RANGE resolves against: Claude Code checks
 # `"dependencies": [{"name": "x", "version": "^1.2"}]` against git tags, not plugin.json.
 #
-# Runs after a merge to main. A plugin whose current version already has its tag is
-# skipped, so a re-run or a merge that bumped nothing tags nothing.
+# Runs only once `validate` has PASSED on a push to main, and tags that run's own commit
+# (workflow_run.head_sha), never whatever main's tip is by then. A tag is never moved, so
+# tagging before validation (the old `on: push`) could pin a red commit as a release that a
+# dependency range then resolves to; a red push now gets no tag, and the fix-forward that
+# goes green tags its own version. `validate` holds promote-stable, so a stable that cannot
+# advance (a diverged ref) also withholds tags: it fails closed.
+# Precedent: ismailkattakath/userscripts publish.yml (workflow_run on lint). Rejected: a
+# `needs: [gate]` job inside validate.yml - it would need `contents: write` in a workflow
+# that also runs fork PRs, and the queue/PR legs would each have to be if:-gated out.
+#
+# A plugin whose current version already has its tag is skipped, so a re-run or a push
+# that bumped nothing tags nothing.
 
 on:
-  push:
+  workflow_run:
+    workflows: [validate]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -22,11 +34,16 @@ concurrency:
 
 jobs:
   tag:
+    # A workflow_run also fires for validate's PR and merge-queue runs, and for red ones.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

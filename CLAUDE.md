@@ -150,9 +150,9 @@ report `already at the latest version` while serving stale files — silent and 
   changes anything under `plugins/<name>/` unless that plugin's version rises. New plugins need
   only a valid `MAJOR.MINOR.PATCH`. It also fails if a marketplace entry grows a `version`:
   `plugin.json` wins over the entry at install time and the entry is ignored without warning.
-- **`release-tags`** runs on every merge to `main` and gives each new version a
-  `<plugin>--v<version>` tag via Claude Code's own `claude plugin tag`. A dependency's version
-  RANGE (`{"name": "x", "version": "^1.2"}`) resolves against those tags, not `plugin.json`.
+- **`release-tags`** runs once `validate` passes on a push to `main` (`workflow_run`, so a
+  red push is never tagged) and gives each new version a `<plugin>--v<version>` tag via
+  Claude Code's own `claude plugin tag`. A dependency's version RANGE (`{"name": "x", "version": "^1.2"}`) resolves against those tags, not `plugin.json`.
   A client checks it at load time; an unmet range leaves the dependent **disabled** (shown in
   `claude plugin list`), and `claude plugin validate` never resolves it. **`Plugin
   dependencies met in-tree`** (`scripts/check-deps.py`) fails a commit whose own tree misses

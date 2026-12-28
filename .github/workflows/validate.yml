@@ -43,8 +43,8 @@ name: validate
 #
 # The `push: main` leg is for the operator's direct pushes (admin bypass), which skip the queue.
 # It reports a bad push AFTER it shipped (a push to main is the release); that is the accepted
-# trade for not opening a PR. Queue merges also run it once more on main. release-tags.yml keeps
-# its own push:main trigger.
+# trade for not opening a PR. Queue merges also run it once more on main. release-tags.yml runs
+# on this workflow's completion (workflow_run) and tags only a push run that succeeded.
 
 on:
   pull_request:
