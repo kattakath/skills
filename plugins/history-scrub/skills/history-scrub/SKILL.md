@@ -46,7 +46,8 @@ git grep -i -c -E '<term-regex>' origin/<default> -- .            # live tree
   above, and include every branch and tag (`--all`).
 - **Census the SHAs the files cite.** Docs, changelogs and ADRs quote commit SHAs; every
   commit the rewrite touches gets a new one, so each citation of it goes dead. List them
-  now: `git grep -n -o -E '\b[0-9a-f]{7,40}\b' origin/<default> -- '*.md'`, then keep each
+  now with `python3 -I scripts/remap-shas.py find $(git ls-files '*.md')` (not `git grep -E '\b…'`,
+  which matches nothing on macOS, as above), then keep each
   that is an ancestor of `origin/<default>` but not of `<last-clean-sha>`
   (`git merge-base --is-ancestor`): those are in the range. § 3 remaps them.
 - **Hits that `git show` does not print** are files git classes as binary, or very long
@@ -114,9 +115,13 @@ check in § 4.
    is unchanged. Then **re-grep** (§ 4): a hit the replacement created is caught only there.
 4. **Remap the SHAs the files cite**, in the same rewrite or as one fix-forward right after.
    filter-repo writes `.git/filter-repo/commit-map` (a header line, then `old new` full
-   SHAs per commit). Replace each cited
-   SHA from § 1 with its new SHA **at the same length** it was cited (a 12-char cite stays
-   12). Measured: 23 cited SHAs in 17 docs went dead after one scrub, and a check that
+   SHAs per commit). Run `python3 -I scripts/remap-shas.py apply --map .git/filter-repo/commit-map
+   $(git ls-files '*.md')`: it replaces each cited SHA from § 1 with its new SHA **at the
+   same length** it was cited (a 12-char cite stays 12), and leaves an ambiguous short cite
+   alone, reported. **Never touch a SHA inside a filename or path** (`fixtures/3f2a9c1.json`,
+   `logs/ab12cd3-run.txt`, a link target): that is a name the code or a link reads, and
+   the file is not renamed. Measured (2026-12-28): a remap that guarded only hex
+   boundaries would rewrite all 5 path shapes in the script's `--self-test`. Measured: 23 cited SHAs in 17 docs went dead after one scrub, and a check that
    resolves cited SHAs turned `main` red twice until they were remapped.
 
 ## 4. Prove it — three checks, all must pass
@@ -125,7 +130,7 @@ check in § 4.
 git log --all -p --format='%H%n%B' | grep -E -i -c '<term-regex>'      # expect: 0 (GNU grep, § 1)
 git rev-parse <old-tip-sha>^{tree} scrub^{tree}                         # expect: the SAME hash twice
 git rev-parse 'scrub~<N>'                                               # expect: <last-clean-sha>
-git grep -h -o -E '\b[0-9a-f]{7,40}\b' scrub -- '*.md' | sort -u \
+python3 -I scripts/remap-shas.py find $(git ls-files '*.md') | awk '{print $NF}' | sort -u \
   | while read -r s; do git cat-file -e "$s^{commit}" 2>/dev/null || echo "DEAD $s"; done
                                                                         # expect: no DEAD line
 ```
@@ -160,6 +165,7 @@ the rules it bypassed. Bare `--force` is never needed.
 | GitLab `refs/merge-requests/*` | push-delete REJECTED ("deny deleting a hidden ref"), even after the MR is deleted | keep the project private, or rebuild it clean before it goes public |
 | Forks, others' clones | untouchable | accept, or ask owners |
 | Downstream lock files (`flake.lock`, submodules, pinned `rev`s in other repos) | pin old SHAs that no branch reaches any more; a fresh fetch fails once GitHub prunes them | bump each pin to the new SHA **in the same task** |
+| Landed-branch checks (`git-tidy`, `git branch --merged`, `merge-base --is-ancestor`) | a branch landed before the rewrite now points at OLD SHAs no new commit descends from, so it reads as unmerged | prove it landed through the commit-map (its tip's old SHA maps to a commit on the new default) or by `git patch-id`, then remove it; never by ancestry |
 | Range-scanning CI gates (leak gates, commit linters on `before..after`) | the force-push's `before` is not an ancestor, so they re-scan old history and report hits that are an artifact | expect it on the first run; confirm each against the § 4 proof, not by re-scrubbing |
 
 **Checklist before closing the task** (a scrub is not done at the push):

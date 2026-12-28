@@ -11,6 +11,9 @@ history — and for the parts a rewrite cannot reach.
 - **A proof, not a hope:** zero matches in every rewritten commit and message, and the new
   tip **tree** hash equal to the old one — the rewrite changed history and nothing the code
   does.
+- **`scripts/remap-shas.py`** (stdlib): finds the SHAs the docs cite and remaps them from
+  filter-repo's commit-map at the cited length, **never inside a filename or path**
+  (`fixtures/3f2a9c1.json`). Its `--self-test` runs in CI.
 - **A SHA-pinned lease** (`--force-with-lease=<branch>:<sha>`), because a bare lease follows
   whatever your last fetch saw.
 - **What survives a rewrite**, per GitHub's own docs: read-only `refs/pull/*`, cached SHA
