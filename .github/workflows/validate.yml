@@ -618,16 +618,16 @@ jobs:
   # The PATCH uses the fleet CI App's token (ismailkattakath-ci, Contents + Workflows:
   # write), not GITHUB_TOKEN, which can never hold Workflows: write. GitHub lists Workflows:
   # write as an extra permission of "Update a reference" (docs.github.com/en/rest/
-  # authentication/permissions-required-for-github-apps). MEASURED 2026-12-04: a400f21's
+  # authentication/permissions-required-for-github-apps). MEASURED 2026-12-04: 1b55467's
   # run got 403 "Resource not accessible by integration" with GITHUB_TOKEN. The range alone
-  # is not the trigger: 28210f0's run moved stable across the SAME validate.yml change a few
+  # is not the trigger: d690402's run moved stable across the SAME validate.yml change a few
   # minutes later. INFERRED, not documented: the refusal comes when main has already moved
-  # on to different workflow files (870645c changed validate.yml before a400f21 promoted),
+  # on to different workflow files (a194d41 changed validate.yml before 1b55467 promoted),
   # which is exactly the older-green / newer-red case where this promotion matters most.
   promote-stable:
     # `!cancelled()` + an explicit result, not the implicit success(): `quick` is skipped
     # on every push, and a skip anywhere in the needs chain skips a job whose `if:` has no
-    # status function (measured: ab7f614's run skipped this job with `gate` green).
+    # status function (measured: b443131's run skipped this job with `gate` green).
     if: ${{ !cancelled() && needs.gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [gate]
     runs-on: ubuntu-24.04
