@@ -24,12 +24,19 @@ let n = 0;
 
 // Write `content` as a .nix file under a fake project dir and run the hook the
 // way Claude Code does: hook JSON on stdin, CLAUDE_PROJECT_DIR in the env.
-function lint(content, { name = `case-${++n}.nix`, write = true } = {}) {
+// The parity fixtures mirror nix-config's rule-tests, whose host exempts these three
+// names; the hook itself defaults to NONE (see "host exemptions" below), so the fleet list
+// is passed the way a host passes it: NIX_HOME_PATH_EXEMPT_USERS in the hook's env.
+const FLEET_EXEMPT = "admin tester me";
+function lint(content, { name = `case-${++n}.nix`, write = true, exempt = FLEET_EXEMPT } = {}) {
   const file = path.join(projectDir, name);
   if (write) fs.writeFileSync(file, content);
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: projectDir };
+  delete env.NIX_HOME_PATH_EXEMPT_USERS;
+  if (exempt !== null) env.NIX_HOME_PATH_EXEMPT_USERS = exempt;
   const res = spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ tool_name: "Write", tool_input: { file_path: file } }),
-    env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir },
+    env,
     encoding: "utf8",
   });
   return { code: res.status, err: res.stderr, out: res.stdout, ctx: context(res.stdout) };
@@ -105,6 +112,29 @@ test("QUIET  unreadable file never throws", () => {
   const r = lint("", { name: "gone.nix", write: false });
   assert.equal(r.code, 0);
   assert.equal(r.err, "");
+});
+// ---- host exemptions (NIX_HOME_PATH_EXEMPT_USERS) ---------------------------
+// Default: no host fixtures ship in the plugin, so every lowercase user is a finding.
+test("FLAGS  default (env unset): admin is an ordinary user", () => {
+  const r = lint('{ runnerDirInGuest = "/Users/admin/actions-runner"; }', { exempt: null });
+  assert.equal(r.code, 0);
+  assert.match(r.ctx ?? "", /Hardcoded per-user home path/);
+});
+test("QUIET  comma-separated list works", () => {
+  const r = lint('{ x = "/home/tester/y"; }', { exempt: "admin,tester" });
+  assert.equal(r.out, "");
+});
+test("FLAGS  a name outside the list is still flagged", () => {
+  const r = lint('{ x = "/Users/me/y"; }', { exempt: "admin" });
+  assert.match(r.ctx ?? "", /Hardcoded per-user home path/);
+});
+// A value that is not a username is ignored, so it cannot widen the regex: `.*` would
+// otherwise exempt every user.
+test("FLAGS  regex syntax in the env is ignored, not injected", () => {
+  const r = lint('{ x = "/Users/ismail/y"; }', { exempt: ".* ismail|x (a)" });
+  assert.equal(r.code, 0);
+  assert.equal(r.err, "");
+  assert.match(r.ctx ?? "", /Hardcoded per-user home path/);
 });
 test("QUIET  garbage stdin never throws", () => {
   const res = spawnSync(process.execPath, [HOOK], { input: "{not json", encoding: "utf8" });

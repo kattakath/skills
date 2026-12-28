@@ -12,9 +12,10 @@
  * required (see HOME_DECLARATION_BEFORE below).
  *
  * Gate half: nix-config's ast-grep/rules/nix-hardcoded-home-path.yml carries the
- * same regex and exemptions and runs in CI on every commit, not just on Claude's
- * own writes. The two MUST stay in sync — change one, change the other. Last
- * synced 2026-11-07 (the rule's leading `(^|[^a-zA-Z])` guard; see HOME_PATH).
+ * same regex and runs in CI on every commit, not just on Claude's own writes. The
+ * regex MUST stay in sync — change one, change the other. Last synced 2026-11-07
+ * (the rule's leading `(^|[^a-zA-Z])` guard; see HOME_PATH). Exempt user names are
+ * NOT in this file: they arrive from the host (NIX_HOME_PATH_EXEMPT_USERS, below).
  *
  * Deliberately NOT flagged (the other axis): Nix SOURCE path literals like
  * `../../claude/CLAUDE.md` — those are eval-relative to the .nix file, copied to
@@ -61,17 +62,28 @@ const { readNixTarget } = require("./hook-input.js");
 // lookbehind (it consumes nothing, so `m.index` still points at the path).
 const HOME_PATH = /(?<![a-zA-Z])\/(?:Users|home)\/[a-z][a-z0-9._-]*(?:$|[^a-z0-9._-])/g;
 
-// The NON-OPERATOR user segments — a Tart GUEST account (`admin`), the
-// evalModules fixture user (`tester`) and the option-`example` placeholder (`me`).
-// None of them is a path on a fleet machine, so none has a $HOME/XDG spelling.
-// Introduced with the tart-vms capsule, ADR-002 wave 5. A fourth name, `stranger`,
-// was retired on the rule side when its fixture went away; it is gone here too.
-// KEEP IN SYNC with ast-grep/rules/nix-hardcoded-home-path.yml, whose header
-// carries the per-name rationale and the file:line each one lives at — that
-// file is the gate half of this advisory hook. Global flag: every exempt match
-// on a line is REMOVED before the line is tested, so an exempt path alongside a
-// real one no longer hides the real one (the old `&& !EXEMPT.test(line)` did).
-const EXEMPT_USER = /\/(?:Users|home)\/(?:admin|tester|me)(?:$|[^a-z0-9._-])/g;
+// User segments that are NOT a real home on the consumer's machines (a VM guest account,
+// a test-fixture user, an option-example placeholder), read from the hook's process env:
+//   NIX_HOME_PATH_EXEMPT_USERS="admin tester me"     (space- or comma-separated)
+// DEFAULT EMPTY: a marketplace plugin carries no host's fixtures (skills CLAUDE.md
+// § Conventions; fleet audit d3a-02 found nix-config's three names hardcoded here, so
+// every other consumer silently stopped seeing /Users/admin etc.). A host that has such
+// names sets the variable where Claude Code's hooks inherit it: the `env` block of Claude
+// settings (reaches GUI-launched sessions too), or the environment that launches `claude`.
+// If the host also runs a gate half (nix-config's ast-grep/rules/nix-hardcoded-home-path.yml),
+// set the SAME list there. Each name must look like a username (`[a-z][a-z0-9._-]*`);
+// anything else is ignored, so the env value can never inject regex syntax. Global flag:
+// every exempt match on a line is REMOVED before the line is tested, so an exempt path
+// alongside a real one never hides the real one.
+const EXEMPT_NAMES = (process.env.NIX_HOME_PATH_EXEMPT_USERS || "")
+  .split(/[\s,]+/)
+  .filter((s) => /^[a-z][a-z0-9._-]*$/.test(s));
+const EXEMPT_USER = EXEMPT_NAMES.length
+  ? new RegExp(
+      `\\/(?:Users|home)\\/(?:${EXEMPT_NAMES.map((s) => s.replace(/\./g, "\\.")).join("|")})(?:$|[^a-z0-9._-])`,
+      "g",
+    )
+  : null;
 
 // STRUCTURAL exemption: `users.users.<name>.home = "/Users/<name>";` DECLARES
 // where a home is. It is the one place the literal is not just allowed but
@@ -120,7 +132,8 @@ try {
     // Strip a trailing comment so `# … /Users/ismail …` prose is ignored; only
     // the code portion of the line is linted. (A `#` inside a string alongside a
     // home path is vanishingly rare and acceptable for an advisory lint.)
-    const code = line.split("#")[0].replace(EXEMPT_USER, "");
+    const bare = line.split("#")[0];
+    const code = EXEMPT_USER ? bare.replace(EXEMPT_USER, "") : bare;
     for (const m of code.matchAll(HOME_PATH)) {
       if (HOME_DECLARATION_BEFORE.test(code.slice(0, m.index))) continue;
       hits.push({ n: i + 1, text: line.trim() });

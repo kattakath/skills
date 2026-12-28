@@ -41,15 +41,28 @@ api() {
   fi
   curl -fsSL -H "Accept: application/vnd.github+json" "$url"
 }
-raw() { curl -fsSL "https://raw.githubusercontent.com/kattakath/nix-config/main/$1"; }
+# Where the canon lives, as named settings with today's values as defaults (skills CLAUDE.md
+# § Conventions: owner/repo arrive by env with a default; fleet audit d3a-04). Reading the
+# canon LIVE from one repo is deliberate one-source; only the hardcoding was the finding.
+#   CANON_REPO          owner/repo holding claude/CLAUDE.md and the fleet list   (kattakath/nix-config)
+#   CANON_REF           its branch                                               (main)
+#   CANON_REPORT_REPO   owner/repo whose canon-review-report.yml runs set the window (kattakath/.github)
+CANON_REPO=${CANON_REPO:-kattakath/nix-config}
+CANON_REF=${CANON_REF:-main}
+CANON_REPORT_REPO=${CANON_REPORT_REPO:-kattakath/.github}
+for v in "$CANON_REPO" "$CANON_REPORT_REPO"; do
+  [[ $v =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || RC=2 die "not an owner/repo: '$v'"
+done
+[[ $CANON_REF =~ ^[A-Za-z0-9_./-]+$ ]] || RC=2 die "not a branch name: '$CANON_REF'"
+raw() { curl -fsSL "https://raw.githubusercontent.com/$CANON_REPO/$CANON_REF/$1"; }
 
-list=$(raw .claude/skills/fleet-doctor/fleet-repos.txt) || die "cannot read the fleet list from kattakath/nix-config"
+list=$(raw .claude/skills/fleet-doctor/fleet-repos.txt) || die "cannot read the fleet list from $CANON_REPO"
 repos=$(printf '%s\n' "$list" | grep -v -E '^[[:space:]]*(#|$)')
 [ -n "$repos" ] || die "the fleet list is empty"
 
 # Read it whole first: awk stops at the next heading, and under pipefail a curl cut off by
 # that early exit (SIGPIPE) would read as a failed fetch.
-canon=$(raw claude/CLAUDE.md) || die "cannot read claude/CLAUDE.md from kattakath/nix-config"
+canon=$(raw claude/CLAUDE.md) || die "cannot read claude/CLAUDE.md from $CANON_REPO"
 printf '%s\n' "$canon" | awk '/^## Motto/{on=1} on&&/^## /&&!/^## Motto/{exit} on' >"$out/motto.md"
 grep -q '^| \*\*look first\*\*' "$out/motto.md" || die "§ Motto has no handle table (did the heading or the table move?)"
 
@@ -71,7 +84,7 @@ done <<<"$repos"
 #   (nothing)        the last successful report run minus 2 h; with none, exit 3: pass --since
 case $since in
   '')
-    last=$(api "repos/kattakath/.github/actions/workflows/canon-review-report.yml/runs?status=success&per_page=1" 2>/dev/null |
+    last=$(api "repos/$CANON_REPORT_REPO/actions/workflows/canon-review-report.yml/runs?status=success&per_page=1" 2>/dev/null |
       jq -r '.workflow_runs[0].created_at // empty' 2>/dev/null)
     # shellcheck disable=SC2086 # $last is empty or one timestamp; empty must pass no argument
     since=$(python3 -I "$(dirname "$0")/window.py" $last 2>/dev/null) ||

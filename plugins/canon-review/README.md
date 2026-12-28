@@ -78,3 +78,6 @@ plugin set). Also `git`, `curl`, `jq`, Python 3, and `gh` for the report dispatc
 It reads the fleet repo list (`.claude/skills/fleet-doctor/fleet-repos.txt`) and the canon
 (`claude/CLAUDE.md`) live from kattakath/nix-config `main` (`skills/canon-review/scripts/inputs.sh`), so it only
 ever reviews the operator's fleet; it exits with an error when either cannot be fetched.
+Those coordinates are defaults, not hardcodes: `CANON_REPO` (`kattakath/nix-config`),
+`CANON_REF` (`main`) and `CANON_REPORT_REPO` (`kattakath/.github`, whose report runs set the
+window) override them from the environment.

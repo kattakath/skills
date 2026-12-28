@@ -181,6 +181,16 @@ versioned model).
   everything ships from this one tree.
 - No secrets, no machine-specific paths, no dependency on any other repo's `CLAUDE.md` or
   `~/.claude` — anything here must work from a clean checkout.
+- **A plugin carries no host's fixtures; per-host values arrive by env with a default.** A
+  name, path or owner/repo that is true only on the operator's machines (a VM guest user, a
+  test-fixture user, the canon repo) is read from a named environment variable, documented
+  where it is read, with today's value as the default — or an empty default when a
+  non-empty one would change behaviour for every other consumer. Validate the value
+  before it reaches a regex, URL or shell. Evidence (fleet audit 2026-12-28): nix-flake-kit's
+  home-path lint hardcoded nix-config's three exempt users, so every other consumer stopped
+  seeing those paths (now `NIX_HOME_PATH_EXEMPT_USERS`, empty by default); canon-review's
+  `inputs.sh` hardcoded its canon and report repos (now `CANON_REPO` / `CANON_REF` /
+  `CANON_REPORT_REPO`, defaulting to today's values).
 - **Hook exit codes follow what the hook IS.** A hook that *blocks* (PreToolUse guard) exits
   `2` with the reason on stderr. A hook that *advises* — every PostToolUse lint — exits `0`
   and prints stdout JSON `{"hookSpecificOutput":{"hookEventName":"PostToolUse",

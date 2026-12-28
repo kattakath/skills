@@ -168,5 +168,12 @@ render 2>/dev/null; check "no arguments: usage, exit 2" "$?" 2
 out=$(render --help); rc=$?
 check "--help: stdout, exit 0" "$rc:$(printf '%s' "$out" | grep -c 'render.py FINDINGS.json')" "0:1"
 
+# inputs.sh's canon coordinates come from env (CANON_REPO, CANON_REF, CANON_REPORT_REPO); a
+# value that is not an owner/repo or branch is refused with exit 2 before any network read.
+I="$H/scripts/inputs.sh"
+CANON_REPO='a/b;rm -rf x' bash "$I" "$T/in" 2>/dev/null; check "inputs: CANON_REPO not owner/repo: exit 2" "$?" 2
+CANON_REPORT_REPO='nope' bash "$I" "$T/in" 2>/dev/null; check "inputs: CANON_REPORT_REPO not owner/repo: exit 2" "$?" 2
+CANON_REF='main;x' bash "$I" "$T/in" 2>/dev/null; check "inputs: CANON_REF not a branch: exit 2" "$?" 2
+
 echo "canon-review: $pass passed, $fail failed"
 [ "$fail" = 0 ]
