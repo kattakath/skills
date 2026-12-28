@@ -20,9 +20,9 @@ copies** a rewrite cannot touch (PR refs, cached views, forks, other clones).
 
 A token, key or password is compromised the moment it was pushed — scrapers index public
 pushes within minutes. Rotate it at the issuer **before** anything below; the rewrite is
-hygiene, not remediation. GitHub's own guidance says Support assists with removal mainly
-when rotation cannot mitigate the risk. A name or hostname cannot be rotated — that is when
-the rewrite is the remediation.
+hygiene, not remediation: copies the rewrite cannot reach (§ 6) stay readable. A name or
+hostname cannot be rotated — that is when the rewrite is the remediation, and what it cannot
+reach is **accepted residue**, measured and recorded (§ 6), never chased further.
 
 ## 1. Census — find every copy before touching anything
 
@@ -160,8 +160,8 @@ the rules it bypassed. Bare `--force` is never needed.
 |---|---|---|
 | Other checkouts / worktrees | `pull --ff-only` now FAILS (diverged) | `git fetch && git reset --keep origin/<default>` — `--keep` refuses to clobber local changes |
 | Open PR branches | still on old SHAs | rebase onto the new default (not merge) |
-| GitHub `refs/pull/*` | **read-only**, keep the old commits reachable | GitHub Support |
-| PR "Files changed", cached SHA views, PR body edit history | still served | GitHub Support |
+| GitHub `refs/pull/*` | **read-only**, keep the old commits reachable | accepted residue: record it (count below) |
+| PR "Files changed", cached SHA views, PR body edit history | still served | accepted residue: record it |
 | GitLab `refs/merge-requests/*` | push-delete REJECTED ("deny deleting a hidden ref"), even after the MR is deleted | keep the project private, or rebuild it clean before it goes public |
 | Forks, others' clones | untouchable | accept, or ask owners |
 | Downstream lock files (`flake.lock`, submodules, pinned `rev`s in other repos) | pin old SHAs that no branch reaches any more; a fresh fetch fails once GitHub prunes them | bump each pin to the new SHA **in the same task** |
@@ -172,8 +172,23 @@ the rules it bypassed. Bare `--force` is never needed.
 - [ ] Every other checkout reset (`reset --keep`).
 - [ ] Downstream pins bumped and their CI green.
 - [ ] Dead-SHA loop (§ 4) clean on the pushed default branch.
-- [ ] **GitHub Support request filed** for `refs/pull/*`, cached views and PR edit history,
-      when the census found the literal in any `refs/pull/*` ref. Link it in the task.
+- [ ] **Residue accepted and recorded.** Operator rule, 2026-12-28:
+      never suggest a support ticket as part of a scrub; always accept residue.
+      Measure it first — accepting is not the same as not looking:
+
+      ```bash
+      git ls-remote origin 'refs/pull/*' | wc -l                       # refs/pull count
+      # old hit commits (from the § 1 census, run with refs/pull fetched) that NO branch or
+      # tag reaches any more, i.e. reachable only through refs/pull:
+      git rev-list --glob='refs/remotes/origin/pull/*' \
+        --not --exclude='refs/remotes/origin/pull/*' --remotes=origin --tags | sort >only-pull.txt
+      sort -u hit-commits.txt | comm -12 - only-pull.txt | wc -l
+      gh api repos/<owner>/<repo> --jq .forks_count                     # forks
+      ```
+
+      Append one entry to the operator's `ACCEPTED-RESIDUE.md`, kept OUTSIDE the repo (with
+      the scrub's bundle and commit-map): date, repo, new default-branch SHA, refs/pull count,
+      old hit commits reachable only via refs/pull (and the total), forks, and the decision.
 
 ## Pitfalls
 
@@ -190,7 +205,7 @@ the rules it bypassed. Bare `--force` is never needed.
 ## References
 
 - GitHub Docs, *Removing sensitive data from a repository* — git-filter-repo,
-  `refs/pull/` read-only, cached views and PR references need Support, collaborators must
-  rebase: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
+  `refs/pull/` read-only, cached views and PR references outlive a rewrite (here: accepted
+  residue), collaborators must rebase: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
 - git-filter-repo `--replace-text`: https://github.com/newren/git-filter-repo
 - `git push --force-with-lease=<ref>:<expect>`: https://git-scm.com/docs/git-push
