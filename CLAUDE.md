@@ -34,8 +34,8 @@ mechanism, some (`mcp/`) is portable data external harnesses consume directly.
   catalog the gateway read was deleted once nothing read it.) A server needing a
   credential gets it from the plugin's own launcher script, which resolves a
   `credential_command` userConfig, then the environment, then prompted userConfig. A plugin that still names a bare
-  launcher BINARY depends on a PATH package from nix-config (`local.pluginMcp`), so it
-  works only on that fleet.
+  launcher BINARY depends on a PATH package from nix-config (e.g. page-tools' launchers,
+  in `modules/home/pinned-chrome.nix` and `opera.nix`), so it works only on that fleet.
 - **Every plugin carries a semver `version` in its `plugin.json`, and CI forces it up on
   every change** (§ Versioning). A green push to `main` is the release: `validate.yml`'s
   `promote-stable` job fast-forwards `stable` to it, and auto-update ships it from there.
