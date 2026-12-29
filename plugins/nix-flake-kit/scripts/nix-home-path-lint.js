@@ -70,8 +70,8 @@ const HOME_PATH = /(?<![a-zA-Z])\/(?:Users|home)\/[a-z][a-z0-9._-]*(?:$|[^a-z0-9
 // every other consumer silently stopped seeing /Users/admin etc.). A host that has such
 // names sets the variable where Claude Code's hooks inherit it: the `env` block of Claude
 // settings (reaches GUI-launched sessions too), or the environment that launches `claude`.
-// If the host also runs a gate half (nix-config's ast-grep/rules/nix-hardcoded-home-path.yml),
-// set the SAME list there. Each name must look like a username (`[a-z][a-z0-9._-]*`);
+// The list is the consumer's env var (nix-config derives it from its ast-grep rule,
+// ast-grep/rules/nix-hardcoded-home-path.yml). Each name must look like a username (`[a-z][a-z0-9._-]*`);
 // anything else is ignored, so the env value can never inject regex syntax. Global flag:
 // every exempt match on a line is REMOVED before the line is tested, so an exempt path
 // alongside a real one never hides the real one.

@@ -30,21 +30,24 @@ makes you re-learn every time. The wrapper resolves `adb` and `scrcpy` at run ti
 
 ## Command surface
 
-| Command | What it does |
+`android-phone --help` is the one reference for arguments, defaults, flags and examples;
+this table keeps only each command's purpose.
+
+| Command | Purpose |
 | --- | --- |
-| `android-phone list` | Three labeled sections: USB, connected wireless, mDNS-discoverable (paired-connectable vs pairing-mode, each with the exact next command to run) |
-| `android-phone pair <ip:port> [code]` | Pair with the code from *Settings → Wireless debugging → Pair device with pairing code* |
-| `android-phone connect [ip:port\|name]` | Connect to an already-paired device; with no arg it auto-resolves the sole mDNS-advertised device (errors with a pick-list if >1) |
-| `android-phone disconnect [ip:port]` | Drop one wireless connection, or all if omitted |
-| `android-phone unpair [serial]` | Best-effort: disconnect + open the device's Wireless-debugging settings so the user can tap Forget |
-| `android-phone tcpip [serial] [port]` | USB-connected device → TCP/IP mode (default 5555) + connect, **no** mirror — for `adb shell`/install workflows |
-| `android-phone wireless [serial]` | USB device → wireless bootstrap **and** mirroring in one step (`scrcpy --tcpip`) |
-| `android-phone mirror [serial] [-- scrcpy-args…]` | Start scrcpy; auto-picks the sole authorized device; pass-through args after `--` (e.g. `-- --stay-awake --turn-screen-off`). Adds `--keep-active` by default; `ANDROID_PHONE_KEEP_ACTIVE=0` leaves it out |
-| `android-phone kdeconnect-grants [serial]` | Grant KDE Connect READ_LOGS and the overlay app-op, exempt it from battery optimisation, restart it, and verify all three (exit 1 if any is missing) |
-| `android-phone app <device> <app> [-- scrcpy-args…]` | **The default way to open one app in its own window** (not raw scrcpy). Connects a named device first, then opens the app on a NEW virtual display. `<app>` is a package or a name: exact package, then exact name, then name prefix. Several or no matches list the candidates and exit 1. An open window for that app is brought forward, not doubled. Exit 0 only once the device shows the app on the new display. Log: `~/.local/state/android-phone/app-<device>-<pkg>.log` |
-| `android-phone apps <device>` | List the device's launchable apps (name, package) |
-| `android-phone resolve <name\|adb-id>` | Print the live adb id for a device name: `adb -s "$(android-phone resolve pixel)" shell …` |
-| `android-phone doctor` | Tool paths, `adb mdns check`, then the full `list` — **run this first when anything misbehaves** |
+| `android-phone list` | Show USB, connected-wireless and discoverable devices, each with its next command |
+| `android-phone pair` | Pair with a Wireless-debugging pairing code |
+| `android-phone connect` | Connect an already-paired device, by address, name or auto-resolve |
+| `android-phone disconnect` | Drop one wireless connection, or all |
+| `android-phone unpair` | Disconnect and open the device's Wireless-debugging screen to tap Forget |
+| `android-phone tcpip` | Switch a USB device to TCP/IP and connect, no mirror |
+| `android-phone wireless` | Bootstrap a USB device to wireless and mirror it |
+| `android-phone mirror` | Mirror the device with scrcpy |
+| `android-phone kdeconnect-grants` | Grant and verify KDE Connect's clipboard permissions |
+| `android-phone app` | **The default way to open one app in its own window** (not raw scrcpy) |
+| `android-phone apps` | List the device's launchable apps |
+| `android-phone resolve` | Print the live adb id for a device name |
+| `android-phone doctor` | Diagnose tools, mDNS and devices — **run this first when anything misbehaves** |
 
 **Device names, not ids.** Every `[serial]` above, and `disconnect`, also takes a NAME,
 resolved at call time to the live adb id (`android-phone mirror samsung`). adb ids move:

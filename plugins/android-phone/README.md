@@ -8,15 +8,9 @@ live-diagnosed adb footguns that raw adb makes you re-learn every session.
 
 ## Command surface
 
-| Command | What it does |
-|---|---|
-| `list` | Three labelled sections — USB, connected wireless, mDNS-discoverable — each row carrying the exact next command |
-| `pair <ip:port> [code]` | Pair using the code from *Settings → Wireless debugging → Pair device with pairing code* |
-| `connect [ip:port]` | Connect an already-paired device; with no argument it resolves the sole mDNS-advertised one |
-| `tcpip [serial] [port]` | USB device → TCP/IP mode and connect, **no** mirror — for `adb shell` / install work |
-| `wireless [serial]` | USB → wireless bootstrap **and** mirroring in one step |
-| `mirror [serial] [-- args…]` | Start scrcpy; pass-through args after `--` |
-| `doctor` | Tool paths, `adb mdns check`, then the full `list` — **run this first when anything misbehaves** |
+13 commands (`list`, `pair`, `connect`, `wireless`, `mirror`, `app`, `doctor` and
+more). `android-phone --help` is the one reference; the skill's SKILL.md gives each
+command's purpose.
 
 ## The footguns it absorbs
 
