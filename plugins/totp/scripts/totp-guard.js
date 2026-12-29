@@ -37,6 +37,16 @@
  *
  * Exit 2 with the reason on stderr denies (code.claude.com/docs/en/hooks); anything else exits
  * 0 with no output.
+ *
+ * WHY ITS OWN parse()/unwrap(), NOT THE FLEET'S shell-split.js (opera-bookmarks/scripts;
+ * operator-accepted 2026-12-28, d3a-21). shell-split returns `{words, redirects, body}` per
+ * segment. R2 and R5 need more than that: a `fed` stdin (pipe or `<`/`<<`/`<<<`), a `toFile`
+ * redirect, every `$(…)`/backtick body collected as `subs` even inside double quotes
+ * (closeParen/closeTick), and single-quoted `$`/backtick kept as stand-ins (SQ_DOLLAR,
+ * SQ_TICK) so `echo '$NAME'` never reads as a bound reference. Folding it in means widening
+ * shell-split's Segment for every consumer, nix-config's Bash guard included.
+ * REOPEN when a quoting or wrapper bypass fix has to land in both parsers, or when shell-split
+ * grows `fed`/`subs`; then this file should require it.
  */
 "use strict";
 
