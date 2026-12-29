@@ -446,9 +446,12 @@ jobs:
       # --self-test is the mutation proof: each rule must fail on its bad shape.
       # The harness guards' ONE segmenter ships as two byte-identical copies (each plugin installs
       # alone); a drift between them is the divergence fleet audit iteration 1 found.
+      # Every copy set (shellseg.py, settings-doc.js, the opera guards' splitter functions) is
+      # listed once in scripts/check-shared-code.py; the step names stay for the gate.
       - name: harness shellseg parity
         run: |
-          cmp plugins/apify-harness/hooks/shellseg.py plugins/scrape-harness/hooks/shellseg.py
+          python3 -I scripts/check-shared-code.py --self-test
+          python3 -I scripts/check-shared-code.py
           python3 -I plugins/apify-harness/hooks/shellseg.py
 
       # foundation-audit D4: cross-repo twins (the repo list is an input, never built in).
@@ -486,7 +489,8 @@ jobs:
       - name: brain-signals stop-limbo cases
         run: bash plugins/brain-signals/tests/stop-limbo-cases.sh
 
-      # mermaid-ascii, pinned to the release nixpkgs ships to the operator's machine (1.6.1)
+      # mermaid-ascii, pinned to the release the operator's machine runs: kattakath/nix-config's
+      # packages/mermaid-ascii.nix (built there, NOT from nixpkgs); keep v= below equal to it,
       # and checked against upstream's own checksums file, so the label-corruption case
       # measures the same renderer the fleet runs.
       - name: Install mermaid-ascii (pinned)

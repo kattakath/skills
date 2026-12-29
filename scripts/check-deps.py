@@ -9,6 +9,11 @@ Promotion here fast-forwards `stable` to a green `main` commit as a whole tree, 
 commit that satisfies every range in-tree can never ship a dependent ahead of its
 dependency on either channel. This is that check:
 
+Range parsing is a small stdlib subset of npm semver (exact, `*`, ^, ~, and >= > <= < comparators), not
+node-semver's satisfies(): every gate in scripts/ runs as `python3 -I` with no install step,
+and node-semver would add an npm dependency to a stdlib-only gate. Rejected for that cost;
+the self-test pins the subset. Weakest assumption: no plugin uses a range form outside it.
+
 - the dependency is a plugin in this marketplace (a `name@other-marketplace` is skipped);
 - its plugin.json `version` satisfies the range (`^`, `~`, `>=`, `>`, `<=`, `<`, `=`,
   exact, `*`; space-separated comparators AND together).

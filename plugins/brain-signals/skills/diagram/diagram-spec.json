@@ -1,5 +1,5 @@
 {
-  "$comment": "THE diagram spec for the fleet: how a diagram is rendered and what each surface accepts. scripts/diagram.mjs enforces it; house-style's Doc gate reads the doc row and the glyph set from here at run time. Change a limit here only, with its evidence.",
+  "$comment": "THE diagram spec for the fleet: how a diagram is rendered and what each surface accepts. scripts/diagram.js enforces it; house-style's Doc gate reads the doc row and the glyph set from here at run time. Change a limit here only, with its evidence.",
   "renderer": {
     "command": "mermaid-ascii",
     "args": ["-p", "0", "-x", "1", "-y", "2"],

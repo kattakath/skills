@@ -882,7 +882,7 @@ class FollowupInverted(Hook):
     """An interpreter, HTTP client or token read ANYWHERE in a segment counts, unless the segment's own
     command never executes its arguments (git, echo, printf, grep, rg, cat, jq, gh, …)."""
 
-    REOPENED = (  # the 18 forms the command-position anchor let through (follow-up review, Important 1)
+    REOPENED = (  # the forms the command-position anchor let through (follow-up review, Important 1)
         f'if true; then node -e "{F}"; fi',
         f'while true; do python3 -c "{U}"; done',
         f'while read x; do node -e "{F}"; done < list.txt',

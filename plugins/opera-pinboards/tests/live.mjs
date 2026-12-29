@@ -11,13 +11,16 @@
 // It also MEASURES two things the offline suite cannot: whether PATCH /boards {theme} persists
 // a layout, and whether a deleted pin's img.src key still serves after `restore`.
 import { spawnSync } from "node:child_process";
+import config from "../lib/config.js";
+
+const { loadConfig } = config;
 
 if (process.env.OPERA_PINBOARDS_LIVE !== "1") {
   console.log("live: skipped (set OPERA_PINBOARDS_LIVE=1, under opera-cdp exec)");
   process.exit(0);
 }
 const bin = process.argv[2];
-const API = (process.env.OPERA_PINBOARDS_API || "https://pinboard.opera-api.com/v1").replace(/\/+$/, "");
+const API = String(loadConfig().values["api.base"]).replace(/\/+$/, ""); // config.schema.json: api.base / OPERA_PINBOARDS_API
 const JPEG = process.env.OPERA_PINBOARDS_LIVE_JPEG || "https://www.gstatic.com/webp/gallery/1.jpg";
 const WEBP = process.env.OPERA_PINBOARDS_LIVE_WEBP || "https://www.gstatic.com/webp/gallery/2.webp";
 const NAME = `opera-pinboards live test ${new Date().toISOString().replace(/[:.]/g, "-")}`;
@@ -72,7 +75,7 @@ try {
   check(pins.length === 2 && pins.every((/** @type {any} */ p) => !p.title && p.link?.title && p.img?.src), "ls: two organic pins (no headline), each with an image");
 
   // Control for the restore measurement: a fresh upload serves (retrying for CDN lag).
-  const UPLOADS = process.env.OPERA_PINBOARDS_UPLOADS || "https://pinboard-uploads-production.operacdn.com";
+  const UPLOADS = String(loadConfig().values["api.images"]).replace(/\/+$/, ""); // config.schema.json: api.images / OPERA_PINBOARDS_IMAGES
   const head = async (/** @type {string} */ key) => {
     let s = 0;
     for (let i = 0; i < 6 && s !== 200; i++) {

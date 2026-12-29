@@ -59,7 +59,7 @@ The first paid run is the **refresh** skill's job. Never start it from here unas
 | `coalesce(a,b)` / `coalesce(a,b)\|t` | first non-null of the paths |
 | `const(x)` / `const(x)\|t` | literal: `true`/`false`, a number, else a string |
 
-Value transforms: `int float bool iso8601 relative_ago minutes_to_s list lower first`.
+Value transforms: the spec grammar's one home is `agents/profile-author.md` § the grammar table and its transform list.
 `coalesce` and `const` are spec heads, never pipe steps. A null short-circuits the chain. A row
 whose transform fails is rejected as `transform:<field>`, not published.
 

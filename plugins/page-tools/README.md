@@ -28,9 +28,11 @@ names).
 - The three launchers on `PATH`. They carry every argument, so no client config adds any.
   In `kattakath/nix-config`:
   - `playwright-chrome-mcp` = nixpkgs `playwright-mcp` + `--extension`
-  - `chrome-devtools-cft-mcp` = `npx -y chrome-devtools-mcp@1.13.0 --executablePath <pinned CfT> --isolated --headless --no-usage-statistics`
+  - `chrome-devtools-cft-mcp` = chrome-devtools-mcp launching the pinned CfT, isolated and headless
     (both in `modules/home/pinned-chrome.nix`)
-  - `opera-devtools-mcp` = `chrome-devtools-mcp@1.13.0 --browserUrl <Opera's CDP port>`
+  - `opera-devtools-mcp` = chrome-devtools-mcp attached to Opera's CDP port (`--browserUrl`)
+  - chrome-devtools-mcp's version and launch arguments: one pin, `modules/_lib/chrome-devtools-mcp.nix`
+    and `modules/home/pinned-chrome.nix`; this README does not restate them.
   Elsewhere, put your own scripts with those names on `PATH`.
 - For `opera`: Opera's CDP port open, through a lease (`opera-cdp exec -- true`). With it
   closed, every call fails "Could not connect".

@@ -17,7 +17,8 @@
  * Anything else exits 0 with no output. Deterministic: a command hook, not a prompt hook.
  *
  * The shell splitter (parse/unwrap/segments) is a copy of opera-bookmarks' guard.js: a plugin
- * installs as its own subtree, so it cannot require a sibling plugin's file.
+ * installs as its own subtree, so it cannot require a sibling plugin's file. The repo's
+ * scripts/check-shared-code.py pins the three functions equal in CI: edit both, or neither.
  */
 "use strict";
 

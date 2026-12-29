@@ -116,7 +116,7 @@ creates to the real list, which never lives in a repo. If the file is missing, u
 has no patterns or holds a pattern grep can't run, the command **refuses**. A machine with
 truly no list says so with the line `# ci-land: no literal patterns`.
 
-**Tests:** `tests/ci-land-cases.sh` runs 25 cases against real git and a local bare remote,
+**Tests:** `tests/ci-land-cases.sh` (it prints its own pass count) runs against real git and a local bare remote,
 so "nothing was pushed" is checked on the remote itself. Only gitleaks is stubbed. Mutants
 that disable the gitleaks gate, the literal gate, the dirty check or the grep-error check
 each fail the suite. The hook side has 6 cases in `tests/run.sh`.
@@ -158,7 +158,7 @@ ci-gates [--literals|--no-literals] --dry-run
   - **3** a gate found something, or could not run: gitleaks could not be resolved, the
     list is missing, git rejects the range, or a pattern is broken
 
-**Tests:** `tests/ci-gates-cases.sh` runs 36 cases against real git and real ranges. The
+**Tests:** `tests/ci-gates-cases.sh` (it prints its own pass count) runs against real git and real ranges. The
 gitleaks stub is **range-aware**: it runs `git log -p` over the `--log-opts` it receives. So a
 secret already on the remote passes a new-branch range, and one inside the range fails it.
 The failing-resolver case hides gitleaks from PATH, empties the cache and stubs `curl` to

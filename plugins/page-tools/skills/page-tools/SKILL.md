@@ -22,8 +22,8 @@ description: >-
 
 All three commands are launchers on `PATH` that carry every argument (in
 `kattakath/nix-config`: `modules/home/pinned-chrome.nix` for the first two,
-and `opera-devtools-mcp` = `chrome-devtools-mcp@1.13.0 --browserUrl <Opera's
-port>`). Never add arguments in a client config.
+and `opera-devtools-mcp` = chrome-devtools-mcp attached to Opera's CDP port; the
+version pin is `modules/_lib/chrome-devtools-mcp.nix`). Never add arguments in a client config.
 
 ## Which rail — pick once per task, say which, never switch silently
 

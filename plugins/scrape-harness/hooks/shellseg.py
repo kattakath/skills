@@ -1,5 +1,11 @@
 """Shell-command segmentation for the harness guards. Stdlib only.
 
+Why a scanner, not a parser (rejected options): stdlib shlex splits words but cannot see
+`$( )`, backticks, `&&`/`||` or here-docs as structure; bashlex and tree-sitter-bash parse
+real bash but are third-party installs, and a guard that runs as `python3 -I` before any
+install must stay stdlib-only. Weakest assumption: masking quotes plus a break set catches
+the forms an agent writes; here-docs stay unparsed, as before.
+
 ONE SOURCE, TWO COPIES: this file ships byte-identical in plugins/apify-harness/hooks/ and
 plugins/scrape-harness/hooks/ (each plugin installs alone, so neither can import the other's);
 validate's `harness shellseg parity` step fails if they differ. Edit both, or neither.

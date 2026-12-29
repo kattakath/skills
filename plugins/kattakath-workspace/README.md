@@ -129,11 +129,10 @@ USAGE AND NEVER DOCX ROUTE IS THE CORE."**
 - **Set them on the copy that runs.** `claude plugin list` names it. Then use
   `/plugin configure`, or `claude plugin configure <id> --values-stdin`.
   `claude plugin configure <id>` shows what that copy actually sees.
-- **An option no copy sees falls back to its default:**
-  - `locator_mode` → `ask`;
-  - `claude_docs` → `allow`;
-  - `employer_identities` → none, so `claude_docs = employer` denies everywhere;
-  - `drive_inbox` → G4 off.
+- **An option no copy sees falls back to its `default`** in `.claude-plugin/plugin.json`
+  `userConfig`, the one source for every default. Two empty defaults have effects:
+  an empty `employer_identities` makes `claude_docs = employer` deny everywhere, and an
+  empty `drive_inbox` turns G4 off.
 
 ## The locator
 

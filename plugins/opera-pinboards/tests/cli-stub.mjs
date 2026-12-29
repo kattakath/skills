@@ -612,7 +612,7 @@ r = await run(["thumbs", "refresh", "Beta board", "--json"]);
   const c = shotClip();
   check(r.code === 0 && c?.height === 500 && Math.abs(c.width - (500 * 582) / 341) < 1e-6 && Math.abs(c.x - (1600 - c.width) / 2) < 1e-6 && c.y === 0, "a window too short for 582:341: the full height and a centred width, still top-anchored");
 }
-scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, bar: 0, scrollY: 300 } };
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, layout: { vw: 1452, vh: 861, dpr: 2, scrollY: 300 } };
 r = await run(["thumbs", "refresh", "Beta board", "--json"]);
 check(r.code === 0 && shotClip()?.y === 300, "the clip is in document coordinates: a scrolled page still captures the top of what is shown");
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 3))], distinct: 40, look: { w: 582, h: 341 } };
