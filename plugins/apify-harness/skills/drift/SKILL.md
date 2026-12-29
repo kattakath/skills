@@ -1,14 +1,17 @@
 ---
 name: drift
-description: "Check whether the live Apify Actors still match their locks (`<cli> profile check [slug]`, read-only, exit 5 on drift), read which locked fields changed, and re-lock a drifted profile through `<cli> profile add` plus the profile-author agent re-mapping it, always to a build NUMBER, never a tag. Use when the operator asks \"did the Actor change\", \"check for drift\", \"is the lock stale\", \"bump the build\" or \"re-lock\", when a refresh or run exited 5, or before the first refresh in a while, in a project with a harness.toml."
+description: "Check whether the live Apify Actors still match their locks (`<cli> profile check [slug]`, read-only, a non-zero drift exit), read which locked fields changed, and re-lock a drifted profile through `<cli> profile add` plus the profile-author agent re-mapping it, always to a build NUMBER, never a tag. Use when the operator asks \"did the Actor change\", \"check for drift\", \"is the lock stale\", \"bump the build\" or \"re-lock\", when a refresh or run exited 5, or before the first refresh in a while, in a project with a harness.toml."
 ---
 
 # Drift: the live Actor against its lock
 
+Exit codes are named here, never numbered: the numbers are the core's, in its own table (the
+core's `docs/cli.md`; the refresh skill's `## Exit codes` mirrors it, pinned by `tests/exit-codes.py`).
+
 Each profile runs one pinned build at the prices it was locked at (`actors/<slug>.lock.json`). An
 Actor owner can ship a new build, change the input or output schema, or re-price it.
 
-- **What `run` itself refuses with exit 5:** a changed Actor id, a pricing model that is no
+- **What `run` itself refuses with the drift exit:** a changed Actor id, a pricing model that is no
   longer pay-per-event, a price or start fee that rose, an unreadable live price, or a plan that
   no longer matches its lock.
 - **What only `profile check` reports:** a new build, a schema change, or a price that fell.
@@ -23,7 +26,7 @@ Actor owner can ship a new build, change the input or output schema, or re-price
   itself. The operator supplies it, and never as a `$<token_env>` expansion on a command line,
   which the hook blocks.
 - It prints one line per slug, `<slug>: ok` or `<slug>: drift: <field>, <field>`. Exit 0 means
-  all ok, and exit 5 means at least one drifted. `--json` gives `{"checked", "drift", "drift_total"}`.
+  all ok, and the drift exit means at least one drifted. `--json` gives `{"checked", "drift", "drift_total"}`.
 - No locks means `no locks found`, with no network call.
 
 ## 2. Read what changed
@@ -36,9 +39,9 @@ The output names lock fields, not a textual diff. Each field means:
 | `build` | a newer build is tagged, or the pinned build is gone | a gone build cannot run: re-lock |
 | `input_schema` | the pinned build's input schema hash changed | aliases may point at removed or renamed properties |
 | `output_schema` | the pinned build's dataset schema hash changed | `[map]` sources may be gone: rows reject as `transform:<field>` or miss required fields |
-| `pricing_model` | no longer pay-per-event | a run refuses (exit 5); the Actor cannot stay under this harness |
+| `pricing_model` | no longer pay-per-event | a run refuses (drift exit); the Actor cannot stay under this harness |
 | `events` | an event was added or removed, or its price moved (up or down) | the projected cost is wrong |
-| `price_tier`, `start_fee`, `minimal_max_total_charge_usd` | the pricing details moved | the cap may now be below the Actor's minimum (exit 3) |
+| `price_tier`, `start_fee`, `minimal_max_total_charge_usd` | the pricing details moved | the cap may now be below the Actor's minimum (cost-refusal exit) |
 
 To see a field's old value, read it from the lock (`jq '.events' actors/<slug>.lock.json`). The new
 value is on the Actor's Store page, or comes from the MCP `fetch-actor-details` (recon is allowed).
@@ -76,4 +79,4 @@ Tell the operator what moved and what it does to the cost and the map. Re-lockin
 - Never edit a lock by hand to make `profile check` pass. The lock is what the operator reviewed,
   so a hand edit hides the drift instead of resolving it.
 - Never run a drifted profile "just once" without telling the operator what drifted. When the
-  run refuses with exit 5, that refusal is the gate.
+  run refuses with the drift exit, that refusal is the gate.

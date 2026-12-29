@@ -447,8 +447,8 @@ jobs:
       # The harness guards' ONE segmenter ships as two byte-identical copies (each plugin installs
       # alone); a drift between them is the divergence fleet audit iteration 1 found.
       # Every copy set (shellseg.py, settings-doc.js, the opera guards' splitter functions) is
-      # listed once in scripts/check-shared-code.py; the step names stay for the gate.
-      - name: harness shellseg parity
+      # listed once in scripts/check-shared-code.py.
+      - name: shared-code parity
         run: |
           python3 -I scripts/check-shared-code.py --self-test
           python3 -I scripts/check-shared-code.py

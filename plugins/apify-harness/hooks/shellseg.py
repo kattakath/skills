@@ -8,7 +8,7 @@ the forms an agent writes; here-docs stay unparsed, as before.
 
 ONE SOURCE, TWO COPIES: this file ships byte-identical in plugins/apify-harness/hooks/ and
 plugins/scrape-harness/hooks/ (each plugin installs alone, so neither can import the other's);
-validate's `harness shellseg parity` step fails if they differ. Edit both, or neither.
+validate's `shared-code parity` step fails if they differ. Edit both, or neither.
 
 A segment is the text between two breaks, found on a QUOTE-MASKED copy of the command (a `;`
 inside real quotes is not a separator) and sliced from the real text, so every rule still sees

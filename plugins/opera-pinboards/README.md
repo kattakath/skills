@@ -94,9 +94,9 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
   the shell or an MCP input is still denied; so is any other path holding it.
 - Golden cases: `tests/fixtures/guard-cases.tsv` plus settings cases in `tests/guard-cases.js`,
   through the real hook entry.
-- The shell splitter is a copy of opera-bookmarks' guard: a plugin installs as its own
-  subtree and cannot require a sibling's file. The repo's `scripts/check-shared-code.py`
-  (run in validate) fails if `parse`, `unwrap` or `segments` drift between the two.
+- The shell splitter is `scripts/shell-split.js`, a byte-identical copy of opera-bookmarks'
+  (a plugin installs as its own subtree and cannot require a sibling's file). The repo's
+  `scripts/check-shared-code.py` (validate's `shared-code parity` step) fails on drift.
 
 ## The service, and how each fact is known
 

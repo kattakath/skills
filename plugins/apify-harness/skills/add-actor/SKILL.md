@@ -5,6 +5,9 @@ description: "Add an Apify Store Actor to a nix-apify consumer as a TOML profile
 
 # Add an Actor as a profile
 
+Exit codes are named here, never numbered: the numbers are the core's, in its own table (the
+core's `docs/cli.md`; the refresh skill's `## Exit codes` mirrors it, pinned by `tests/exit-codes.py`).
+
 A new Actor is a TOML profile plus its lock under `actors/`. It is never code, and it never needs a
 paid run to set up. `<cli>` is `harness.toml [consumer] cli`. Run it as `<cli>` on PATH, or as
 `nix run .#<cli> -- …` when the flake has that app.
@@ -13,7 +16,7 @@ paid run to set up. `<cli>` is `harness.toml [consumer] cli`. Run it as `<cli>` 
 
 1. **Pick the Actor.** Recon through the Apify MCP is fine (`search-actors`, `fetch-actor-details`).
    Starting it through MCP is blocked: `call-actor` and its siblings bypass the caps. The core
-   accepts **pay-per-event Actors only**. A rental or usage-priced Actor exits 4.
+   accepts **pay-per-event Actors only**. A rental or usage-priced Actor gets the unsupported-pricing exit.
 2. **Draft and lock:** `<cli> profile add <owner/name>`. This reads the live Actor with GET calls
    only. The token must already be in the CLI's environment: only `nix run .#refresh` injects it
    itself, so the operator supplies it. Never pass it as a `$<token_env>` expansion, which the hook
@@ -39,10 +42,10 @@ paid run to set up. `<cli>` is `harness.toml [consumer] cli`. Run it as `<cli>` 
    - **On `verdict: ready`:** go on.
 5. **Validate offline:** `<cli> profile validate <slug>`. It checks that the profile and lock load
    and agree, that the aliases are declared knobs, and that the record contract exists and covers
-   the map. Exit 0 is the gate. Exit 2 (or 4/5) names the first problem.
+   the map. Exit 0 is the gate. A usage, pricing or drift exit names the first problem.
 6. **Price it offline:** `<cli> plan <slug> --in limit=N` (add `--in query=…` and the other knobs as
    needed). It spends nothing. It prints `projected: $…`, `cap: $…` and the `plan_hash`. The
-   projection is the worst case: `limit` × every per-item event, plus the start fee. Exit 3 means
+   projection is the worst case: `limit` × every per-item event, plus the start fee. The cost-refusal exit means
    the projection is over the per-run cap, the cap is below the Actor's minimum charge, or there is
    no limit to project from. Lower N, or raise the cap with the operator. The monthly cap is
    checked at run time, not here.
