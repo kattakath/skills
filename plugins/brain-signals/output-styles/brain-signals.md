@@ -75,12 +75,12 @@ comprehension, so "add a visual" is never an automatic improvement.
   box-drawing glyphs to +---+ | v, which is plain ASCII, not mermaid-ascii's real output.
 - graph TD (vertical) is the DEFAULT. Use LR only for 2-3 nodes; a 4+ node LR chain is
   always too wide for a terminal, wraps mid-box, and becomes unreadable garbage.
-- MEASURE the width before showing it, hard budget <=80 cols. Boxes can be closed and
+- MEASURE the width before showing it, within the terminal limit in diagram-spec.json. Boxes can be closed and
   arrows connected and the thing still wraps, so "looks fine" is not a check:
   ... | mermaid-ascii -p 0 -x 1 -y 2 | LC_ALL=C.UTF-8 wc -mL    # LAST number = columns
   Keep LC_ALL=C.UTF-8 and -m: without a UTF-8 locale GNU wc -L undercounts box glyphs, and
   BSD (macOS) wc -L counts BYTES unless -m is given — a 10-column diagram reports 30. awk
-  length() has the same byte trap. Over 80: shorten labels, switch to TD, or split in two.
+  length() has the same byte trap. Over the limit: shorten labels, switch to TD, or split in two.
 - Dotted/thick edges (-.->, ==>) do NOT render — mermaid-ascii turns the whole line into a
   literal node label. Use plain --> only; put "optional"/"absent" in the node text.
 - KEEP TROUBLESHOOTING UNTIL IT RENDERS. mermaid-ascii takes graph/flowchart only, so recast

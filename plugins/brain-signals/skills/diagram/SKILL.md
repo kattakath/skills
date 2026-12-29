@@ -30,7 +30,7 @@ measurement behind it, live only in `diagram-spec.json` → `surfaces`; `diagram
 ## The gates behind it
 
 - **Terminal:** this plugin's Stop hook (`scripts/diagram-gate.js`) blocks a reply whose
-  diagram is over 80 columns or uses a glyph outside the set, fence or no fence. A diagram
+  diagram is over the terminal limit (diagram-spec.json) or uses a glyph outside the set, fence or no fence. A diagram
   there is a run of glyph lines with a corner, so a `─│` table never counts. It CANNOT see a
   corrupted label: the reply no longer carries the source. Only this command checks that,
   so render every diagram through it.
@@ -47,7 +47,7 @@ measurement behind it, live only in `diagram-spec.json` → `surfaces`; `diagram
 - Plain `-->` only. Dotted/thick edges (`-.->`, `==>`) do NOT render: mermaid-ascii turns the
   whole line into a literal node label.
 
-Without node, measure by hand, hard budget <=80 cols ("looks fine" is not a check):
+Without node, measure by hand, against the surface's limit in diagram-spec.json ("looks fine" is not a check):
 
     ... | mermaid-ascii -p 0 -x 1 -y 2 | LC_ALL=C.UTF-8 wc -mL    # LAST number = columns
 
