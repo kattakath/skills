@@ -304,6 +304,31 @@ ENVX=(CI_WATCH_FAKE_UNINDEXED=1 CI_WATCH_INDEX_BACKOFF_S=0.05); setenv
 env "${ENVV[@]}" "${ENVX[@]}" node "$CW" --sha "$S" --repo o/r >/dev/null 2>&1; RC=$?
 check "cli: --sha also retries an unindexed sha" "$RC" 0
 
+# A landing is confirmed on the remote before it is claimed (measured: a ci-land that died on
+# a rebase conflict, and one still running, both woke as "the push landed").
+# hk_l <command> <bg:true|false> <stderr> -> like hk, with $ENVX and run_in_background.
+hk_l() { local o e payload; o=$(mktemp); e=$(mktemp); setenv
+  payload=$(python3 -I -c 'import json,sys; print(json.dumps({"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":sys.argv[1],"run_in_background":sys.argv[3]=="true"},"tool_response":{"stdout":"","stderr":sys.argv[4]},"cwd":sys.argv[2]}))' "$1" "$F" "$2" "$3")
+  printf '%s' "$payload" | env "${ENVV[@]}" "${ENVX[@]}" CI_WATCH_FAKE_HEAD="$S" node "$CW" --hook >"$o" 2>"$e"; RC=$?
+  OUT=$(cat "$o"); ERR=$(cat "$e"); rm -f "$o" "$e"; }
+LAND="/x/ci-watch/scripts/ci-land"
+fx lconflict; runs 1 "98:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_TIP=1111111111111111111111111111111111111111)
+hk_l "$LAND" false $'CONFLICT (content): Merge conflict in a.nix\nci-land: rebase onto origin/main failed; nothing pushed'
+check "land: a rebase conflict wakes NOT_LANDED, never 'landed'" "$RC:$(grep -c '^ci-watch NOT_LANDED: o/r@' <<<"$ERR"):$(grep -c 'landed but' <<<"$ERR")" "2:1:0"
+check "land: ... it quotes the command's last line" "$(grep -c 'Last output: ci-land: rebase onto origin/main failed; nothing pushed' <<<"$ERR")" 1
+check "land: ... it names the remote tip" "$(grep -c 'main on origin is 111111111111, not this sha' <<<"$ERR")" 1
+check "land: ... no report and no runs lookup (nothing to watch)" "$(test -f "$F/out/o--r-$S.json" && echo report || echo none):$(none)" "none:none"
+fx lrunning; runs 1 "99:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_TIP_LAG=999 CI_WATCH_BG_WAIT_S=0.2); hk_l "$LAND" true ""
+check "land: still running in the background, never lands: no report, no output" "$RC:$ERR:$(test -f "$F/out/o--r-$S.json" && echo report || echo none)" "0::none"
+fx lbgland; runs 1 "100:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_TIP_LAG=2 CI_WATCH_BG_WAIT_S=5); hk_l "$LAND" true ""
+check "land: a background push is waited for, then watched GREEN" "$RC:$(grep -c '^ci-watch GREEN: o/r@' <<<"$ERR"):$(cat "$F/tiplag.count")" "2:1:2"
+fx lnoask; runs 1 "101:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_TIP=none); hk_l "git push" false ""
+check "land: the remote cannot be asked: falls back to watching the sha" "$RC:$(grep -c '^ci-watch GREEN: o/r@' <<<"$ERR")" "2:1"
+
 fx hgh; rm -f "$F/repo.json"; hk "git push" "$S"
 check "hook: gh failing after a landed push wakes (exit 2)" "$RC" 2
 check "hook: ... WATCH_FAILED" "$(grep -c '^ci-watch WATCH_FAILED' <<<"$ERR")" 1

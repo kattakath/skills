@@ -54,6 +54,10 @@ The same steps by hand, where the command can't run:
 4. **Green is a one-line FYI.** A `ci-watch GREEN` wake-up needs no action: don't poll,
    don't re-check, just carry on. Mention it only where a landing is being reported anyway.
 
+A push run in the **background** (`run_in_background`) is waited for quietly: once the remote
+tip equals the checkout's sha (up to `CI_WATCH_BG_WAIT_S`, 15 min) it is watched as usual; if it
+never lands, nothing wakes.
+
 The hook fires only for pushes **the agent** runs. A push the user types (`! git push`)
 or makes outside the session is unwatched, and so is a commit only a PR ever ran. Watch it
 by hand (below).
@@ -82,7 +86,8 @@ broken hook. The text starts `ci-watch <STATUS>: <owner/repo>@<sha12> "<subject>
 | `NO_RUNS` | Nothing ran on the commit within the appear window, or every run was skipped | The repo has no `push` trigger for this branch, or every workflow was path-filtered or `if:`-gated out. Tell the user. This is not a pass |
 | `STILL_RUNNING` | A run was still going at the 45-min ceiling | Watch it by hand with the same sha; don't assume either outcome |
 | `QUOTA_EXHAUSTED` | GitHub refused on its REST quota (5,000/h, shared by every `gh` call on the account) or a secondary rate limit, and the reset falls after the 45-min ceiling. The line names the reset time | The watch is NOT broken. Run the resume command it prints once the reset passes. Don't retry before it: every call fails |
-| `WATCH_FAILED` | The push landed, but a GitHub or GitLab lookup failed (network, expired login, a 5xx) | Watch it by hand once `gh` / `glab` works again |
+| `NOT_LANDED` | The command ran, but the remote branch tip is not its sha (`git ls-remote`): a ci-land that died on a rebase conflict or a leak gate, a refused push. The line quotes the command's last output | Read that line; fix and land again. Nothing was watched |
+| `WATCH_FAILED` | The push landed (the remote tip is its sha), but a GitHub or GitLab lookup failed (network, expired login, a 5xx) | Watch it by hand once `gh` / `glab` works again |
 
 **The report has everything the next step needs**, so don't look anything up:
 

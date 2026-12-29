@@ -53,7 +53,8 @@
  *
  * Tunables (env, seconds): CI_WATCH_APPEAR_S 180, CI_WATCH_SETTLE_S 90, CI_WATCH_POLL_S 20,
  * CI_WATCH_CEILING_S 2700 (clamped to 2700), CI_WATCH_JITTER_S 10, CI_WATCH_INDEX_S 60 and
- * CI_WATCH_INDEX_BACKOFF_S 1 (the not-yet-indexed sha retry, below); counts: CI_WATCH_RATE_FLOOR
+ * CI_WATCH_INDEX_BACKOFF_S 1 (the not-yet-indexed sha retry, below), CI_WATCH_BG_WAIT_S 900
+ * (how long a backgrounded push is waited for, below); counts: CI_WATCH_RATE_FLOOR
  * 200, CI_WATCH_MAX_PAGES 3. Each gh/glab call times out at 30 s and a
  * report reads at most 5 failed jobs, so the worst case stays under hooks.json's 3600 s timeout
  * and the script reports STILL_RUNNING instead of being killed silently. Quota sleeps count
@@ -117,6 +118,7 @@ const T = {
   ceiling: Math.min(num("CI_WATCH_CEILING_S", CEILING_MAX_S), CEILING_MAX_S),
   jitter: num("CI_WATCH_JITTER_S", 10),
   index: num("CI_WATCH_INDEX_S", 60),
+  bgWait: num("CI_WATCH_BG_WAIT_S", 900),
   indexBackoff: num("CI_WATCH_INDEX_BACKOFF_S", 1),
 };
 const RATE_FLOOR = num("CI_WATCH_RATE_FLOOR", 200);
@@ -982,7 +984,7 @@ function findPush(cmd, cwd) {
     }
     // ci-land (this plugin's landing command) pushes HEAD to the default branch itself.
     // --dry-run, --help and `worktree` push nothing. A refused run pushes nothing either; the
-    // onBranch check below then finds the sha not on the branch and stays quiet.
+    // remote-tip check in hook() then reports NOT_LANDED (quoting ci-land's last line).
     const bare = String(w[i] || "").replace(/^["']|["']$/g, "");
     if (bare === "ci-land" || bare.endsWith("/ci-land")) {
       let ldir = dir;
@@ -1085,9 +1087,10 @@ function hook() {
   let pushed;
   /** @type {ReturnType<typeof forgeOf>} */
   let fg;
+  let remote = "origin";
   try {
     if (git(["rev-parse", "--is-inside-work-tree"], push.dir) !== "true") return 0;
-    const remote = push.args.filter((a) => !a.startsWith("-"))[0] || "origin";
+    remote = push.args.filter((a) => !a.startsWith("-"))[0] || "origin";
     const url = /[:/]/.test(remote) ? remote : git(["config", "--get", `remote.${remote}.url`], push.dir);
     fg = forgeOf(url);
     if (!fg) return 0;
@@ -1104,6 +1107,49 @@ function hook() {
     rb = fg.forge === "gitlab" ? FORGES.gitlab.repoOf(fg) : FORGES.github.repoOf({ cwd: push.dir });
     if (push.land) spec = { src: "HEAD", dst: rb.branch }; // ci-land always targets the default branch
     if (spec.dst !== rb.branch) return 0; // a feature-branch push
+    // CONFIRM THE LANDING BEFORE CLAIMING IT. The hook keys on the command, so a ci-land run
+    // that died on a rebase conflict (nothing pushed), or a push still running in the
+    // background, used to read as "the push landed but could not be watched". Ask the remote
+    // for the branch tip: only a tip equal to the sha is a landing. Measured 2026-12-29 in
+    // nix-config: two false "landed" wake-ups, one on a conflict, one before the push ran.
+    const tipOf = () => {
+      try {
+        const m = /^([0-9a-f]{40})\s/.exec(git(["ls-remote", remote, `refs/heads/${rb && rb.branch}`], push.dir));
+        return m ? m[1] : "";
+      } catch {
+        return null; // could not ask (offline, auth): keep the old behaviour, watch the sha
+      }
+    };
+    const bg = (/** @type {{ run_in_background?: unknown }} */ (evt.tool_input || {})).run_in_background === true;
+    if (bg) {
+      // Still running: wait quietly until the remote tip is the checkout's sha (ci-land's
+      // HEAD moves when it rebases, so it is re-read), then watch it. Never landed: silent.
+      const until = Date.now() + T.bgWait * 1000;
+      for (;;) {
+        const cur = push.land ? git(["rev-parse", "HEAD^{commit}"], push.dir) : String(pushed);
+        const tip = tipOf();
+        if (tip === null) return 0; // cannot tell; a background push stays unwatched rather than guessed
+        if (tip === cur) {
+          pushed = cur;
+          // The wait comes off the watch's ceiling, so wait + watch stays under hooks.json's
+          // 3600 s timeout (the ceiling's own budget) and STILL_RUNNING still reports in time.
+          T.ceiling = Math.max(0, T.ceiling - (Date.now() - hookStart) / 1000);
+          break;
+        }
+        if (Date.now() >= until) return 0;
+        sleep(T.poll);
+      }
+    } else {
+      const tip = tipOf();
+      if (tip !== null && tip !== pushed) {
+        const said = (String(resp.stderr || "") + "\n" + String(resp.stdout || "")).split("\n").map((l) => l.trim()).filter(Boolean);
+        const last = said.length ? said[said.length - 1].slice(0, 200) : "(no output)";
+        process.stderr.write(
+          `ci-watch NOT_LANDED: ${rb.repo}@${String(pushed).slice(0, 12)} — ${rb.branch} on ${remote} is ${tip ? tip.slice(0, 12) : "missing"}, not this sha, so nothing was watched. Last output: ${last}\n`,
+        );
+        return 2;
+      }
+    }
     const t = { ...rb, sha: fullSha(rb, pushed), since: hookStart - 120_000 };
     if (!FORGES[t.forge].onBranch(t)) return 0; // the push did not land (rejected, or rewritten)
     // One watcher per sha: exclusive create, so a second hook for the same push exits here.

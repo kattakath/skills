@@ -16,6 +16,9 @@
 //   api …/jobs/<id>/logs      -> job-<id>.log (missing = HTTP 404, exit 1)
 //   git rev-parse <rev>       -> $CI_WATCH_FAKE_HEAD (unset = exit 128)
 //   git symbolic-ref …        -> $CI_WATCH_FAKE_BRANCH (default main)
+//   git ls-remote <r> <ref>   -> "<tip>\t<ref>": tip = $CI_WATCH_FAKE_TIP, else $CI_WATCH_FAKE_HEAD
+//                               (landed); "none" = exit 2 (cannot ask). The first
+//                               $CI_WATCH_FAKE_TIP_LAG calls answer an older tip (ffff…).
 //   git rev-parse --is-inside-work-tree -> true, unless $CI_WATCH_FAKE_NOTREPO
 //   git config --get remote.<r>.url     -> $CI_WATCH_FAKE_REMOTE (default a github.com url)
 // `api -i <endpoint>` prints HTTP headers first: X-RateLimit-Remaining/-Reset from
@@ -80,6 +83,18 @@ if (args[0] === "config") {
 if (args[0] === "rev-parse") {
   if (!process.env.CI_WATCH_FAKE_HEAD) process.exit(128);
   process.stdout.write(process.env.CI_WATCH_FAKE_HEAD + "\n");
+  process.exit(0);
+}
+if (args[0] === "ls-remote") {
+  if (process.env.CI_WATCH_FAKE_TIP === "none") process.exit(2);
+  const lf = path.join(dir, "tiplag.count");
+  const n = fs.existsSync(lf) ? Number(fs.readFileSync(lf, "utf8")) : 0;
+  let tip = process.env.CI_WATCH_FAKE_TIP || process.env.CI_WATCH_FAKE_HEAD || "";
+  if (n < Number(process.env.CI_WATCH_FAKE_TIP_LAG || 0)) {
+    fs.writeFileSync(lf, String(n + 1));
+    tip = "f".repeat(40);
+  }
+  process.stdout.write(`${tip}\t${args[2]}\n`);
   process.exit(0);
 }
 if (args[0] === "symbolic-ref") {
