@@ -10,11 +10,9 @@
  *    UNDER NO CIRCUMSTANCES, AMONG WHICH NATIVE GOOGLE DOCS USAGE AND NEVER DOCX ROUTE IS THE CORE."
  *
  *   DENY  .docx / .doc / .odt, always
- *   DENY  .md, unless it is a file a script parses (ALLOWED_MD): applications/<a>/<b>/status.md
- *         and posting.md, base/profile.md, base/application-profile.md, and
- *         claude-desktop/instructions-personal.md (nix-config assembles the Claude Desktop
- *         instructions field from it; operator approved 2026-12-21). cover-letter.md and
- *         research.md are NOT allowed: human documents become native Docs (operator's choice).
+ *   DENY  .md, unless it is a file a script parses: a path pattern in DRIVE_SYNC_ALLOWED_MD
+ *         (below). Human documents become native Docs (operator's choice), so the list names
+ *         only files a program reads; which files those are is the host's fact, not this file's.
  *   ALLOW everything else (.json, .jsonl, job.json, PDFs, …)
  *
  * Branches:
@@ -36,11 +34,21 @@ const fs = require("node:fs");
 const DRIVE = /CloudStorage\/GoogleDrive-|\$\{?JOBSEEK_DRIVE_DIR\}?/;
 const WORD = /\.(docx?|odt)$/i;
 const MD = /\.(md|markdown)$/i;
-const ALLOWED_MD = [
-  /(^|\/)applications\/[^/]+\/[^/]+\/(status|posting)\.md$/,
-  /(^|\/)base\/(application-)?profile\.md$/,
-  /(^|\/)claude-desktop\/instructions-personal\.md$/,
-];
+// The script-parsed Markdown files a host allows in Drive, from the host's environment (CLAUDE.md:
+// a plugin carries no host's fixtures). DRIVE_SYNC_ALLOWED_MD holds path patterns separated by `:`
+// or newlines; `*` matches one path segment, and a pattern matches the END of a path:
+//   DRIVE_SYNC_ALLOWED_MD="applications/*/*/status.md:base/profile.md"
+// A pattern that is not plain path characters ending in .md is ignored (so it can only deny more).
+// Unset or empty: no .md is allowed in Drive, the strict default for every other consumer.
+/** @param {string | undefined} raw @returns {RegExp[]} */
+function allowedMd(raw) {
+  return String(raw || "")
+    .split(/[:\n]/)
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Za-z0-9._ \-/*]+\.md$/.test(s) && !s.split("/").includes(".."))
+    .map((s) => new RegExp(`(^|/)${s.split("*").map((x) => x.replace(/[.\-/ ]/g, "\\$&")).join("[^/]+")}$`));
+}
+const ALLOWED_MD = allowedMd(process.env.DRIVE_SYNC_ALLOWED_MD);
 const ROUTE =
   "A human-read document in Drive is a native Google Doc: Kattakath Workspace drive_create_file with textContent " +
   "(the Markdown) and contentMimeType text/markdown. Never a .docx, never a loose .md in the Drive folder. " +
@@ -58,7 +66,7 @@ function pathReason(p, inDrive) {
   if (!inDrive) return null;
   if (WORD.test(f)) return `drive-sync-guard: ${f} is a Word/ODF file in the Google Drive folder, refused. ${ROUTE}`;
   if (MD.test(f) && !ALLOWED_MD.some((re) => re.test(f))) {
-    return `drive-sync-guard: ${f} is a human-read Markdown file in the Google Drive folder, refused (only the script-parsed status.md, posting.md, base/profile.md, base/application-profile.md and claude-desktop/instructions-personal.md may be written). ${ROUTE}`;
+    return `drive-sync-guard: ${f} is a human-read Markdown file in the Google Drive folder, refused (only a script-parsed file named in DRIVE_SYNC_ALLOWED_MD may be written; ${ALLOWED_MD.length} pattern(s) set). ${ROUTE}`;
   }
   return null;
 }
@@ -134,4 +142,4 @@ if (require.main === module) {
   }
   process.exit(0);
 }
-module.exports = { classify, targets, ALLOWED_MD };
+module.exports = { classify, targets, ALLOWED_MD, allowedMd };

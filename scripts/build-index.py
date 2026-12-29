@@ -30,6 +30,7 @@ SHARED = ("description", "keywords", "homepage", "author", "license")
 # plus the source, byte for byte), written here and checked by --check. Edit the source only.
 DERIVED = {
     "plugins/canon-review/skills/canon-review/scripts/gitleaks-resolve.sh": "plugins/ci-watch/scripts/gitleaks-resolve.sh",
+    "plugins/canon-review/skills/canon-review/scripts/lit-scan.sh": "plugins/ci-watch/scripts/lit-scan.sh",
 }
 
 

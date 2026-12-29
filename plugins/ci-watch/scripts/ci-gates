@@ -84,17 +84,19 @@ gl_resolve "${XDG_CACHE_HOME:-$HOME/.cache}/ci-land/bin" ||
 pat=
 nolist=0 npat=0
 if [ "$literals" = 1 ]; then
-  lit=${CI_LAND_LITERALS:-${XDG_CONFIG_HOME:-$HOME/.config}/ci-land/literals}
-  [ -r "$lit" ] || die 3 "no readable literal-pattern list at $lit; set CI_LAND_LITERALS or create that file (see --help)"
+  # The ONE literal scan (lit-scan.sh), shared with canon-review through a generated copy.
+  # shellcheck source=lit-scan.sh
+  . "$(cd "$(dirname "$0")" && pwd)/lit-scan.sh" || die 3 "cannot load lit-scan.sh"
+  lit=$(lit_path)
   pat=$(mktemp) || die 3 "mktemp failed"
   trap 'rm -f "$pat"' EXIT
-  grep -v -E '^[[:space:]]*(#|$)' "$lit" >"$pat" 2>/dev/null
-  npat=$(grep -c '' "$pat")
-  if [ "$npat" -eq 0 ]; then
-    grep -qx '# ci-land: no literal patterns' "$lit" 2>/dev/null ||
-      die 3 "the literal-pattern list has no patterns; add them, or mark it with the line '# ci-land: no literal patterns'"
-    nolist=1
-  fi
+  lit_load "$lit" "$pat"
+  case $? in
+    0) npat=$LIT_NPAT ;;
+    1) nolist=1 ;;
+    2) die 3 "no readable literal-pattern list at $lit; set CI_LAND_LITERALS or create that file (see --help)" ;;
+    *) die 3 "the literal-pattern list has no patterns; add them, or mark it with the line '# ci-land: no literal patterns'" ;;
+  esac
 fi
 
 if [ "$literals" = 0 ]; then
@@ -120,23 +122,13 @@ n=$(git rev-list --count "${range[@]}" 2>/dev/null) ||
 gl git --log-opts="$desc" --redact --no-banner >&2 || die 3 "gitleaks found something (or failed) in '$desc'"
 
 if [ "$literals" = 1 ] && [ "$nolist" = 0 ]; then
-  hits() { # counts matching lines on stdin; exit 2+ from grep (a bad pattern) refuses
-    local c rc
-    c=$(grep -c -i -E -f "$pat" 2>/dev/null)
-    rc=$?
-    [ "$rc" -le 1 ] || die 3 "the literal patterns did not run (grep exit $rc)"
-    printf '%s\n' "${c:-0}"
-  }
-  # The added lines of EVERY commit (git log -p), not the net diff: the whole history is pushed,
-  # and `git diff` cannot take a range like `<sha> --not --remotes`. Plain `git log -p` prints
-  # nothing for a merge, so --remerge-diff (git 2.36+; older git fails closed) adds the lines a
-  # merge's own resolution introduced. A binary-only commit prints no '+' lines, so grep exits 1;
-  # under pipefail that must read as 0 matches, not a failure. Any git failure or grep exit >= 2
-  # still refuses. hits() has already said why when it exits 3; any other failure is git's.
-  d=$(git log -p --remerge-diff --no-ext-diff --no-color --format= "${range[@]}" | { grep '^+' || [ $? -eq 1 ]; } | hits) ||
-    { [ $? -eq 3 ] && exit 3; die 3 "could not read the added lines of '$desc'"; }
-  m=$(git log --format=%B "${range[@]}" | hits) ||
-    { [ $? -eq 3 ] && exit 3; die 3 "could not read the commit messages of '$desc'"; }
+  # lit-scan.sh's lit_count: every commit's added lines (merge resolutions included) and messages.
+  counts=$(lit_count "$pat" . "${range[@]}")
+  case $? in
+    0) read -r d m <<<"$counts" ;;
+    2) die 3 "the literal patterns did not run (grep exit 2)" ;;
+    *) die 3 "could not read the added lines or commit messages of '$desc'" ;;
+  esac
   [ "$d" -eq 0 ] && [ "$m" -eq 0 ] ||
     die 3 "client literals matched: $d added line(s), $m commit-message line(s)"
 fi

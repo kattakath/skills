@@ -5,7 +5,10 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { classify, targets } = require("../scripts/drive-sync-guard.js");
+// A host's allowed list, set before the guard loads (it reads the env once): the fixture layout.
+const ALLOW = "applications/*/*/status.md:applications/*/*/posting.md:base/profile.md:base/application-profile.md:claude-desktop/instructions-personal.md";
+process.env.DRIVE_SYNC_ALLOWED_MD = ALLOW;
+const { classify, targets, allowedMd } = require("../scripts/drive-sync-guard.js");
 
 const SCRIPT = path.join(__dirname, "..", "scripts", "drive-sync-guard.js");
 const D = "/Users/u/Library/CloudStorage/GoogleDrive-a@b.c/My Drive/jobseek";
@@ -110,4 +113,21 @@ test("hooks.json: the Bash if: rules cover every command the guard denies", () =
     assert.match(classify("Bash", { command: c }) || "", /refused/, c);
     assert.ok(subs.some((s) => c.includes(s)), `no if: rule covers a denied command: ${c}`);
   }
+});
+
+test("DRIVE_SYNC_ALLOWED_MD: the host's list, strict when unset, bad patterns ignored", () => {
+  const md = (env, f) => {
+    const r = spawnSync(process.execPath, [SCRIPT], {
+      input: JSON.stringify({ tool_name: "Write", tool_input: { file_path: f } }),
+      encoding: "utf8",
+      env: { ...process.env, DRIVE_SYNC_ALLOWED_MD: env },
+    });
+    return /"deny"/.test(r.stdout) ? "deny" : "allow";
+  };
+  const status = `${D}/applications/acme/eng/status.md`;
+  assert.equal(md(ALLOW, status), "allow");
+  assert.equal(md("", status), "deny", "unset: no .md passes in Drive");
+  assert.equal(md("applications/*/status.md", status), "deny", "* is one segment, not many");
+  assert.equal(allowedMd("a/(.*)/b.md:../x.md:notes.txt:base/profile.md").length, 1, "regex, .. and non-.md patterns are dropped");
+  assert.ok(!allowedMd("base/profile.md")[0].test("base/profileXmd"), "a dot in a pattern is literal");
 });

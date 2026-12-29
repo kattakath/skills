@@ -115,6 +115,21 @@ check "scan: gitleaks exit 42 (a leak) is found" "$(scan /none 42)" "found skipp
 check "scan: gitleaks exit 1 (an error) is failed, not found" "$(scan /none 1)" "failed skipped"
 check "scan: a planted literal is found" "$(scan "$SO/lits" 0)" "clean found"
 check "scan: a broken pattern is failed, not 'not reachable'" "$(scan "$SO/badre" 0)" "clean failed"
+printf '# ci-land: no literal patterns\n' >"$SO/marked"; printf '# a comment, no patterns\n' >"$SO/unmarked"
+check "scan: a list marked as having no patterns is skipped" "$(scan "$SO/marked" 0)" "clean skipped"
+check "scan: an empty list with no marker is failed, never a pass" "$(scan "$SO/unmarked" 0)" "clean failed"
+# A literal that only a merge's own conflict resolution adds: plain `git log -p` prints no diff
+# for a merge, so only lit-scan.sh's --remerge-diff sees it (the gap d3a-04 closed).
+MR="$T/merge"; git init -q "$MR"; g() { git -C "$MR" -c user.email=t@t -c user.name=t "$@"; }
+printf 'base\n' >"$MR/f"; g add -A; g commit -q -m base; base=$(g rev-parse HEAD)
+g checkout -q -b side; printf 'side\n' >"$MR/f"; g commit -q -am side
+g checkout -q -; printf 'main\n' >"$MR/f"; g commit -q -am main
+g merge -q side >/dev/null 2>&1; printf 'resolved acme-secret-client\n' >"$MR/f"; g commit -q -am merged
+g update-ref refs/remotes/origin/main HEAD; g symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+printf '[{"repo": "o/m", "branch": "main", "dir": "%s", "commits": [{"sha": "%s", "subject": "merged"}, {"sha": "%s", "subject": "main"}]}]' \
+  "$MR" "$(g rev-parse HEAD)" "$base" >"$SO/commits.json"
+check "scan: a literal added only by a merge resolution is found" "$(scan "$SO/lits" 0)" "clean found"
+check "scan: lit-scan.sh matches ci-watch's source" "$(tail -n +2 "$H/scripts/lit-scan.sh" | cmp -s - "$H/../../../ci-watch/scripts/lit-scan.sh" && echo same)" "same"
 seq 1 30 | sed 's/^/line /' >"$SO/repo/b.txt"
 printf 'after the cut\n' >"$SO/repo/c.txt"
 git -C "$SO/repo" add -A && git -C "$SO/repo" -c user.email=t@t -c user.name=t commit -q -m "add b"

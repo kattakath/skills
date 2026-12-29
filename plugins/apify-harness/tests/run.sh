@@ -13,4 +13,7 @@ echo "tests=$tests"
 [ "$tests" -ge 138 ] || { echo "expected >= 138 cases, found $tests" >&2; exit 1; }
 
 (cd "$here" && "$py" -m unittest -q test_guard)
+# Every cited exit code agrees with the one table (skills/refresh/SKILL.md, mirroring the core).
+"$py" -I "$here/exit-codes.py" --self-test
+"$py" -I "$here/exit-codes.py"
 echo "apify-harness: all hook cases passed"
