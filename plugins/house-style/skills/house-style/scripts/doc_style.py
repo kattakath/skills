@@ -617,10 +617,6 @@ def main():
                 revision = val
     if revision and chunk is None:
         sys.exit("doc_style: --revision goes with --chunk K")
-    if len(args) == 3 and args[1] == "--heading-colors":
-        sys.stderr.write("doc_style: --heading-colors is ignored since 2.10.0: headings always take the benchmark profile "
-                         "(H1/H2 primary blue; operator ruling 2026-12-23)\n")
-        args = args[:1]
     if len(args) != 1:
         sys.exit(usage)
     raw = json.load(sys.stdin if args[0] == "-" else open(args[0], encoding="utf-8"))

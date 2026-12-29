@@ -24,7 +24,8 @@
  *         (an empty native Doc, Sheet, Slides or folder); any other text content type
  *
  * G4, the root deny (operator, 2026-12-23): with the plugin's `drive_inbox` setting configured
- * (/config; Claude Code exports it as CLAUDE_PLUGIN_OPTION_DRIVE_INBOX), a create that names no
+ * (README § Settings are per installed copy: `/plugin configure`; Claude Code exports it to hooks
+ * as CLAUDE_PLUGIN_OPTION_DRIVE_INBOX), a create that names no
  * folder, a blank one or `root` would land loose at the top level of My Drive, so it is DENIED,
  * and the reason names the inbox id to retry with. Any parent value that is blank or `root`
  * denies, even beside a real one. Unset or blank setting: G4 is off (other installs keep the

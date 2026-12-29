@@ -55,12 +55,14 @@ evidence row for them (`references/evidence.md` § Operator additions).
      HARD CONCEPT metaphor map, every accent tied to a cast concept, so it is no ornament.
    - d. **Interview Cut** writes the lid. Gate `cut`.
 3. **Builder:** `note-gate.js fill note-spec.json skin.json map.svg hooks.json peg.json cut.json > page.html`,
-   publishes it as a private artifact, runs `assets/note-probe.js`. Gate `dom`.
+   publishes it as a private artifact, runs `assets/note-probe.js`. Gate `dom probe.json note-spec.json`
+   (every spec source url linked).
 4. In parallel: the **Critic** (gate `render`), the **Cold Reader** (gate `quiz`), and the
    **Planner** re-reading the causal chain on the page.
 5. **Fix loop:** a failure goes only to the role that owns it. A quiz failure names it: route by the `[owner: …]` on its line, never by guess. At most 2 rounds, then the
    failures go to the reader as click-to-select options. A passing page ships unchanged.
-6. **Art Director:** `ledger skin.json ledger.json page.html` (drift), then appends the row.
+6. **Art Director:** `ledger skin.json ledger.json page.html note-spec.json row.json` (drift and the
+   row it will append), then appends the row (`note-art-director.md` § the ledger).
 7. **Retrieval Coach** creates the revisits at about 1 day, 1 week and 1 month as Google
    Tasks through the Kattakath Workspace connector, each linking the artifact.
 8. **The reader** (a human step, not a role) votes keep or retire on the look. The vote

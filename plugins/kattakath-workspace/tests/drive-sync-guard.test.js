@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 // A host's allowed list, set before the guard loads (it reads the env once): the fixture layout.
-const ALLOW = "applications/*/*/status.md:applications/*/*/posting.md:base/profile.md:base/application-profile.md:claude-desktop/instructions-personal.md";
+// A synthetic layout: what matters is the pattern grammar, not any host's real paths.
+const ALLOW = "projects/*/*/status.md:projects/*/*/posting.md:base/profile.md:base/application-profile.md:tool/instructions.md";
 process.env.DRIVE_SYNC_ALLOWED_MD = ALLOW;
 const { classify, targets, allowedMd } = require("../scripts/drive-sync-guard.js");
 
@@ -16,7 +17,7 @@ const deny = (tool, input) => assert.match(classify(tool, input) || "", /refused
 const allow = (tool, input) => assert.equal(classify(tool, input), null, `${tool} ${JSON.stringify(input)}`);
 
 test("G2: Word/ODF files in Drive are always denied, through every file tool", () => {
-  deny("Write", { file_path: `${D}/applications/acme/eng/cover-letter.docx` });
+  deny("Write", { file_path: `${D}/projects/acme/eng/cover-letter.docx` });
   deny("Edit", { file_path: `${D}/x.doc` });
   deny("mcp__plugin_desktop-commander_desktop-commander__write_file", { path: `${D}/x.odt` });
   deny("mcp__plugin_desktop-commander_desktop-commander__move_file", { source: "/tmp/a.docx", destination: `${D}/a.docx` });
@@ -24,39 +25,39 @@ test("G2: Word/ODF files in Drive are always denied, through every file tool", (
 });
 
 test("G2: human .md is denied; only the script-parsed files pass", () => {
-  deny("Write", { file_path: `${D}/applications/acme/eng/cover-letter.md` });
-  deny("Write", { file_path: `${D}/applications/acme/eng/research.md` });
+  deny("Write", { file_path: `${D}/projects/acme/eng/cover-letter.md` });
+  deny("Write", { file_path: `${D}/projects/acme/eng/research.md` });
   deny("Write", { file_path: `${D}/notes.md` });
-  allow("Write", { file_path: `${D}/applications/acme/eng/status.md` });
-  allow("Edit", { file_path: `${D}/applications/acme/eng/posting.md` });
+  allow("Write", { file_path: `${D}/projects/acme/eng/status.md` });
+  allow("Edit", { file_path: `${D}/projects/acme/eng/posting.md` });
   allow("Write", { file_path: `${D}/base/profile.md` });
   allow("Write", { file_path: `${D}/base/application-profile.md` });
   // The Claude Desktop personal half: a script assembles the Desktop field from it (2026-12-21).
-  allow("Edit", { file_path: `${D}/Machine Config/claude-desktop/instructions-personal.md` });
+  allow("Edit", { file_path: `${D}/Machine Config/tool/instructions.md` });
   deny("Write", { file_path: `${D}/Machine Config/claude-desktop/notes.md` });
-  deny("Write", { file_path: `${D}/Machine Config/claude-desktop/instructions-personal.md.bak.md` });
-  deny("Write", { file_path: `${D}/applications/acme/status.md` }); // wrong depth
+  deny("Write", { file_path: `${D}/Machine Config/tool/instructions.md.bak.md` });
+  deny("Write", { file_path: `${D}/projects/acme/status.md` }); // wrong depth
 });
 
 test("G2: data files and anything outside Drive pass", () => {
-  for (const f of ["job.json", "applications/a/b/job.json", "evidence/approved.jsonl", "cv.pdf"]) allow("Write", { file_path: `${D}/${f}` });
+  for (const f of ["job.json", "projects/a/b/job.json", "evidence/approved.jsonl", "cv.pdf"]) allow("Write", { file_path: `${D}/${f}` });
   allow("Write", { file_path: "/Users/u/Developer/repo/README.md" });
   allow("Write", { file_path: "/tmp/out.docx" });
 });
 
 test("G3: Bash writes of documents into Drive are denied", () => {
-  deny("Bash", { command: `pandoc in.md -o "${D}/applications/a/b/cover-letter.docx"` });
-  deny("Bash", { command: `cat draft > "$JOBSEEK_DRIVE_DIR/applications/a/b/research.md"` });
+  deny("Bash", { command: `pandoc in.md -o "${D}/projects/a/b/cover-letter.docx"` });
+  deny("Bash", { command: `cat draft > "$JOBSEEK_DRIVE_DIR/projects/a/b/research.md"` });
   deny("Bash", { command: `echo hi | tee \${JOBSEEK_DRIVE_DIR}/notes.md` });
-  deny("Bash", { command: `cp /tmp/letter.docx "${D}/applications/a/b/"letter.docx` });
-  deny("Bash", { command: `cd "$JOBSEEK_DRIVE_DIR/applications/a/b" && cat > cover-letter.md` });
+  deny("Bash", { command: `cp /tmp/letter.docx "${D}/projects/a/b/"letter.docx` });
+  deny("Bash", { command: `cd "$JOBSEEK_DRIVE_DIR/projects/a/b" && cat > cover-letter.md` });
 });
 
 test("G3: reads, allowed files and commands that never name Drive pass", () => {
-  allow("Bash", { command: `cat "${D}/applications/a/b/cover-letter.md"` });
+  allow("Bash", { command: `cat "${D}/projects/a/b/cover-letter.md"` });
   allow("Bash", { command: `cat "${D}/x.md" > /tmp/copy.md` });
-  allow("Bash", { command: `echo '{}' > "$JOBSEEK_DRIVE_DIR/applications/a/b/job.json"` });
-  allow("Bash", { command: `printf 'x' > "$JOBSEEK_DRIVE_DIR/applications/a/b/status.md"` });
+  allow("Bash", { command: `echo '{}' > "$JOBSEEK_DRIVE_DIR/projects/a/b/job.json"` });
+  allow("Bash", { command: `printf 'x' > "$JOBSEEK_DRIVE_DIR/projects/a/b/status.md"` });
   allow("Bash", { command: "pandoc a.md -o /tmp/a.docx" });
   allow("Bash", { command: `ls "${D}" 2>/dev/null` });
 });
@@ -124,10 +125,10 @@ test("DRIVE_SYNC_ALLOWED_MD: the host's list, strict when unset, bad patterns ig
     });
     return /"deny"/.test(r.stdout) ? "deny" : "allow";
   };
-  const status = `${D}/applications/acme/eng/status.md`;
+  const status = `${D}/projects/acme/eng/status.md`;
   assert.equal(md(ALLOW, status), "allow");
   assert.equal(md("", status), "deny", "unset: no .md passes in Drive");
-  assert.equal(md("applications/*/status.md", status), "deny", "* is one segment, not many");
+  assert.equal(md("projects/*/status.md", status), "deny", "* is one segment, not many");
   assert.equal(allowedMd("a/(.*)/b.md:../x.md:notes.txt:base/profile.md").length, 1, "regex, .. and non-.md patterns are dropped");
   assert.ok(!allowedMd("base/profile.md")[0].test("base/profileXmd"), "a dot in a pattern is literal");
 });

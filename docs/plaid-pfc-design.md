@@ -1,6 +1,6 @@
 # Design: `plaid-pfc` — a generic transaction-category plugin
 
-Status: **accepted** (2026-11-01). Phase 0 done; phase 1 in #141. See § Decisions and spike results.
+Status: **accepted** (2026-11-01). Phase 0 done; phase 1 landed in #141 (merged 2026-11-01). See § Decisions and spike results.
 
 ## Decisions and spike results (2026-11-01)
 

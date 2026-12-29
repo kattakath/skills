@@ -16,7 +16,7 @@ description: >-
 # House style: native Google Docs and PDF from one Markdown source
 
 The style is data. `typst/local/house-style/1.0.0/style.json` holds the fonts (`font`,
-`text_font`, `mono`), five colour roles and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
+`text_font`, `mono`), the colour roles (`style.json` lists them) and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
 `scripts/doc_md.py` prepares the Markdown a Google Doc is imported from, and
 `scripts/doc_style.py` styles the imported Doc to `gdoc`. Do not restate the style in a prompt and do not build a PDF another
 way.
@@ -85,13 +85,13 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
 - **Where 78 comes from (calibration, 2026-12-22):** a test Doc of column rulers and every
   glyph, styled as below, exported as PDF (`drive_download_file_content`, `exportMimeType
   application/pdf`) and read with pdfminer (as `font_probe.py` does). The styled code block
-  is JetBrains Mono at 9 pt (5.4 pt advance) and fits **82 columns**; 84 wrap. All 17 glyphs
+  is JetBrains Mono at 9 pt (its advance: `diagram-spec.json` `glyphs_evidence`) and fits **82 columns**; 84 wrap. All 17 glyphs
   come from JetBrains Mono itself, so the borders line up. The unstyled import (Roboto Mono)
   also fit 82, so the width holds even if the styling step is missed. 78 keeps a 4-column
   margin. Repeat the calibration if Google changes the code-block font or size, then change
   the spec. Since 2.11.0 the styled code is the calibrated setting again (JetBrains Mono 400,
   9 pt; 2.10's 8 pt bold is gone). Re-measured 2026-12-23 on the PDF export: a 78-column
-  line (79 glyphs with its trailing one) spans 426.6 pt, 5.4 pt a column, every glyph one
+  line (79 glyphs with its trailing one) spans 426.6 pt, one advance a column, every glyph one
   width; on screen in Chrome (the Doc set pageless) the borders line up. **The Docs Android app reflows a code block to the
   phone's width**, so a 78-column diagram wraps there (measured on the `pixel` emulator);
   no Markdown or style setting prevents it.
@@ -143,8 +143,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
        1 for the page mode, about 2 per heading, 4 per table, 1 per link, inline-code or
        bold span. Measured on a
        230-paragraph Doc: 329 requests / 101 KB per-range, 79 / 22 KB coalesced.
-     stderr ends `N chunk(s)`: the batch cut, in order, into calls of at most 14 KB
-     (`CHUNK_BYTES`; 3.0.0).
+     stderr ends `N chunk(s)`: the batch cut, in order, into calls of at most
+     `CHUNK_BYTES` (doc_style.py; 3.0.0).
   3. **For K = 1 … N:** `python3 -I scripts/doc_style.py doc.json --chunk K` (K > 1 adds
      `--revision <requiredRevisionId from chunk K-1's reply>`), then `docs_update_doc` with
      exactly what it printed (`documentId`, `requests`, `writeControl`). Chunk 1 carries the
@@ -229,8 +229,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
     prose size (the benchmark has none, so this is a choice).
   - **A details table** (doc_md's: an empty first row) tints its label column, not the
     header row, as the benchmark's does. The empty first row stays.
-  - **`--heading-colors` is ignored** since 2.10.0, with a note on stderr: headings always
-    take the benchmark blue (operator ruling 2026-12-23). The 2.8 `categories` palette is gone.
+  - **`--heading-colors` is gone:** a usage error since 4.0.0 (a no-op from 2.10.0): headings
+    always take the benchmark blue (operator ruling 2026-12-23). The 2.8 `categories` palette is gone.
   - **Not modelled, on purpose:** the benchmark's one-off variants (`spaceAbove` 10 on 21 of
     its paragraphs, one non-bold header cell), fixed column widths, HEADING_4–6. `--check`
     on the benchmark itself therefore reports them.

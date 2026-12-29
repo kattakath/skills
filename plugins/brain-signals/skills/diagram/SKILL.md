@@ -13,11 +13,8 @@ glyph set and each surface's width. `scripts/diagram.js` enforces it:
 
     printf 'graph TD\n  A["Start"] --> B["Process"] --> C["End"]\n' | node scripts/diagram.js --surface terminal
 
-| Surface | Max columns | Evidence (in the spec) |
-|---|---|---|
-| `terminal` | 80 | the output style's budget |
-| `doc` | 78 | a Google Doc code block fits 82 (measured 2026-12-22), minus a 4-column margin |
-| `pdf` | 97 | house-style's Typst page: 468 pt / 4.8 pt per JetBrains Mono column (measured) |
+The surfaces are `terminal`, `doc` (a Google Doc) and `pdf`. Each one's max columns, and the
+measurement behind it, live only in `diagram-spec.json` → `surfaces`; `diagram.js` reads them there.
 
 - **Exit 0**: stdout is the diagram, trailing spaces trimmed. Show it as is.
 - **Exit 1**: stderr lists every failure, then the rendering. Fix the SOURCE and rerun:

@@ -253,7 +253,7 @@ function gateQuiz(cr, page) {
   // A claim beyond its source is the error that mattered on every cold read of the first real
   // note (2, 2, 1, 0): always a failure. An undefined term fails only when a quiz answer needs
   // it ({"term", "needed_for": [quiz index]}); any other term is advice for the page's open
-  // list, because a fresh reader always finds more (12, 4, 7 on three reads of one page).
+  // list, because a fresh reader always finds more (measured: README.md's /note evidence table).
   for (const c of cr.claims_beyond_source || []) p.push(`claim beyond its source: ${typeof c === 'string' ? c : `${c.claim} (${c.source})`}${tagOf(c)}`);
   for (const t of cr.undefined_terms || []) {
     const need = typeof t === 'object' && t ? (t.needed_for || []) : [];

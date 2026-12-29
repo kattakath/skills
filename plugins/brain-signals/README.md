@@ -6,7 +6,7 @@ An answer-shape kit: verdict first, then layered detail, easy to scan, with real
 |---|---|
 | Output style `brain-signals:Brain Signals` | The shape itself. Select it with `/config`, or with `"outputStyle": "brain-signals:Brain Signals"` in settings. |
 | `/explain`, `/compare`, `/map`, `/zoom`, `/why`, `/tldr`, `/diagram` | The same shape, one command per kind of question. |
-| `skills/diagram/diagram-spec.json` + `scripts/diagram.js` | **The fleet's one diagram spec** (mermaid-ascii flags, the 17 measured glyphs, max columns per surface: terminal 80, Google Doc 78, PDF 97) and the command that renders with it and fails on width, a glyph outside the set, or a **corrupted label**. house-style's Doc gate reads its limits from this file at run time. |
+| `skills/diagram/diagram-spec.json` + `scripts/diagram.js` | **The fleet's one diagram spec** (mermaid-ascii flags, the 17 measured glyphs, max columns per surface, each with its evidence) and the command that renders with it and fails on width, a glyph outside the set, or a **corrupted label**. house-style's Doc gate reads its limits from this file at run time. |
 | `cartographer` agent | A read-only architecture explainer that draws ASCII diagrams. |
 | `/note` + 8 `note-*` agents | Turns a source into one stepped explainer page (a private claude.ai artifact) that a reader can remember: a fixed shell (`skills/note/assets/note-shell.html`) with a new skin per note, tracked in a style ledger. Each role owns a gate in `skills/note/scripts/note-gate.js` (spec, ledger, hooks, peg, cut, dom, render, quiz). Evidence and rejected designs: `skills/note/references/evidence.md`. |
 | `/task` | Goal-locked execution: an approved contract, a frozen todo list, and a parking lot for anything off-plan. |

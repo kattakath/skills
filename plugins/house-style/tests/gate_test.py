@@ -444,7 +444,7 @@ check(r.returncode == 0 and r2.returncode == 1 and "documentMode is PAGELESS, pr
       "--check: the page mode is enforced (a PAGES Doc fails the PAGELESS default, and the reverse)")
 check(style_run("--page-mode", "WIDE", str(IMPORT)).returncode != 0, "--page-mode: an unknown mode is refused")
 r = style_run(str(IMPORT), "--heading-colors", str(FIX / "pass.md"))
-check(r.returncode == 0 and "ignored" in r.stderr and flat(r.stdout) == reqs, "--heading-colors: ignored with a note (operator: always benchmark blue)")
+check(r.returncode != 0 and "usage:" in r.stderr and not r.stdout, "--heading-colors: a usage error since 4.0.0 (retired; operator: always benchmark blue)")
 
 # markers fixture: each code block's first line (after the fontless U+E907 run) is styled
 r = style_run(str(MARKERS))

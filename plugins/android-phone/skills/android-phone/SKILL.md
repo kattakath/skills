@@ -147,7 +147,7 @@ Escrcpy and scrcpy traps, logged in `references/issues.md` (measured 2026-12-23)
 - **`--display-ime-policy` breaks plain mirroring** (exit 1): it needs a virtual display (M4).
 - **Quitting leaves mirrors running**, so a relaunch doubles them (E2).
 - **Settings follow the adb id;** an `ip:port` id goes stale when the port moves (E3).
-- **No window or a blank mirror:** wake the phone and use `--keep-active` (M1). A black PIN
+- **No window or a blank mirror:** wake the phone (`mirror` already adds `--keep-active`; M1). A black PIN
   page needs an unlock on the device (M2).
 - **h265 + audio exits 139 on the Samsung:** use h264 (M3).
 

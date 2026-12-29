@@ -305,9 +305,8 @@ const RULES = [
       };
       // The one carve-out (operator, 2026-11-29, for agentic-jobseek's unattended weekly run):
       // drive_create_file stays silent when EVERY parent is a string that EXACTLY equals an id in
-      // $KATTAKATH_WS_TRUSTED_PARENTS (comma-separated; the caller's own run environment sets it,
-      // e.g. agentic-jobseek's weekly-strategy.sh, which exports it and fails preflight if unset;
-      // the launchd agent that starts that run passes no environment). Unset or
+      // $KATTAKATH_WS_TRUSTED_PARENTS (comma-separated; who sets it: README § The write guard,
+      // "C10's one carve-out"). Unset or
       // empty means no carve-out; one untrusted or non-string parent still asks. native-doc-guard
       // still denies a .docx or base64 document whatever the folder.
       // The inbox (operator, 2026-12-23): the plugin's `drive_inbox` setting

@@ -222,7 +222,7 @@ sessions; local Claude Code can use this plugin's `.mcp.json`. Connect once, the
 `kattakath/nix-config` (`infra/cloudflare/mcp-portals.nix`): the operator's own portal, not
 one this plugin can stand up for another account.
 
-`KATTAKATH_WS_TRUSTED_PARENTS` (set by the caller's own run environment, e.g. agentic-jobseek's `weekly-strategy.sh`) and the `drive_inbox` setting are the only folder carve-outs in
+`KATTAKATH_WS_TRUSTED_PARENTS` (who sets it: § The write guard, "C10's one carve-out") and the `drive_inbox` setting are the only folder carve-outs in
 the write guard (`scripts/write-guard.js`). Both unset or empty, every create or copy into a
 folder asks. With `drive_inbox` set, a create with no folder is denied (G4).
 

@@ -34,6 +34,8 @@ const USER_TOKEN = /\buser_token\b/;
  * its layout-shift and Tab-reach benchmark. Operator's choice, 2026-12-22. Write/Edit only:
  * shell commands and MCP inputs are judged as before.
  */
+// Any repo's packages/opera-pinboard-check.mjs, on purpose: the canary lives in nix-config, but its
+// checkout path differs per machine, and the exemption covers only writing that one file name.
 const CANARY = /\/packages\/opera-pinboard-check\.mjs$/;
 const SAFE_READERS = new Set(["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "cat", "less", "head", "tail", "wc", "ls", "diff", "glab"]);
 const LAST_TARGET = new Set(["cp", "mv", "install", "rsync", "ditto", "ln"]);

@@ -50,10 +50,10 @@ keeping a copy.
   | Measure | Value |
   |---|---|
   | Font as imported | Roboto Mono, which has **no box glyphs**: on screen the fallback `─` is wider than a letter, so boxes break |
-  | Font after `doc_style.py` | **JetBrains Mono 400**, 9 pt (5.4 pt advance), `lineSpacing` 100 |
+  | Font after `doc_style.py` | **JetBrains Mono 400**, 9 pt (its measured advance: brain-signals' `diagram-spec.json`), `lineSpacing` 100 |
   | Columns before a wrap | **82** fit, 84 wrap (styled and unstyled alike) → the doc width **78** (4-column margin), kept in brain-signals' `diagram-spec.json` |
   | `─│┌┐└┘├┤┬┴┼▼▲►◄→←` | all drawn by JetBrains Mono itself: aligned, solid boxes |
-  | A "None" label above every code block | Docs' language chip; shown for no tag, `text`, `plaintext`, `console`, `mermaid`, `txt`, `plain` and `nohighlight` alike, so Markdown cannot remove it; nor can the API (no language field, and deleting the `U+E907` marker is refused), so it stays (operator, 2026-12-24) |
+  | A "None" label above every code block | Docs' language chip. Neither Markdown nor the API can remove it, so it stays (operator, 2026-12-24); the tags tried and the API finding are in SKILL.md |
 
   A Doc that shipped with broken diagrams had been drawn to the terminal's 80 columns with
   no check at all, which is why the gate exists.
@@ -73,7 +73,7 @@ keeping a copy.
   a gap (the API cannot insert the field).
 - **The batch comes in chunks** (3.0.0, 2026-12-23): the 2.12 showcase's batch was 39 KB,
   sent by hand in three calls, and a re-read halfway through classified 0 code paragraphs.
-  `doc_style.py` now cuts the batch itself (≤ 14 KB a call, all from the one pre-style read)
+  `doc_style.py` now cuts the batch itself (at most `CHUNK_BYTES` a call, all from the one pre-style read)
   and `--chunk K --revision <last reply's>` prints each call ready to send; chunk K > 1
   without a revision is refused. The stdout shape changed (`chunks`, not `requests`), hence
   the major version.
@@ -90,12 +90,13 @@ keeping a copy.
   rules only, because the Docs app's dark theme flattens a light-blue `tint` fill to near
   black and draws every border colour as the same light grey (measured on an emulator).
 - **Two traps it encodes:** Docs opens every code block's first paragraph with a fontless
-  `U+E907` marker run (2.8.1 counted it and skipped every first line), and closes the block
-  with one at the start of the next paragraph, even a heading (2.12.2), and an unset field
+  `U+E907` marker run (2.8.1 counted it and skipped every first line), and closes it with
+  another (SKILL.md, "The closing marker leads the NEXT paragraph"), and an unset field
   falls back to the import's named styles, which differ from the benchmark's (grey H3, 20 pt
   above H1), so every value is sent explicitly. `doc_check.py` reads text, not styles.
 - **Retired:** the 2.8 `--heading-colors` map and its `categories` palette (operator ruling
-  2026-12-23: headings always take the benchmark blue). The flag is ignored with a note.
+  2026-12-23: headings always take the benchmark blue). Since 4.0.0 passing the flag is a
+  usage error; it had been an ignored no-op since 2.10.0.
 - **The PDF** embeds three Google Sans cuts and two JetBrains Mono cuts as CID TrueType and
   nothing else; every diagram character comes from one font at one width; no table that fits
   on a page is split and no title sits alone at a page end (34-page document, Typst 0.15.2).

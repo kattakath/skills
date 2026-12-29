@@ -287,17 +287,17 @@ class BashAsks(Hook):
             self.asked(self.bash(cmd), cmd)
 
     def test_a_quoted_installable_without_double_dash_asks(self):
-        """Review item 2: the closing quote sits where the regex wanted whitespace."""
+        """The closing quote sits where the regex wanted whitespace."""
         for cmd in ('nix run ".#widgets" run reviews', "nix run '.#widgets' refresh reviews"):
             self.asked(self.bash(cmd), cmd)
 
     def test_versioned_interpreters_ask(self):
-        """Review item 3."""
+        """A versioned interpreter (python3.12, python3.11) running the core is the core: it asks."""
         for cmd in ("python3.12 -m nix_apify.cli run reviews", "python3.11 -m nix_apify.cli ledger resolve RUN1"):
             self.asked(self.bash(cmd), cmd)
 
     def test_a_quoted_harness_value_asks(self):
-        """Review item 4: a quoted --harness path with a space."""
+        """A quoted --harness path with a space."""
         for cmd in (
             'widgets --harness "my h.toml" run reviews',
             "widgets --harness 'my h.toml' refresh reviews",
@@ -510,7 +510,7 @@ class Harness(Hook):
         self.asked(r)
 
     def test_python_without_tomllib_cannot_read_a_harness(self):
-        """Ruling 3, in-process: on Python < 3.11 (no tomllib) a present harness is a HarnessError (blocks)."""
+        """In-process: on Python < 3.11 (no tomllib) a present harness is a HarnessError (blocks)."""
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("ah_guard", GUARD)
@@ -523,7 +523,7 @@ class Harness(Hook):
         self.assertIn("tomllib", str(e.exception))
 
     def test_an_unlocatable_project_fails_closed(self):
-        """Review item 6: cwd deleted and CLAUDE_PROJECT_DIR unset, so even locating the harness raises. The
+        """The cwd deleted and CLAUDE_PROJECT_DIR unset, so even locating the harness raises. The
         error handler must still exit 2, never a traceback's exit 1 (which lets the call through)."""
         gone = self.tmp / "gone"
         gone.mkdir()
@@ -585,7 +585,7 @@ class RunWrapper(Hook):
         self.blocked(r, "python3")
 
     def test_python_older_than_3_11_fails_closed(self):
-        """Review item 7: an old python3 would hit a SyntaxError in guard.py (exit 1, fail-open). The wrapper
+        """An old python3 would hit a SyntaxError in guard.py (exit 1, fail-open). The wrapper
         checks the version in code every python parses. Simulated: a python3 shim that runs the wrapper's
         `-c` code with sys.version_info set to 3.7 (any other invocation runs the real interpreter)."""
         old = self.tmp / "old"
