@@ -3,7 +3,9 @@
 // Fixture-driven stand-in for `gh`, `glab` and `git`. Every call is appended to
 // $CI_WATCH_FIXTURE/calls.log as `<args> @<cwd>`; responses are files in that directory:
 //   repo view                 -> repo.json
-//   api …/commits/<ref>       -> commit-<ref>.json, else commit.json
+//   api …/commits/<ref>       -> commit-<ref>.json, else commit.json; the first
+//                               $CI_WATCH_FAKE_UNINDEXED calls answer GitHub's not-yet-indexed
+//                               422 ("No commit found for SHA"), counted in unindexed.count
 //   api …/compare/<a>...<b>   -> compare.json, else {"status":"identical"}
 //   api …/actions/runs?… (call k) -> run-list.<k>.json, clamped to the highest k that exists,
 //                               served in the REST shape ({total_count, workflow_runs}); a
@@ -148,6 +150,17 @@ if (args[0] === "api") {
     out('{"status":"identical"}');
   }
   const c = /commits\/([^/]+)$/.exec(args[1]);
+  if (c && Number(process.env.CI_WATCH_FAKE_UNINDEXED || 0) > 0) {
+    const cf = path.join(dir, "unindexed.count");
+    const n = fs.existsSync(cf) ? Number(fs.readFileSync(cf, "utf8")) : 0;
+    if (n < Number(process.env.CI_WATCH_FAKE_UNINDEXED)) {
+      fs.writeFileSync(cf, String(n + 1));
+      const msg = `{"message":"No commit found for SHA: ${c[1]}","status":"422"}`;
+      if (withHeaders) process.stdout.write(`HTTP/2.0 422 Unprocessable Entity\r\nX-Ratelimit-Remaining: ${fakeRemaining}\r\nX-Ratelimit-Reset: ${fakeReset}\r\n\r\n${msg}`);
+      process.stderr.write(`gh: No commit found for SHA: ${c[1]} (HTTP 422)\n`);
+      process.exit(1);
+    }
+  }
   if (c) send(fs.existsSync(path.join(dir, `commit-${c[1]}.json`)) ? `commit-${c[1]}.json` : "commit.json");
 }
 process.stderr.write(`gh-stub: unhandled: ${args.join(" ")}\n`);

@@ -133,6 +133,9 @@ cannot read a cancelled build as green), 64 usage or lookup error. The report la
 
 ## Pitfalls
 
+- **A just-pushed sha can be unknown to GitHub's API for a few seconds.** It answers
+  `No commit found for SHA` (HTTP 422). The watch retries that with backoff for
+  `CI_WATCH_INDEX_S` (60 s) before calling it `WATCH_FAILED`; one past that window is real.
 - **A short sha matches no runs.** `gh run list --commit` needs all 40 characters. The
   script always reads the full sha from the API; pass a short one only through `--sha`,
   which expands it.

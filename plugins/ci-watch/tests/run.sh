@@ -282,6 +282,28 @@ check "hook: ... writes a WATCH_FAILED report" "$(j 'd["status"]')" WATCH_FAILED
 check "hook: ... the report keeps the repo and the error" "$(j 'd["repo"]+" "+str("HTTP 404" in d["note"])')" "o/r True"
 check "hook: ... the summary points at the report" "$(grep -c "^Report: .*o--r-$S.json" <<<"$ERR")" 1
 
+check "hook: ... the summary names the repo, not the checkout path" "$(grep -c "^ci-watch WATCH_FAILED: o/r@${S:0:12} " <<<"$ERR")" 1
+
+# A sha GitHub has not indexed yet (422 "No commit found") right after the push is a race:
+# retried, then watched as usual (measured: 8 false WATCH_FAILED in one night, all GREEN).
+fx hindex; runs 1 "95:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_UNINDEXED=2 CI_WATCH_INDEX_BACKOFF_S=0.05)
+hk_x() { local o e payload; o=$(mktemp); e=$(mktemp); setenv
+  payload=$(python3 -I -c 'import json,sys; print(json.dumps({"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"git push"},"tool_response":{"stdout":"","stderr":""},"cwd":sys.argv[1]}))' "$F")
+  printf '%s' "$payload" | env "${ENVV[@]}" "${ENVX[@]}" CI_WATCH_FAKE_HEAD="$S" node "$CW" --hook >"$o" 2>"$e"; RC=$?
+  OUT=$(cat "$o"); ERR=$(cat "$e"); rm -f "$o" "$e"; }
+hk_x
+check "hook: an unindexed sha (422 twice) is retried, then GREEN" "$RC:$(grep -c "^ci-watch GREEN: o/r@" <<<"$ERR"):$(grep -c WATCH_FAILED <<<"$ERR")" "2:1:0"
+# 4 commit calls: 2 refused + 1 resolving (the retry), then the report's own subject/files read.
+check "hook: ... 2 refusals, then it resolved and went on" "$(cat "$F/unindexed.count"):$(grep -c "^api -i repos/o/r/commits/$S" "$F/calls.log")" "2:4"
+fx hindexgone; runs 1 "96:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_UNINDEXED=99 CI_WATCH_INDEX_BACKOFF_S=0.05 CI_WATCH_INDEX_S=0.3); hk_x
+check "hook: a sha still unindexed past CI_WATCH_INDEX_S is WATCH_FAILED" "$RC:$(grep -c "^ci-watch WATCH_FAILED: o/r@.*No commit found" <<<"$ERR")" "2:1"
+fx hindexcli; runs 1 "97:nix-ci:completed:success"
+ENVX=(CI_WATCH_FAKE_UNINDEXED=1 CI_WATCH_INDEX_BACKOFF_S=0.05); setenv
+env "${ENVV[@]}" "${ENVX[@]}" node "$CW" --sha "$S" --repo o/r >/dev/null 2>&1; RC=$?
+check "cli: --sha also retries an unindexed sha" "$RC" 0
+
 fx hgh; rm -f "$F/repo.json"; hk "git push" "$S"
 check "hook: gh failing after a landed push wakes (exit 2)" "$RC" 2
 check "hook: ... WATCH_FAILED" "$(grep -c '^ci-watch WATCH_FAILED' <<<"$ERR")" 1

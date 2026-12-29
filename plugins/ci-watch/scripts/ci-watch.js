@@ -52,7 +52,8 @@
  *   FYI like GREEN. If the sha is still the tip, or the lookup fails, it stays RED.
  *
  * Tunables (env, seconds): CI_WATCH_APPEAR_S 180, CI_WATCH_SETTLE_S 90, CI_WATCH_POLL_S 20,
- * CI_WATCH_CEILING_S 2700 (clamped to 2700), CI_WATCH_JITTER_S 10; counts: CI_WATCH_RATE_FLOOR
+ * CI_WATCH_CEILING_S 2700 (clamped to 2700), CI_WATCH_JITTER_S 10, CI_WATCH_INDEX_S 60 and
+ * CI_WATCH_INDEX_BACKOFF_S 1 (the not-yet-indexed sha retry, below); counts: CI_WATCH_RATE_FLOOR
  * 200, CI_WATCH_MAX_PAGES 3. Each gh/glab call times out at 30 s and a
  * report reads at most 5 failed jobs, so the worst case stays under hooks.json's 3600 s timeout
  * and the script reports STILL_RUNNING instead of being killed silently. Quota sleeps count
@@ -115,6 +116,8 @@ const T = {
   poll: num("CI_WATCH_POLL_S", 20),
   ceiling: Math.min(num("CI_WATCH_CEILING_S", CEILING_MAX_S), CEILING_MAX_S),
   jitter: num("CI_WATCH_JITTER_S", 10),
+  index: num("CI_WATCH_INDEX_S", 60),
+  indexBackoff: num("CI_WATCH_INDEX_BACKOFF_S", 1),
 };
 const RATE_FLOOR = num("CI_WATCH_RATE_FLOOR", 200);
 const MAX_PAGES = Math.max(1, Math.floor(num("CI_WATCH_MAX_PAGES", 3)));
@@ -585,9 +588,38 @@ const FORGES = {
   },
 };
 
-/** Expand any ref or short sha to the full sha through the API. @param {RepoRef} t @param {string} ref */
+/**
+ * GitHub's answer for a sha its API has not indexed yet: `No commit found for SHA: <sha>`,
+ * HTTP 422. Right after a push that is a race, not a missing commit (measured 2026-12-29:
+ * 8 WATCH_FAILED in one night in nix-config, each 1.8 s after the push, every one GREEN, and
+ * each sha resolved minutes later).
+ * @param {unknown} e
+ */
+function unindexed(e) {
+  const x = /** @type {{ stdout?: unknown, stderr?: unknown }} */ (e || {});
+  return /No commit found for SHA/i.test(`${String(x.stderr || "")} ${parseHttp(String(x.stdout || "")).body}`);
+}
+
+/**
+ * Expand any ref or short sha to the full sha through the API. A GitHub "No commit found"
+ * within CI_WATCH_INDEX_S of the first try is retried with doubling backoff (from
+ * CI_WATCH_INDEX_BACKOFF_S, at most 10 s a wait); after that it is a real failure.
+ * @param {RepoRef} t @param {string} ref
+ */
 function fullSha(t, ref) {
-  const sha = FORGES[t.forge].sha(t, ref);
+  const until = Date.now() + T.index * 1000;
+  let wait = T.indexBackoff;
+  let sha;
+  for (;;) {
+    try {
+      sha = FORGES[t.forge].sha(t, ref);
+      break;
+    } catch (e) {
+      if (t.forge !== "github" || !unindexed(e) || Date.now() + wait * 1000 > until) throw e;
+      sleep(wait);
+      wait = Math.min(wait * 2, 10);
+    }
+  }
   if (!SHA40.test(sha)) throw new Error(`could not resolve a full sha for ${ref}`);
   return sha;
 }
@@ -1065,7 +1097,6 @@ function hook() {
     return 0;
   }
   // From here a GitHub or GitLab push happened, so every outcome wakes the session.
-  const label = `${push.dir}@${String(pushed).slice(0, 12)}`;
   const startedAt = now();
   /** @type {RepoRef | null} */
   let rb = null;
@@ -1104,6 +1135,8 @@ function hook() {
     } catch (e2) {
       where = `\n(report not written: ${errMsg(e2)})`;
     }
+    // Name the repo once it resolved; the checkout path only when it never did.
+    const label = `${rb ? rb.repo : push.dir}@${String(pushed).slice(0, 12)}`;
     process.stderr.write(`ci-watch WATCH_FAILED: ${label} — ${note}${where}\n`);
   }
   return 2;
