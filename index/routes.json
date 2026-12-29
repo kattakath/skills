@@ -382,6 +382,14 @@
       "note": "One connector for every app; the tool list is generated from nix-config and the confirm-before-write rules are a hook. See the plugin README."
     },
     {
+      "goal": "Tick off a project's Google Tasks checklist from hard evidence, never on a say-so",
+      "steps": [
+        "tick-checklist",
+        "kattakath-workspace"
+      ],
+      "note": "The method is the plugin; which tasks tick on what evidence is the project's own `## Tick evidence` in its CLAUDE.md. No section, no ticks."
+    },
+    {
       "goal": "Nudge agents off habits that bypass reviewed tools (in-place edits from Bash, foreground CI polling)",
       "steps": [
         "tool-habits",
