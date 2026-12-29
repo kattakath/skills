@@ -4,7 +4,13 @@
  * The one settings loader for the CLI (lib/cli.mjs), the guard hook (scripts/guard.js) and
  * doctor. The knobs, their types, defaults and env names live ONLY in ../config.schema.json.
  *
- * Precedence per key: its `x-env` variable, then $XDG_CONFIG_HOME/opera-bookmarks/config.json,
+ * ONE FILE, SHARED BY COPY: opera-bookmarks and opera-pinboards ship it byte-identical (a plugin
+ * installs as its own subtree, so it cannot import a sibling's file); scripts/check-shared-code.py
+ * (validate's `shared-code parity` step) pins the copies. Nothing plugin-specific is written here:
+ * the plugin's name comes from ../.claude-plugin/plugin.json, its knobs from its schema, and a
+ * computed path default (PATH_DEFAULTS) applies only to a key that plugin's schema declares.
+ *
+ * Precedence per key: its `x-env` variable, then $XDG_CONFIG_HOME/<plugin>/config.json,
  * then the schema default. Same shape as ci-watch's ci-land literals file
  * (`${CI_LAND_LITERALS:-${XDG_CONFIG_HOME:-$HOME/.config}/ci-land/literals}`).
  *
@@ -18,11 +24,13 @@ const os = require("node:os");
 const path = require("node:path");
 
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "config.schema.json"), "utf8"));
+/** The plugin's own name (its install dir is a version, so the name is read, not derived). */
+const NAME = JSON.parse(fs.readFileSync(path.join(__dirname, "..", ".claude-plugin", "plugin.json"), "utf8")).name;
 
 /** @param {string} v @param {string} fallback */
 const xdg = (v, fallback) => process.env[v] || path.join(os.homedir(), fallback);
-const CONFIG_FILE = path.join(xdg("XDG_CONFIG_HOME", ".config"), "opera-bookmarks", "config.json");
-const STATE_DIR = path.join(xdg("XDG_STATE_HOME", path.join(".local", "state")), "opera-bookmarks");
+const CONFIG_FILE = path.join(xdg("XDG_CONFIG_HOME", ".config"), NAME, "config.json");
+const STATE_DIR = path.join(xdg("XDG_STATE_HOME", path.join(".local", "state")), NAME);
 
 /**
  * @typedef {{ key: string, type: string, default: unknown, env?: string, minimum?: number,
@@ -53,6 +61,18 @@ function leaves(node = SCHEMA, prefix = "") {
   }
   return out;
 }
+
+/**
+ * A path whose default is computed (the schema holds ""), filled only when the plugin's schema
+ * declares the key: opera-bookmarks has `profile`, opera-pinboards has `backups.dir`, both have
+ * `audit.path`.
+ * @type {Record<string, () => string>}
+ */
+const PATH_DEFAULTS = {
+  profile: () => path.join(os.homedir(), "Library", "Application Support", "com.operasoftware.Opera", "Default"),
+  "audit.path": () => path.join(STATE_DIR, "audit.jsonl"),
+  "backups.dir": () => path.join(STATE_DIR, "backups"),
+};
 
 /** @param {any} obj @param {string} key */
 const dig = (obj, key) => key.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -127,9 +147,8 @@ function loadConfig() {
       sources[leaf.key] = "default";
     }
   }
-  if (!values.profile)
-    values.profile = path.join(os.homedir(), "Library", "Application Support", "com.operasoftware.Opera", "Default");
-  if (!values["audit.path"]) values["audit.path"] = path.join(STATE_DIR, "audit.jsonl");
+  for (const [key, make] of Object.entries(PATH_DEFAULTS))
+    if (key in values && !values[key]) values[key] = make();
   return { values, sources, errors, file: CONFIG_FILE };
 }
 

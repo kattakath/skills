@@ -19,6 +19,8 @@ COPIES = [
     ("plugins/apify-harness/hooks/shellseg.py", "plugins/scrape-harness/hooks/shellseg.py"),
     ("plugins/opera-bookmarks/scripts/settings-doc.js", "plugins/opera-pinboards/scripts/settings-doc.js"),
     ("plugins/opera-bookmarks/scripts/shell-split.js", "plugins/opera-pinboards/scripts/shell-split.js"),
+    ("plugins/opera-bookmarks/lib/config.js", "plugins/opera-pinboards/lib/config.js"),
+    ("plugins/rag/scripts/launch.sh", "plugins/wordpress/scripts/launch.sh"),
 ]
 
 
