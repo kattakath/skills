@@ -175,12 +175,48 @@ out=$(PATH="$TMP/agentbin:$PATH" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME
   && ok "wg-egress agent present, port closed → AGENT-OWNS-PORT, rc 1, no spawn" \
   || bad "agent owns port" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
 printf '#!/bin/sh\nexit 113\n' >"$TMP/agentbin/launchctl"
+# A PATH with NO wg-lease: a fleet Mac has the real one on its PATH, and it would (rightly)
+# block the fallback. Only python3 is borrowed, through a symlink, so its directory can't
+# bring a wg-lease along.
+mkdir -p "$TMP/pybin"; ln -sf "$(command -v python3)" "$TMP/pybin/python3"
+NOLEASE="$TMP/agentbin:$TMP/pybin:/usr/bin:/bin"
 rm -f "$TMP/spawned"
-out=$(PATH="$TMP/agentbin:$PATH" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
+out=$(PATH="$NOLEASE" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
   bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
-[ -e "$TMP/spawned" ] && ! grep -q 'AGENT-OWNS-PORT' "$TMP/err" \
-  && ok "no agent → the nohup fallback still spawns wireproxy" \
+[ -e "$TMP/spawned" ] && ! grep -q 'AGENT-OWNS-PORT\|WG-LEASE-OWNS-LANE' "$TMP/err" \
+  && ok "no agent, no wg-lease → the nohup fallback still spawns wireproxy" \
   || bad "fallback" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+
+echo "never spawn wireproxy while wg-lease owns the lane (stub wg-lease)"
+# wg-lease knows the consumer → refuse, whatever the mode; inside a lease (MAIL_CLOAK_IN_LEASE=1,
+# exported above) a closed port means the lane failed, and spawning would bypass its budget.
+cat >"$TMP/agentbin/wg-lease" <<'EOF'
+#!/bin/sh
+[ "$1" = mode ] && [ -n "${STUB_MODE:-}" ] && { echo "$STUB_MODE"; exit 0; }
+exit 64
+EOF
+chmod +x "$TMP/agentbin/wg-lease"
+for m in on-demand always-on; do
+  rm -f "$TMP/spawned"
+  out=$(PATH="$NOLEASE" STUB_MODE=$m MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
+    bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
+  [ "$rc" = 1 ] && [ ! -e "$TMP/spawned" ] && grep -q 'WG-LEASE-OWNS-LANE' "$TMP/err" \
+    && grep -q "($m)" "$TMP/err" && grep -q 'wg-lease run mail -- ' "$TMP/err" \
+    && ok "wg-lease mode $m, port closed → WG-LEASE-OWNS-LANE naming 'wg-lease run mail', no spawn" \
+    || bad "wg-lease $m" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+done
+rm -f "$TMP/spawned"
+out=$(PATH="$NOLEASE" STUB_MODE=on-demand MAIL_CLOAK_LEASE_CONSUMER=mail2 MAIL_CLOAK_CONFIG="$TMP/c-agent" \
+  XDG_STATE_HOME="$TMP/state" bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
+grep -q 'wg-lease run mail2 -- ' "$TMP/err" && [ ! -e "$TMP/spawned" ] \
+  && ok "MAIL_CLOAK_LEASE_CONSUMER names that consumer in the refusal" || bad "consumer refusal" "$(cat "$TMP/err")"
+rm -f "$TMP/spawned"
+out=$(PATH="$NOLEASE" MAIL_CLOAK_CONFIG="$TMP/c-agent" XDG_STATE_HOME="$TMP/state" \
+  bash "$ROOT/scripts/egress-check.sh" 2>"$TMP/err"); rc=$?
+[ -e "$TMP/spawned" ] && ! grep -q 'WG-LEASE-OWNS-LANE' "$TMP/err" \
+  && ok "wg-lease without the consumer (mode exits 64) → the nohup fallback spawns" \
+  || bad "unknown consumer" "rc=$rc spawned=$([ -e "$TMP/spawned" ] && echo yes || echo no) err=$(cat "$TMP/err")"
+rm -f "$TMP/agentbin/wg-lease"
 
 echo "on-demand egress through wg-lease (stub wg-lease; the real one is kept off PATH)"
 mkdir -p "$TMP/leasebin"

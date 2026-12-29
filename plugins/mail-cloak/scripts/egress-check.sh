@@ -2,7 +2,8 @@
 # egress-check — is the SOCKS5 proxy really a different network exit than this machine?
 #
 #   1. The SOCKS port must be listening. If it is not and WIREPROXY_CONFIG is set,
-#      start wireproxy detached (log in $XDG_STATE_HOME/mail-cloak/) and wait up to 10 s.
+#      start wireproxy detached (log in $XDG_STATE_HOME/mail-cloak/) and wait up to 10 s,
+#      but only where neither a launchd agent nor `wg-lease` owns the lane (se_ensure_proxy).
 #   2. Measure the DIRECT egress, v4 and v6 separately (a missing v6 is fine).
 #   3. Measure the PROXIED egress through the SOCKS port (remote DNS: --socks5-hostname).
 #   4. Refuse when the proxied IP is unmeasured, equals a direct IP, or shares the direct
@@ -263,8 +264,9 @@ se_trace_direct() {
 
 # The nix-config launchd agent(s) that may run wireproxy for this plugin (their own lifecycle,
 # logs and restarts): a space-separated list, any one of which owns the port. Default: the
-# wg-egress roster's `wireproxy-mail` (nix-config d93fcb98). Overridable for a differently
-# named agent.
+# wg-egress roster's always-on `wireproxy-mail` (nix-config d93fcb98). In ON-DEMAND mode no
+# such agent exists; se_ensure_proxy's wg-lease check covers that case. Overridable for a
+# differently named agent.
 SE_PROXY_AGENT="${MAIL_CLOAK_PROXY_AGENT:-org.nix-community.home.wireproxy-mail}"
 
 # The first agent in SE_PROXY_AGENT that launchd knows, or nothing.
@@ -277,15 +279,24 @@ se_owning_agent() {
   return 1
 }
 
-# Start wireproxy detached when the port is closed and a config is named — but never when a
-# launchd agent owns the port: a second wireproxy would race the agent for the same port and
-# leave a stray process the agent can't manage. The nohup launcher stays as the fallback for
-# machines without that agent (no nix-config, or not macOS).
+# Start wireproxy detached when the port is closed and a config is named — but never when
+# something else owns the lane:
+#   - a launchd agent owns the port (AGENT-OWNS-PORT): a second wireproxy would race the agent
+#     for the same port and leave a stray process the agent can't manage;
+#   - nix-config's `wg-lease` knows the consumer (`wg-lease mode <consumer>` succeeds,
+#     WG-LEASE-OWNS-LANE): wg-egress opens that lane, on-demand under `wg-lease run`, and a
+#     wireproxy spawned here would bypass its session budget. On-demand has no agent at all,
+#     so the agent check alone cannot catch it.
+# The nohup launcher stays only as the fallback for machines with neither (no nix-config).
 se_ensure_proxy() {
   se_port_open "$SE_SOCKS_HOST" "$SE_SOCKS_PORT" && return 0
-  local agent
+  local agent lc="${MAIL_CLOAK_LEASE_CONSUMER:-mail}" mode
   if agent=$(se_owning_agent); then
     echo "egress-check: REFUSED (AGENT-OWNS-PORT) — launchd agent $agent owns $SE_SOCKS_HOST:$SE_SOCKS_PORT but it is not listening; not starting a second wireproxy. Restart the agent: launchctl kickstart -k gui/\$(id -u)/$agent" >&2
+    return 1
+  fi
+  if command -v wg-lease >/dev/null 2>&1 && mode=$(wg-lease mode "$lc" 2>/dev/null); then
+    echo "egress-check: REFUSED (WG-LEASE-OWNS-LANE) — wg-lease manages the $lc lane (${mode:-unknown mode}) but $SE_SOCKS_HOST:$SE_SOCKS_PORT is not listening; not starting wireproxy outside its session budget. Run the command under: wg-lease run $lc -- <command>" >&2
     return 1
   fi
   if [ -z "$SE_WIREPROXY_CONFIG" ]; then
