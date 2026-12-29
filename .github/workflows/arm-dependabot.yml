@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   arm:
-    uses: kattakath/.github/.github/workflows/arm-dependabot.yml@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+    uses: kattakath/.github/.github/workflows/arm-dependabot.yml@72ee7b2a4568ec6f409ccdd836cb66edbf96dead # v1.4.0
     with:
       client-id: ${{ vars.CI_BOT_CLIENT_ID }}
     secrets:

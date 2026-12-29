@@ -96,12 +96,12 @@ jobs:
     steps:
       # Fails when a commit in this event's range carries AI attribution (repo-kit's
       # no-ai-trailer). Here, not in a local hook: squash merges skip every local hook.
-      - uses: ismailkattakath/repo-kit/actions/no-ai-trailer@2c2632e1fd3dd75283568120cfbb94b60dc8eef9 # 2026-12-04
+      - uses: ismailkattakath/repo-kit/actions/no-ai-trailer@fd47d3925f5d3d8bfd0d8291c369d5cb7c9addc7 # 2026-12-04
       # Shared assertion (kattakath/.github). `expect` holds a deliberate SECOND copy of
       # `validate`'s `if:`; if the two ever disagree, gate goes red in both directions, so a
       # bad edit fails closed instead of quietly skipping the suite.
       - if: ${{ !cancelled() }}
-        uses: kattakath/.github/actions/gate@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+        uses: kattakath/.github/actions/gate@72ee7b2a4568ec6f409ccdd836cb66edbf96dead # v1.4.0
         with:
           needs: ${{ toJSON(needs) }}
           expect: >-
@@ -633,13 +633,13 @@ jobs:
   # nix-flake-check workflow (kattakath/.github). Every event runs it, so gate always expects
   # success.
   flake-check:
-    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+    uses: kattakath/.github/.github/workflows/nix-flake-check.yml@72ee7b2a4568ec6f409ccdd836cb66edbf96dead # v1.4.0
 
   # gitleaks over ALL history, through the one shared reusable (as repo-kit's template).
   # ci-land's pre-push gate is not enough on its own: a Codespaces push or a GitHub squash
   # merge never passes through it. Runs on every event, so `expect` is always true.
   gitleaks:
-    uses: kattakath/.github/.github/workflows/gitleaks.yml@c3ee8525c92805251696f4c38c774cc3fc73054e # v1.2.1
+    uses: kattakath/.github/.github/workflows/gitleaks.yml@72ee7b2a4568ec6f409ccdd836cb66edbf96dead # v1.4.0
 
   # The `stable` release channel (operator 2026-11-25: own marketplaces auto-update on
   # `stable`; nix-config registers this marketplace with `ref = "stable"`). `stable` is the
@@ -674,7 +674,7 @@ jobs:
     permissions: {}
     steps:
       - id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.CI_BOT_CLIENT_ID }}
           private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
