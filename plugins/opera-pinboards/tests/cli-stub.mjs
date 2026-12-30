@@ -672,6 +672,12 @@ scene = { states: [PARTIAL], snap: [dataUrl(NEW)], distinct: 40 };
 cdpStub.calls.length = 0;
 r = await run(["thumbs", "refresh", "Beta board"]);
 check(r.code === 1 && /not ready .*1 of 3 images in view loaded, 1 pending, 1 broken/.test(r.stderr) && !steps().includes("snap"), "images never finish: no capture too early, exit 1");
+scene = { states: [{ ...READY, loaded: 2, broken: 1 }], snap: [dataUrl(NEW)], distinct: 40 };
+r = await run(["thumbs", "refresh", "Beta board", "--json"]);
+check(r.code === 0 && r.json?.[0]?.broken === 1 && r.json[0].images === 2, "a BROKEN image (load failed, never retried) is settled: captured, reported as broken");
+scene = { states: [{ ...READY, loaded: 0, broken: 3 }], snap: [dataUrl(NEW)], distinct: 40 };
+r = await run(["thumbs", "refresh", "Beta board"]);
+check(r.code === 1 && /not ready/.test(r.stderr), "every image broken: not ready (nothing worth a thumbnail)");
 
 scene = { states: [READY], snap: [dataUrl(NEW)], distinct: 40, throwOn: "analyse" };
 cdpStub.calls.length = 0;

@@ -833,9 +833,12 @@ async function evPoll(ev, expr) {
  * printed) in our background tab (Page.captureScreenshot, THUMB_W x THUMB_H PNG, full width,
  * top-anchored: thumbClip; thumbs.hide's elements hidden), but only once the page is ready,
  * which the app's own 1 s debounced capture does not wait for:
- * - every <img> that intersects the viewport (what the snapshot shows) complete with
- *   naturalWidth > 0, at least one of them, and thumbs.marker set on <html> when
- *   configured, all stable for 3 readings. The page virtualises its pin list (measured live:
+ * - every <img> that intersects the viewport (what the snapshot shows) complete, at least
+ *   one of them with naturalWidth > 0, and thumbs.marker set on <html> when configured, all
+ *   stable for 3 readings. A BROKEN image (complete, naturalWidth 0) is settled, not
+ *   pending: its load failed and is never retried, so waiting for it only times out
+ *   (measured live 2026-12-30: a restored pin whose deleted image key 404s blocked a board
+ *   for the whole 60 s). The row reports it as `broken`. The page virtualises its pin list (measured live:
  *   16 of a board's 220 pin images were in the DOM), so a count of pins is not a target,
  *   and nothing is scrolled;
  * - measured in the page (16x16 grid; <= 2 colours is blank), plus the luminance of the
@@ -859,7 +862,7 @@ function captureBoard(ep, b, token, want) {
     const t0 = Date.now();
     for (;;) {
       st = await evPoll(ev, STATE);
-      const ok = st && st.ready === "complete" && st.edit && st.marker && st.n > 0 && st.loaded === st.n;
+      const ok = st && st.ready === "complete" && st.edit && st.marker && st.n > 0 && st.loaded > 0 && st.pending === 0;
       const key = JSON.stringify(st);
       stable = ok && key === prev ? stable + 1 : ok ? 1 : 0;
       prev = key;
@@ -908,7 +911,7 @@ function captureBoard(ep, b, token, want) {
     if (await ev(`/*opb:clear*/(() => { localStorage.removeItem(${key}); return localStorage.getItem(${key}) !== null; })()`))
       throw new Error("could not clear the app's own pending thumbnail (thumb.<id>)");
     const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
-    return { buf, dataUrl, distinct: Number(look?.distinct ?? 0), images: st.loaded, hidden, topRow: look?.top ?? null, viewport: { w: lay.vw, h: lay.vh, dpr: lay.dpr } };
+    return { buf, dataUrl, distinct: Number(look?.distinct ?? 0), images: st.loaded, broken: st.broken, hidden, topRow: look?.top ?? null, viewport: { w: lay.vw, h: lay.vh, dpr: lay.dpr } };
   });
 }
 
@@ -1110,7 +1113,7 @@ async function refreshOne(ep, b, opt) {
       }
       const cap = await captureBoard(ep, b, tokenOf(b), want);
       const info = imageInfo(cap.buf);
-      Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, hidden: cap.hidden, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images });
+      Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, hidden: cap.hidden, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images, broken: cap.broken });
       if (!info.kind) throw new Error("the snapshot is not PNG or JPEG");
       if (cap.distinct <= 2) throw new Error(`the snapshot is blank (${cap.distinct} colour(s) on a 16x16 grid); nothing uploaded`);
       if (!opt.apply) return row;

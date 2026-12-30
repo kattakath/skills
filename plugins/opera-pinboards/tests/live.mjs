@@ -48,12 +48,18 @@ const run = (/** @type {string[]} */ args, /** @type {Record<string, string>} */
   }
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, json };
 };
-/** The board's token and bookmark id, read from the pinboard root in-process. */
+/**
+ * The board's token and bookmark id, read from the pinboard root in-process and never printed.
+ * `--unmasked`, as the CLI's own listBoards does: opera-bookmarks 2.1+ masks the token as
+ * `<token>` otherwise, and the cleanup's DELETE then got a 401 and left both throwaway boards
+ * on the service (measured 2026-12-30). A masked token is refused here instead of sent.
+ */
 function own(/** @type {string} */ id) {
-  const r = spawnSync("opera-bookmarks", ["ls", "pinboard", "--json"], { encoding: "utf8" });
+  const r = spawnSync("opera-bookmarks", ["ls", "pinboard", "--json", "--unmasked"], { encoding: "utf8" });
   const hit = JSON.parse(r.stdout).find((/** @type {any} */ x) => typeof x.url === "string" && x.url.includes(`/edit/${id}/`));
   if (!hit) return null;
   const token = decodeURIComponent(hit.url.split(`/edit/${id}/`)[1].replace(/[/?#].*$/, ""));
+  if (!token || token === "<token>") throw new Error(`opera-bookmarks returned a masked token for board ${id}; cleanup cannot delete it`);
   secrets.add(token);
   return { token, bookmarkId: String(hit.id) };
 }

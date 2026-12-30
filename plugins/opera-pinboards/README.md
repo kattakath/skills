@@ -215,8 +215,9 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 | Option | Why it lost |
 |---|---|
 | Pinboard.in clients | a different service with the same name |
-| `rethumb`'s in-place swap keeps the pin's id and pos: the same `POST /images/<pin id>` + `PATCH /items {img:{src}}` pair as `add --thumb` on an existing pin | the pair is **measured** by the live test (`add --thumb`); `rethumb` verifies id, pos and the new key on a fresh GET after every swap. Whether a re-upload to a pin gets a NEW key or overwrites the old one is **not measured** live; the cache records the applied state either way, so a rerun does not depend on it |
-| parallel `thumbs refresh` leaves none of the app's own captures queued | **stub-tested** (each tab leaves the app before clearing its key; `--all --apply` then clears every `thumb.*`). Live: `tests/live.mjs` refreshes two throwaway boards at once and asserts neither is left queued; the 5-board timing target (< 20 s) is **not yet measured** live |
+| `rethumb`'s in-place swap keeps the pin's id and pos: the same `POST /images/<pin id>` + `PATCH /items {img:{src}}` pair as `add --thumb` on an existing pin | the pair is **measured** by the live test (`add --thumb`); `rethumb` verifies id, pos and the new key on a fresh GET after every swap. **Measured** live 2026-12-30 (`tests/live.mjs`): a pin with no image got one, same id, same pos; the rerun asked 0 pins and swapped 0 (500 ms). Every upload gets a NEW key (`images/<board>/<pin>/<uuid>.jpeg`); the cache records the applied state anyway, so a rerun never depends on the CDN |
+| parallel `thumbs refresh` leaves none of the app's own captures queued | **measured** live 2026-12-30: two boards refreshed at once with `--apply` in 9.9 s (process start to exit), both uploaded, and `thumbs pending` listed neither (the one capture it listed was a board whose edit page the operator had open). The 5-board target (< 20 s) is **not measured**: 2 boards are the evidence |
+| a BROKEN pin image (load failed) is final: the page never retries it | **measured** live 2026-12-30: a restored pin whose old image key had gone 404 held its board's refresh for the full 60 s readiness wait, and the board refreshed in seconds once broken images counted as settled. So readiness = nothing pending and at least one image loaded; the row reports `broken` |
 | The app's own UI over CDP (real `Input.dispatchMouseEvent` clicks on its Appearance panel) | the scratch route for `layout`: tied to the UI's English labels and layout, and needs a CDP lease; `PATCH /boards {theme}` persists the same setting (measured), so the UI route was not built |
 | Ad-hoc scripts against the API | what this replaces: no backups, tokens in files and argv, drift between copies |
 | A token file next to the scripts | a second copy of a secret the bookmarks already hold |
@@ -227,8 +228,9 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
   token is in that child's argv for its lifetime (visible to the same user's `ps`). The
   opera-bookmarks CLI takes the URL only as an argument.
 - **`restore` cannot keep a deleted pin's id**: it comes back as a new item with the old
-  `img.src` key (which still served in the live test). How long the service keeps the image
-  of a deleted pin is unmeasured.
+  `img.src` key. That key served right after the restore, then returned 404 minutes later
+  (measured 2026-12-30): the service removes a deleted pin's image, so a restored pin can
+  come back without one. `rethumb` treats a 404 image as 0x0, so it is the repair.
 - **A deleted board's sidebar bookmark reappeared once** under the `pinboard` root after the
   live test moved it to Trash (1 of 3 runs; a second `rm` held). The cause is unmeasured;
   Opera's own Pinboards sync re-adding it is a guess.
