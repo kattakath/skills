@@ -97,8 +97,8 @@ differs per reader; the repo holds none of it:
   innuendo and wordplay, never graphic. `note-gate.js tone` prints the value in force; it
   falls back to `plain` when the file, the key or the value is missing or unknown. **The
   spoken peg and the interview cut are always plain**, and their gates fail otherwise.
-- **The ledger** is a Google Sheet (columns: note, date, palette, heading, form, motif,
-  frame, vote, recall, url, topic), read and appended through the Kattakath Workspace
+- **The ledger** is a Google Sheet (columns in LEDGER_COLUMNS order (note-gate.js;
+  `note-gate.js cells` prints them)), read and appended through the Kattakath Workspace
   connector, and passed to the gate as JSON `{"rows": [...]}`. No ledger yet: the gate passes
   on an empty one. **It is also the one index of notes:** `url` is the artifact link that
   reopens a note, and `topic` a short tag to find it by (question type plus subject, e.g.

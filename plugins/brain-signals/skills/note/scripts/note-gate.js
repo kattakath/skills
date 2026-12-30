@@ -323,6 +323,9 @@ if (require.main === module) {
   const [g, ...a] = process.argv.slice(2);
   if (g === 'tone') { console.log(tone()); process.exit(0); }
   // the row as Sheet cells, in column order, for the Workspace append
+  // bare `cells`: the header row, LEDGER_COLUMNS itself, so prose can point here instead of
+  // restating the order (canon-review F60, kattakath/.github#8)
+  if (g === 'cells' && a.length === 0) { console.log(JSON.stringify([LEDGER_COLUMNS])); process.exit(0); }
   if (g === 'cells' && a.length === 1) { const r = json(a[0]); console.log(JSON.stringify([LEDGER_COLUMNS.map(c => r[c] == null ? '' : String(r[c]))])); process.exit(0); }
   if (g === 'fill' && a.length >= 3) {
     const [spec, skin, svg, hooks, peg, cut] = a;

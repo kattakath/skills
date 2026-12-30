@@ -179,3 +179,9 @@ test('tone: read from $XDG_CONFIG_HOME/brain-signals/config.json, plain on anyth
   fs.writeFileSync(path.join(d, 'brain-signals', 'config.json'), '{not json');
   assert.strictEqual(G.tone({ XDG_CONFIG_HOME: d }), 'plain', 'a broken file falls back to plain');
 });
+
+test('cells: bare prints the header row (LEDGER_COLUMNS, the one home of the order)', () => {
+  const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '../skills/note/scripts/note-gate.js'), 'cells'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [G.LEDGER_COLUMNS]);
+});

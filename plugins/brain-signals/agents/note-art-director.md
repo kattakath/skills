@@ -39,8 +39,8 @@ to append as `row.json` (`note`, `date`, the 5 axes, an empty `vote` and `recall
 published artifact's claude.ai link, `topic` = a short tag of question type plus subject, e.g.
 `how: agent sandbox`). Gate it with the row as a fifth file:
 `... ledger skin.json ledger.json page.html note-spec.json row.json`. Then append
-`note-gate.js cells row.json` (the cells in column order: note, date, palette, heading, form,
-motif, frame, vote, recall, url, topic) to the Sheet.
+`note-gate.js cells row.json` (the cells in LEDGER_COLUMNS order (note-gate.js;
+`note-gate.js cells` prints them)) to the Sheet.
 
 ## Output
 
