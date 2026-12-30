@@ -16,6 +16,24 @@ Each measurement carries its value, the surface it was taken on, and the date.
   (measured 2026-11-14). Point the user to the Google Home app.
 - **One Google account per user.** Each app's grant is the signed-in user's own account.
 
+## Gmail drafts (measured 2026-12-30)
+
+- **`gmail_create_draft` rewrites links.** On save, every link and every bare domain becomes a
+  `google.com/url?q=<url>&source=gmail&ust=<expiry>&sa=E` redirect. This happens in plain text
+  and in HTML `<a href>`.
+  - The input was clean, and the wrapper is stored: every read returns the same `ust`.
+  - `ust` is an expiry, so the link can break later.
+- **Rule:**
+  - A draft made through the connector carries no links and no bare domains; the user adds
+    any in Gmail.
+  - Read every draft back with `gmail_get_draft` at `FULL_CONTENT` and check it for
+    `google.com/url`. A hit means fix the draft text, never send it.
+- **No draft cleanup.** The trash tools refuse a draft ("I can't use this email message
+  because it's a draft"), and no delete-draft tool exists. Deleting a draft is the user's step
+  in Gmail.
+- **No Drive attachments.** A draft takes attachments as base64 only, not from Drive. Attaching
+  a Drive file is the user's step in Gmail.
+
 ## NixOS lookups
 
 - `nixos_nix` searches or shows nixpkgs packages and NixOS / home-manager / nix-darwin

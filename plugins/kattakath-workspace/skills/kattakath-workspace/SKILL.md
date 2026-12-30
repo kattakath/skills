@@ -44,11 +44,11 @@ Before a C1–C18 call, or any write the user did not ask for, name the change a
 | Agenda, free time | `calendar_list_events` · `calendar_suggest_time` |
 | Find a meeting | `calendar_search_events` → `calendar_get_event` |
 | Mail from X / about Y | `gmail_search_threads` → `gmail_get_thread` |
-| Reply / new mail | … → `gmail_create_draft`; show; approved: Gmail send |
+| Reply / new mail | … → `gmail_create_draft` (no links, limits.md); show; approved: Gmail send |
 | File by name | `drive_search_files` (`title contains`, not `name`); skip seen ids |
-| Read a Google Doc | `drive_read_file_content` (`includeComments` for comments); one section: `docsread_get_doc_as_markdown` (`heading`). Not `docs_read_doc` (10-28x larger) |
+| Read a Google Doc | `drive_read_file_content` (`includeComments` for comments); one section: `docsread_get_doc_as_markdown` (`heading`). Not `docs_read_doc` |
 | Other file / PDF / .docx | `drive_read_file_content`; raw bytes only via `drive_download_file_content` |
-| Sheet | `sheets_get_spreadsheet` → `sheets_get_values` (Drive gives a sample) |
+| Sheet | `sheets_get_spreadsheet` → `sheets_get_values` |
 | Deck | `slides_read_presentation` with `fields` → `slides_read_slide_page` |
 | Save output; new Doc | `drive_create_file` / `drive_copy_file` (C10; no folder: deny); Doc: `house-style` Markdown, never .docx |
 | Email/phone lookup | `people_search_contacts`; colleague → `people_search_directory_people` |
