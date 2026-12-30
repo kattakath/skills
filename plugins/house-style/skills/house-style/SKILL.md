@@ -257,6 +257,8 @@ report.doc.md` (the exact check the gate runs). Both forms stay, and `--check` e
 
   It fails on literal Markdown (`**`, a leading `#`, a `|---|` rule), mojibake, escaped
   markup, and any `<word>` of the source the import dropped. Text in a code font is skipped.
+  It **fails closed** on input that is not a decoded HTML export (still-base64 content, no
+  `<html>`/`<body>`, no rendered text): those have nothing to match, so they once PASSed (4.0.1).
   **Never check with `drive_read_file_content`**: its Markdown view escapes markup and
   mis-decodes emoji, so it reports defects the Doc does not have. Then look at the first page.
 - **Never leave a human-read `.md` file in Drive.** The Markdown is an import source; the Doc

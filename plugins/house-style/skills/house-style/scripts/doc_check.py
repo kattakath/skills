@@ -12,7 +12,9 @@ FAIL when the rendered text holds:
   - literal Markdown that should have rendered: **bold**, a leading "# ", a "|---|" table rule;
   - mojibake: UTF-8 read as Latin-1 (e.g. "ð\\x9f", "â€", "Ã©");
   - escaped markup: "\\*", "\\#";
-  - with --source: a <word> of the Markdown that the import dropped.
+  - with --source: a <word> of the Markdown that the import dropped;
+  - input that is not a decoded HTML export (fails closed, never passes on nothing):
+    still-base64 content, no <html>/<body>, or no rendered text to check.
 Text in a monospace font (a code block) is skipped: a "# comment" there is correct.
 Input: the connector's saved JSON ({content: base64, title}) or a raw .html file.
 Adopted from agentic-jobseek's scripts/doc-render-check.py (2026-12-22); house-style is its home.
@@ -29,6 +31,22 @@ LITERAL = {
     "literal table rule": re.compile(r"\|\s*:?-{3,}"),
     "escaped markup": re.compile(r"\\[*#_]"),
 }
+
+
+B64 = re.compile(r"[A-Za-z0-9+/=\s]+")
+
+
+def not_html(raw, text):
+    """Why raw is not a decoded HTML export, or None. Every text check above finds nothing in
+    base64 or in a body with no tags, so such input must fail here instead of passing
+    (2026-12-29: a still-base64 export PASSed with 0 bold spans)."""
+    if raw.strip() and "<" not in raw and B64.fullmatch(raw.strip()):
+        return "export is still base64: decode it (or pass the connector's JSON) - fails closed"
+    if not re.search(r"<(html|body)\b", raw, re.I):
+        return "not an HTML export (no <html> or <body>) - fails closed"
+    if not text.strip():
+        return "no rendered text to check - fails closed"
+    return None
 
 
 def text_of(path):
@@ -48,6 +66,9 @@ def text_of(path):
 def check(path, source=None):
     """(title, [failure], bold span count)."""
     title, text, raw = text_of(path)
+    bad = not_html(raw, text)
+    if bad:
+        return title, [bad], 0
     fails = [name for name, rx in LITERAL.items() if rx.search(text)]
     if MOJIBAKE.search(text):
         fails.append("mojibake")

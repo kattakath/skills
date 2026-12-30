@@ -596,14 +596,24 @@ def doc_check(files, source=None):
         return subprocess.run([sys.executable, "-I", str(SCRIPTS / "doc_check.py"), *args], capture_output=True, text=True)
 r = doc_check([("e.json", export(GOOD))])
 check(r.returncode == 0 and "PASS  Example Doc  (1 bold spans)" in r.stdout, "doc_check: a clean export passes; a # in a code font is not a heading")
-r = doc_check([("e.html", "<p>**not bold**</p>")])
+r = doc_check([("e.html", "<html><body><p>**not bold**</p></body></html>")])
 check(r.returncode == 1 and "literal **bold**" in r.stdout, "doc_check: literal ** fails (raw .html input)")
-r = doc_check([("e.json", export("<p>CafÃ©</p>"))])
+r = doc_check([("e.json", export("<html><body><p>CafÃ©</p></body></html>"))])
 check(r.returncode == 1 and "mojibake" in r.stdout, "doc_check: mojibake fails")
-r = doc_check([("e.json", export("<p>Tailor  now</p>"))], source=("s.md", "# T\n\nTailor <company> now\n"))
+r = doc_check([("e.json", export("<html><body><p>Tailor  now</p></body></html>"))], source=("s.md", "# T\n\nTailor <company> now\n"))
 check(r.returncode == 1 and "dropped <...> text: <company>" in r.stdout, "doc_check --source: a dropped <word> fails")
 r = doc_check([("e.json", "{not json")])
 check(r.returncode == 1 and "fails closed" in r.stdout, "doc_check: an unreadable export fails closed")
+# 2026-12-29 fail-open: a still-base64 export had no literals to match and PASSed (0 bold spans).
+B64BODY = base64.b64encode(b"<html><body><p>**bold** left raw</p></body></html>").decode() + "\n"
+r = doc_check([("b64.html", B64BODY)])
+check(r.returncode == 1 and "still base64" in r.stdout, "doc_check: a still-base64 .html export fails closed")
+r = doc_check([("e.json", json.dumps({"title": "T", "content": base64.b64encode(B64BODY.encode()).decode()}))])
+check(r.returncode == 1 and "still base64" in r.stdout, "doc_check: a double-encoded JSON export fails closed")
+r = doc_check([("e.html", "<p>**not bold**</p>")])
+check(r.returncode == 1 and "no <html> or <body>" in r.stdout, "doc_check: a fragment with no <html>/<body> fails closed")
+r = doc_check([("e.json", export("<html><body></body></html>"))])
+check(r.returncode == 1 and "no rendered text" in r.stdout, "doc_check: an export with no text fails closed")
 
 # ---- doc_replace: create -> verify -> relink -> retire --------------------------------------
 OLD, NEW = "OLD" + "o" * 25, "NEW" + "n" * 25
