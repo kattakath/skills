@@ -82,6 +82,35 @@ let s3Body = Buffer.alloc(0);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+/**
+ * An image header with a real pixel size: PNG (IHDR) or JPEG (APP0, optional APP1 padding of
+ * `pad` bytes — EXIF pushes the SOF marker that far in —, then SOF0). Enough for every size
+ * reader in the CLI; never decoded.
+ * @param {number} w @param {number} h @param {"png" | "jpeg"} kind @param {number} [pad]
+ */
+function sized(w, h, kind, pad = 0) {
+  if (kind === "png") {
+    const b = Buffer.alloc(40);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b, 0);
+    b.write("IHDR", 12, "latin1");
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return b;
+  }
+  /** @type {Buffer[]} */
+  const parts = [Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0])];
+  for (let left = pad; left > 0; left -= 60000) {
+    const n = Math.min(60000, left);
+    const seg = Buffer.alloc(4 + n);
+    seg.writeUInt16BE(0xffe1, 0);
+    seg.writeUInt16BE(n + 2, 2);
+    parts.push(seg);
+  }
+  const sof = Buffer.from([0xff, 0xc0, 0, 17, 8, 0, 0, 0, 0, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  sof.writeUInt16BE(h, 5);
+  sof.writeUInt16BE(w, 7);
+  return Buffer.concat([...parts, sof, Buffer.from([0xff, 0xd9])]);
+}
 
 const boardByToken = (/** @type {string} */ auth) => [...boards.values()].find((b) => `Bearer ${b.token}` === auth);
 const server = createServer((req, res) => {
@@ -113,6 +142,9 @@ const server = createServer((req, res) => {
     if (path === "/thumb.png") return send(200, PNG, "image/png");
     if (path === "/thumb.webp") return send(200, WEBP, "image/webp");
     if (path === "/needs-referer.jpg") return req.headers.referer ? send(200, JPEG, "image/jpeg") : send(403, "no referer", "text/plain");
+    // /px/<w>x<h>.<png|jpg>: an image of that real size (rethumb candidates)
+    const px = path.match(/^\/px\/(\d+)x(\d+)\.(png|jpg)$/);
+    if (px) return send(200, sized(Number(px[1]), Number(px[2]), px[3] === "png" ? "png" : "jpeg"), px[3] === "png" ? "image/png" : "image/jpeg");
     if (path === "/s3" && req.method === "POST") {
       s3Auth = auth;
       s3Body = raw;
@@ -715,6 +747,146 @@ srow = r.json?.[0];
 check(r.code === 0 && srow?.verified && srow.thumbs?.verified && srow.thumbs.uploaded && srow.thumbs.before === sha(OLD) && srow.thumbs.captured === sha(png(1280, 800, 11)) && cdpStub.open.size === 0, "shuffle --apply: then the thumbnail is refreshed and verified by hash");
 check(leakFree(r), "shuffle: no edit URL or token printed");
 
+// rethumb: a dedicated board, a stub resolver (the NDJSON contract), real-sized images
+const resolverStub = join(here, "fixtures", "resolver-stub.mjs");
+chmodSync(resolverStub, 0o755);
+const PLAN = join(tmp, "resolver-plan.json");
+const RLOG = join(tmp, "resolver.log");
+const R = `${process.execPath} ${resolverStub}`; // split like a shell line: two words
+const H = (/** @type {string} */ k) => `https://${k}.example.invalid/`;
+writeFileSync(
+  PLAN,
+  JSON.stringify({
+    [H("d1")]: { url: `${BASE}/px/800x600.png`, w: 800, h: 600 },
+    [H("d2")]: { url: `${BASE}/px/400x300.jpg`, w: 400, h: 300, referer: "https://ref.example.invalid/" },
+    [H("d3")]: { url: `${BASE}/px/800x600.png`, w: 800, h: 600 },
+    [H("d4")]: { url: `${BASE}/px/50x50.png`, w: 2000, h: 2000 }, // lies about its size
+    [H("d8")]: { url: `${BASE}/px/640x480.png`, w: 640, h: 480 },
+  }),
+);
+const resolverLines = () => (existsSync(RLOG) ? readFileSync(RLOG, "utf8").trim().split("\n").filter(Boolean).length : 0);
+const renv = { OPERA_PINBOARDS_THUMB_RESOLVER: R, STUB_RESOLVER_PLAN: PLAN, STUB_RESOLVER_LOG: RLOG };
+stored.set("images/d1.jpg", sized(200, 100, "jpeg", 70000)); // SOF ~70 KB in: a progressive sniff
+stored.set("images/d3.png", sized(1000, 1000, "png"));
+stored.set("images/d4.png", sized(100, 100, "png"));
+boards.set("dddd-4444", {
+  token: jwt("BOARDD"),
+  next: 20,
+  details: { id: "dddd-4444", name: "Delta rethumb", product: "desktop", theme: JSON.stringify({ layout: "DEFAULT" }), img: {} },
+  items: [
+    { id: "1", pos: { x: 0, y: 1 }, link: { href: H("d1"), title: "d1" }, img: { src: "images/d1.jpg" } },
+    { id: "2", pos: { x: 1, y: 1 }, link: { href: H("d2"), title: "d2" } },
+    { id: "3", pos: { x: 2, y: 1 }, link: { href: H("d3"), title: "d3" }, img: { src: "images/d3.png" } },
+    { id: "4", pos: { x: 3, y: 1 }, link: { href: H("d4"), title: "d4" }, img: { src: "images/d4.png" } },
+    { id: "5", pos: { x: 0, y: 2 }, title: { v: "d5 headline" }, link: { href: H("d5"), title: "d5" } },
+    { id: "6", pos: { x: 1, y: 2 }, title: { v: "a note with no link" } },
+  ],
+});
+TOK.d = jwt("BOARDD");
+const bstate = JSON.parse(readFileSync(stateFile, "utf8"));
+bstate.nodes.push({ id: "305", parentId: "7", title: "Delta rethumb", url: `${APP}/edit/dddd-4444/${TOK.d}` });
+writeFileSync(stateFile, JSON.stringify(bstate));
+const delta = /** @type {any} */ (boards.get("dddd-4444"));
+const dPlace = () => JSON.stringify(delta.items.map((/** @type {any} */ i) => [i.id, i.pos]));
+const PLACE0 = dPlace();
+
+r = await run(["rethumb", "Delta rethumb"]);
+check(r.code === 64 && /thumbs\.resolver/.test(r.stderr) && !/usage:/.test(r.stderr), "rethumb with no thumbs.resolver: exit 64, one clear line naming the setting");
+r = await run(["rethumb", "Delta rethumb"], { OPERA_PINBOARDS_THUMB_RESOLVER: `${R} | cat` });
+check(r.code === 64 && /ONE command/.test(r.stderr), "thumbs.resolver with a pipe: exit 64");
+r = await run(["rethumb"], renv);
+check(r.code === 64, "rethumb with no board: usage");
+
+posts = log.length;
+bkN = backups().length;
+r = await run(["rethumb", "Delta rethumb", "--json"], renv);
+let rrow = r.json?.[0];
+check(r.code === 0 && rrow?.pins === 5 && rrow.asked === 5 && rrow.better === 2 && !rrow.applied, "rethumb preview: 5 linked pins asked (the note is not), 2 strictly larger");
+check(resolverLines() === 5 && readFileSync(RLOG, "utf8").split("\n")[0] === JSON.stringify({ id: "1", href: H("d1"), w: 200, h: 100 }), "resolver contract: NDJSON {id, href, w, h} with the CURRENT size, header-sniffed (SOF 70 KB in)");
+check(!log.slice(posts).some((l) => l.method !== "GET") && backups().length === bkN, "rethumb preview: 0 writes, no backup");
+check(JSON.stringify(rrow?.plan) === JSON.stringify([{ id: "1", from: "200x100", to: "800x600" }, { id: "2", from: "0x0", to: "400x300" }]), "rethumb preview: the plan (pin, from, to)");
+check(rrow?.notes?.some((/** @type {any} */ x) => x.id === "4" && /claimed 2000x2000, measured 50x50/.test(x.note)), "a resolver that lies about the size: re-measured from the bytes, not swapped");
+
+r = await run(["rethumb", "Delta rethumb", "--apply", "--json"], renv);
+rrow = r.json?.[0];
+const d1 = delta.items.find((/** @type {any} */ i) => i.id === "1");
+const d2 = delta.items.find((/** @type {any} */ i) => i.id === "2");
+check(r.code === 0 && rrow?.swapped === 2 && rrow.kept === 2 && rrow.applied, "rethumb --apply: 2 swapped, both kept id+pos (verified on a fresh GET)");
+check(resolverLines() === 5, "rethumb --apply right after the preview: 0 resolver calls (cached)");
+check(d1?.img?.src === "images/1.png" && d2?.img?.src === "images/2.jpeg" && dPlace() === PLACE0 && delta.items.length === 6, "in place: same ids, same pos, new img.src keys, no pin added or lost");
+check(d1?.link?.title === "d1" && delta.items.find((/** @type {any} */ i) => i.id === "5")?.title?.v === "d5 headline", "the PATCH carries the full item (link kept; another pin's headline untouched)");
+check(backups().length === bkN + 1, "rethumb --apply: one backup first");
+const cacheFile = join(tmp, "state", "rethumb-cache.json");
+check(existsSync(cacheFile) && (statSync(cacheFile).mode & 0o777) === 0o600 && !SECRET_MARKS().concat(TOK.d).some((t) => readFileSync(cacheFile, "utf8").includes(t)), "rethumb cache: 0600, no token");
+
+posts = log.length;
+let t0 = Date.now();
+r = await run(["rethumb", "Delta rethumb", "--apply", "--json"], renv);
+const rerunMs = Date.now() - t0;
+check(r.code === 0 && resolverLines() === 5 && !log.slice(posts).some((l) => l.method !== "GET") && rerunMs < 10000, `rerun, no new pins: 0 resolver calls, 0 writes, ${rerunMs} ms (< 10 s)`);
+check(!log.slice(posts).some((l) => l.path.startsWith("/img/")), "rerun: not even a measurement (the applied state comes from the cache, not the CDN)");
+
+delta.items.push({ id: "8", pos: { x: 2, y: 2 }, link: { href: H("d8"), title: "d8" } });
+r = await run(["rethumb", "Delta rethumb", "--apply", "--json"], renv);
+check(r.code === 0 && resolverLines() === 6 && r.json?.[0]?.asked === 1 && r.json[0].swapped === 1, "a new pin: only it is sent to the resolver, and swapped");
+
+posts = log.length;
+r = await run(["rethumb", "Delta rethumb", "--apply", "--json"], { ...renv, OPERA_PINBOARDS_RETHUMB_TTL_DAYS: "0" });
+check(r.code === 0 && resolverLines() === 12 && r.json?.[0]?.swapped === 0 && !log.slice(posts).some((l) => l.method !== "GET"), "TTL 0: every pin asked again; an equal size is not strictly larger: 0 writes");
+r = await run(["rethumb", "Delta rethumb", "--force", "--json"], renv);
+check(r.code === 0 && resolverLines() === 18, "--force: the cache is ignored once");
+
+r = await run(["rethumb", "Delta rethumb", "--force", "--json"], { ...renv, STUB_RESOLVER_JUNK: "1" });
+check(r.code === 0 && r.json?.[0]?.resolver?.ignoredLines === 3, "resolver lines for an unknown id, a non-http url, or not JSON: ignored and counted");
+r = await run(["rethumb", "Delta rethumb", "--force"], { ...renv, STUB_RESOLVER_EXIT: "3" });
+check(r.code === 1 && /resolver FAILED \(exited 3/.test(r.stdout), "resolver exits non-zero: reported, exit 1");
+r = await run(["rethumb", "Delta rethumb", "--force"], { ...renv, OPERA_PINBOARDS_THUMB_RESOLVER: join(tmp, "no-such-resolver") });
+check(r.code === 1 && /cannot run .*\(thumbs\.resolver\)/.test(r.stdout), "resolver missing: reported (names the setting), exit 1");
+
+// the cache: a failed resolver caches nothing for the pins it did not answer
+const before5 = JSON.parse(readFileSync(cacheFile, "utf8")).pins["dddd-4444/5"]?.checkedAt;
+await new Promise((res) => setTimeout(res, 5));
+r = await run(["rethumb", "Delta rethumb", "--force"], { ...renv, STUB_RESOLVER_EXIT: "3" });
+check(JSON.parse(readFileSync(cacheFile, "utf8")).pins["dddd-4444/5"]?.checkedAt === before5, "a failed resolver: 'no better image' is NOT cached for the pins it did not answer");
+
+// thumbs refresh, in parallel: one background tab per board, at once
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 21))], distinct: 40, queued: ["zzzz-9999"] };
+cdpStub.stats.peak = 0;
+r = await run(["thumbs", "refresh", "--all", "--apply", "--json"], {});
+const prow = r.json || [];
+check(r.code === 0 && prow.length === 4 && prow.every((/** @type {any} */ x) => x.uploaded && x.verified), "thumbs refresh --all --apply: every board uploaded and verified");
+check(cdpStub.stats.peak >= 4, `--all runs the boards concurrently (peak ${cdpStub.stats.peak} background tabs open at once)`);
+check(prow[0]?.pendingAfter?.cleared >= 1 && prow[0].pendingAfter.left === 0 && scene.queued?.length === 0 && cdpStub.open.size === 0, "then every pending app capture is cleared (0 left), and no tab of ours stays open");
+check(prow.map((/** @type {any} */ x) => x.board).join() === "aaaa-1111,bbbb-2222,cccc-3333,dddd-4444", "rows come back in board order");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 22))], distinct: 40, queued: ["zzzz-9999"] };
+cdpStub.stats.peak = 0;
+r = await run(["thumbs", "refresh", "Alpha board", "Beta board", "--apply", "--parallel", "1", "--json"]);
+check(r.code === 0 && r.json?.length === 2 && cdpStub.stats.peak === 1 && scene.queued?.includes("zzzz-9999"), "--parallel 1: one tab at a time; named boards (not --all) leave other queued captures alone");
+r = await run(["thumbs", "refresh", "Alpha board", "--parallel", "0"]);
+check(r.code === 64, "--parallel 0: usage");
+
+// cycle: one process, then the benchmark table
+delta.items.push({ id: "9", pos: { x: 3, y: 2 }, link: { href: H("d1").replace("d1", "d9"), title: "d9" } });
+JSON.parse(readFileSync(PLAN, "utf8"));
+writeFileSync(PLAN, JSON.stringify({ ...JSON.parse(readFileSync(PLAN, "utf8")), [H("d9")]: { url: `${BASE}/px/900x700.jpg`, w: 900, h: 700 } }));
+r = await run(["cycle", "Delta rethumb", "--apply"], { ...renv, OPERA_CDP_URL: "http://127.0.0.1:9" });
+check(r.code === 3 && delta.items.find((/** @type {any} */ i) => i.id === "9")?.img === undefined, "cycle --apply without live Opera: exit 3 before any write");
+r = await run(["cycle", "Delta rethumb", "--apply"]);
+check(r.code === 64 && /thumbs\.resolver/.test(r.stderr), "cycle with no thumbs.resolver: exit 64");
+posts = log.length;
+r = await run(["cycle", "Delta rethumb", "--json"], renv);
+check(r.code === 0 && !log.slice(posts).some((l) => l.method !== "GET") && r.json?.benchmark?.[1]?.result === "n/a" && r.json.verify === null, "cycle preview: 0 writes; unmeasured rows say n/a, not PASS");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 23))], distinct: 40, queued: ["zzzz-9999"] };
+const placeC = dPlace();
+r = await run(["cycle", "Delta rethumb", "--apply"], renv);
+const bench = r.stdout.split("\nbenchmark\n")[1] || "";check(r.code === 0 && /^PASS\s+rethumb keeps id\+pos of swapped pins\s+1\/1 \(100%\)/m.test(bench), "cycle: rethumb row PASS (1/1 kept id+pos)");
+check(/^PASS\s+rethumb rerun, no new pins\s+[\d.]+ s, 0 write\(s\), 0 resolver pin\(s\)/m.test(bench), "cycle: the rerun row PASS (0 writes, 0 resolver pins)");
+check(/^PASS\s+covers for 1 board\(s\)/m.test(bench) && /^PASS\s+pending app captures left\s+0/m.test(bench) && /^n\/a\s+leak gates/m.test(bench), "cycle: covers and pending rows PASS; the leak-gate row says n/a (a repo check)");
+check(/run: opera-pinboards thumbs verify dddd-4444$/m.test(r.stdout) && dPlace() !== placeC, "cycle: prints the `thumbs verify` to run later, and the board was shuffled");
+check(leakFree(r), "cycle: no edit URL or token printed");
+r = await run(["cycle", "Delta rethumb", "--all"], renv);
+check(r.code === 64, "cycle with a board AND --all: usage");
+
 // doctor
 r = await run(["doctor", "--json"]);
 check(r.code === 0 && r.json?.ok && r.json.rows.some((/** @type {any} */ x) => x.check === "boards" && x.status === "ok"), "doctor: ok against the stubs");
@@ -726,6 +898,8 @@ const rest = [...backups().map((f) => readFileSync(join(BK, f), "utf8")), exists
 const auditText = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8") : "";
 check(!SECRET_MARKS().some((t) => rest.includes(t)) && !/eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(auditText), "no token in any backup or the audit log");
 const lines = readFileSync(AUDIT, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+check(lines.every((l) => Object.values(l.counts || {}).every((v) => typeof v === "number" || typeof v === "boolean")), "audit: every count is a number or boolean (no NaN serialised as null)");
+check(lines.some((l) => l.verb === "rethumb --apply" && l.counts.swapped === 2) && lines.some((l) => l.verb === "cycle --apply"), "audit: rethumb and cycle rows");
 check(lines.length > 5 && lines.every((l) => l.ts && l.verb && "exit" in l) && !/example\.invalid|board"/.test(JSON.stringify(lines.map((l) => l.counts))), "audit: one JSON line per write, ids and counts only");
 
 server.close();

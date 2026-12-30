@@ -8,9 +8,16 @@
 // The thumbnail URLs default to Google's public WebP gallery (a JPEG and a WebP);
 // OPERA_PINBOARDS_LIVE_JPEG / OPERA_PINBOARDS_LIVE_WEBP override them.
 //
-// It also MEASURES two things the offline suite cannot: whether PATCH /boards {theme} persists
-// a layout, and whether a deleted pin's img.src key still serves after `restore`.
+// It also MEASURES what the offline suite cannot: whether PATCH /boards {theme} persists a
+// layout, whether a deleted pin's img.src key still serves after `restore`, whether `rethumb`'s
+// in-place swap keeps id and pos on the real service (with tests/fixtures/resolver-stub.mjs as
+// thumbs.resolver), and whether a PARALLEL `thumbs refresh` of two boards (a second throwaway
+// board) leaves any of the app's own captures queued — the weakest assumption of 1.8.0.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import config from "../lib/config.js";
 
 const { loadConfig } = config;
@@ -29,8 +36,8 @@ let n = 0;
 const check = (/** @type {boolean} */ c, /** @type {string} */ m) => (n++, c ? console.log(`ok   ${m}`) : (fail++, console.error(`FAIL ${m}`)));
 /** Every token seen; output is scanned for each. @type {Set<string>} */
 const secrets = new Set();
-const run = (/** @type {string[]} */ args) => {
-  const r = spawnSync(bin, args, { encoding: "utf8" });
+const run = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const r = spawnSync(bin, args, { encoding: "utf8", env: { ...process.env, ...env } });
   const all = `${r.stdout}${r.stderr}`;
   if ([...secrets].some((t) => all.includes(t)) || /eyJ[A-Za-z0-9_-]{4,}\.eyJ/.test(all)) check(false, `no token printed by ${args[0]}`);
   let json = null;
@@ -53,6 +60,8 @@ function own(/** @type {string} */ id) {
 
 /** @type {string | null} */
 let boardId = null;
+/** @type {string | null} */
+let board2 = null;
 try {
   let r = run(["create", NAME, "--json"]);
   check(r.code === 0 && r.json?.created === true, `create: ${r.code} ${r.stderr.trim()}`);
@@ -103,7 +112,48 @@ try {
   check(Boolean(back?.img?.src), "restore: the pin carries its old img.src key");
   // The app's production image host (its bundle's `get image()`) serves <host>/<img.src>.
   if (back?.img?.src) console.log(`info MEASURE a deleted pin's image after restore: HTTP ${await head(back.img.src)}`);
+
+  // rethumb, live: a pin with no image, a stub resolver that offers the JPEG for it
+  r = run(["add", boardId, "https://example.net/", "--json"]);
+  check(r.code === 0 && r.json?.created, "add a pin with no thumbnail (for rethumb)");
+  const pinBefore = (run(["ls", boardId, "--json"]).json || []).find((/** @type {any} */ p) => p.link?.href === "https://example.net/");
+  const tmp = mkdtempSync(join(tmpdir(), "opb-live-"));
+  const plan = join(tmp, "plan.json");
+  writeFileSync(plan, JSON.stringify({ "https://example.net/": { url: JPEG, w: 1, h: 1 } }));
+  const stub = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "resolver-stub.mjs");
+  const renv = { OPERA_PINBOARDS_THUMB_RESOLVER: `${process.execPath} ${stub}`, STUB_RESOLVER_PLAN: plan, STUB_RESOLVER_LOG: join(tmp, "resolver.log") };
+  r = run(["rethumb", boardId, "--apply", "--json"], renv);
+  const pinAfter = (run(["ls", boardId, "--json"]).json || []).find((/** @type {any} */ p) => p.id === pinBefore?.id);
+  check(r.code === 0 && r.json?.[0]?.swapped >= 1 && r.json[0].kept === r.json[0].swapped, `rethumb --apply: swapped and kept id+pos (${r.json?.[0]?.kept}/${r.json?.[0]?.swapped}) ${r.stderr.trim()}`);
+  check(Boolean(pinAfter?.img?.src) && JSON.stringify(pinAfter.pos) === JSON.stringify(pinBefore?.pos), "MEASURE rethumb in place on the real service: same id, same pos, an image now");
+  const t0 = Date.now();
+  r = run(["rethumb", boardId, "--apply", "--json"], renv);
+  check(r.code === 0 && r.json?.[0]?.asked === 0 && r.json[0].swapped === 0, `rethumb rerun: 0 asked, 0 swapped, ${Date.now() - t0} ms`);
+
+  // parallel thumbs refresh of two throwaway boards, then: is anything of theirs queued?
+  r = run(["create", `${NAME} b`, "--json"]);
+  board2 = r.json?.id ?? null;
+  if (board2) own(board2);
+  check(Boolean(board2), "create a second throwaway board (parallel refresh)");
+  if (board2) {
+    run(["add", board2, "https://example.com/", "--thumb", JPEG, "--json"]);
+    const t1 = Date.now();
+    r = run(["thumbs", "refresh", boardId, board2, "--apply", "--json"]);
+    const ms = Date.now() - t1;
+    check(r.code === 0 && (r.json || []).length === 2 && r.json.every((/** @type {any} */ x) => x.uploaded), `MEASURE parallel thumbs refresh of 2 boards: ${ms} ms ${r.code ? r.stderr.trim() : ""}`);
+    const q = run(["thumbs", "pending", "--json"]).json;
+    check(Array.isArray(q?.pending) && !q.pending.includes(boardId) && !q.pending.includes(board2), "MEASURE after a parallel refresh, neither board's app capture is queued");
+  }
 } finally {
+  if (board2) {
+    const o = own(board2);
+    if (o) {
+      const d = await fetch(`${API}/boards`, { method: "DELETE", headers: { Authorization: `Bearer ${o.token}` } });
+      check(d.ok, `cleanup: DELETE the second board -> HTTP ${d.status}`);
+      const rm = spawnSync("opera-bookmarks", ["rm", o.bookmarkId], { encoding: "utf8" });
+      check(rm.status === 0, `cleanup: the second board's bookmark moved to Trash${rm.status === 0 ? "" : ` (trash bookmark ${o.bookmarkId} by hand)`}`);
+    } else check(false, `cleanup: board ${board2} has no bookmark; delete it by hand`);
+  }
   if (boardId) {
     const o = own(boardId);
     if (o) {

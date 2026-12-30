@@ -8,7 +8,8 @@ description: >-
   set a board's layout. Triggers: "add to a Pinboard", "pin this", "put these links on my
   pinboard", "make a new pinboard", "what's on my pinboard", "remove these pins", "undo the
   pinboard change", "restore the pinboard", "clean up pin titles", "make the pinboard dense /
-  spacious", "export my pinboard", "pinboard.opera.com". Never for raw calls to
+  spacious", "export my pinboard", "reshuffle my pinboards", "sharper pin images",
+  "refresh the board covers", "pinboard.opera.com". Never for raw calls to
   pinboard.opera-api.com, CDP scripts against the Pinboards app, or listing the pinboard
   bookmarks (their URLs carry tokens): the plugin's guard blocks all three.
 ---
@@ -40,8 +41,10 @@ Writes are expected work, not an exception: every write snapshots the board firs
 | `layout <board> default\|dense\|spacious` | set the layout | verified on a fresh GET |
 | `restore <backup-file> [--apply]` | put a backup back | preview, then `--apply`; never deletes |
 | `shuffle <board>\|--all [--apply] [--seed N] [--no-thumbs]` | random pin order within each section, then a thumbnail refresh | preview, then `--apply` (backup first; prints the seed and backup); undo with `restore <backup> --apply` |
-| `thumbs refresh <board>\|--all [--apply] [--force]` | re-take a stale board thumbnail (964x565 PNG, full width; set `thumbs.hide` to keep floating buttons out); prints the image hash before and captured | preview, then `--apply` per board; **needs live Opera** (exit 3); set `thumbs.marker` when a user stylesheet must be applied first. **`OPEN_TAB`** (exit 1): the board's edit page is open, see below |
-| `thumbs verify <board>\|--all` | is the uploaded thumbnail served yet (CDN, up to 10 min); `OVERWRITTEN` means another upload replaced it, `OVERWRITTEN (open tab)` that the board's edit page is open | read-only; exit 1 unless verified |
+| `rethumb <board>\|--all [--apply] [--force]` | swap each pin's image for the largest one `thumbs.resolver` finds, in place (same id, same pos), when strictly larger | preview, then `--apply` (backup first); cached per pin, so a rerun is ~0 work; `--force` asks the resolver again. **exit 64** if `thumbs.resolver` is unset: report it, never write a resolver yourself |
+| `cycle <board>\|--all [--apply] [--parallel N]` | the full reshuffle: rethumb, shuffle, parallel thumbnail refresh, clear-pending, then a benchmark table | **the one command for "reshuffle"**; run `opera-cdp exec -- opera-pinboards cycle --all --apply`; it prints the `thumbs verify` to run after up to 10 min: run it then, never poll |
+| `thumbs refresh <board>…\|--all [--apply] [--force] [--parallel N]` | re-take a stale board thumbnail (964x565 PNG, full width; set `thumbs.hide` to keep floating buttons out); prints the image hash before and captured | preview, then `--apply` per board; **needs live Opera** (exit 3); set `thumbs.marker` when a user stylesheet must be applied first. **`OPEN_TAB`** (exit 1): the board's edit page is open, see below |
+| `thumbs verify <board>…\|--all` | is the uploaded thumbnail served yet (CDN, up to 10 min); `OVERWRITTEN` means another upload replaced it, `OVERWRITTEN (open tab)` that the board's edit page is open | read-only; exit 1 unless verified |
 | `thumbs pending` / `thumbs clear-pending` | list / remove the app's queued captures (`thumb.*`), which the next All Pinboards visit would upload | needs live Opera; run `clear-pending` after anything that opens board edit pages |
 | `doctor` / `config` / `version` | health, settings, version | read-only |
 
@@ -63,8 +66,8 @@ what `thumbs refresh` uploads. Never close, reload or activate the operator's ta
 |---|---|---|
 | 0 | ok | — |
 | 1 | failure (no such board/pin, an API error, a thumbnail that failed) | read stderr; a failed thumbnail leaves the pin, and re-running the same `add` retries it |
-| 3 | `create`, `thumbs refresh` or `shuffle --apply` needs the running Opera over CDP | re-run under `opera-cdp exec -- opera-pinboards create <name>`; without `opera-cdp`, report the launch flags it names |
-| 64 | usage, or Node older than 22 | fix the arguments; for the runtime, run `/opera-pinboards:doctor` |
+| 3 | `create`, `thumbs refresh`, `shuffle --apply` or `cycle --apply` needs the running Opera over CDP | re-run under `opera-cdp exec -- opera-pinboards create <name>`; without `opera-cdp`, report the launch flags it names |
+| 64 | usage, Node older than 22, or `rethumb`/`cycle` with no `thumbs.resolver` | fix the arguments; for the runtime, run `/opera-pinboards:doctor`; for the resolver, tell the operator the setting is unset |
 
 Every error after a write began says a backup exists: `restore <backup> --json` previews
 putting it back.

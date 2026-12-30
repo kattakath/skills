@@ -34,8 +34,10 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 | `layout <board> default\|dense\|spacious` | set the layout; verified on a fresh GET | yes |
 | `restore <backup-file> [--apply]` | put a backup's pins and theme back; never deletes a pin; preview until `--apply` | with `--apply` |
 | `shuffle <board>\|--all [--apply] [--seed N] [--no-thumbs]` | a random pin order: within each section (`pos.y`), the section's own `pos.x` values dealt by Fisher–Yates (seeded PRNG; the seed is printed, so a preview's order is reproducible). Verified on a fresh GET (same pin set, every pin where planned, order changed), then `thumbs refresh` unless `--no-thumbs`. Undo: `restore <backup> --apply` | with `--apply`; needs live Opera unless `--no-thumbs` (checked before any write) |
-| `thumbs refresh <board>\|--all [--apply] [--force]` | re-take the board's thumbnail (a 964x565 PNG screenshot of its page in a BACKGROUND tab, full width; `thumbs.hide` elements hidden) and upload it; preview until `--apply`. The image CDN may serve the old copy for up to 10 min. A board whose edit page is open in Opera is skipped as `OPEN_TAB` (with the count; exit 1) unless `--force`: that tab's own capture would replace ours. The operator's tabs are only listed, never touched | with `--apply`; needs live Opera |
-| `thumbs verify <board>\|--all` | does the CDN serve the last upload yet? `verified`, `pending` (inside the 10 min), `OVERWRITTEN` (served is neither ours nor the image before it: another upload won; `OVERWRITTEN (open tab)` when the board's edit page is open), or `STALE`; exit 1 unless all verified | no |
+| `rethumb <board>\|--all [--apply] [--force]` | swap each linked pin's image for the largest one `thumbs.resolver` finds, IN PLACE (same id, same pos: `POST /images/<pin id>` + `PATCH /items` with the full item), when it is **strictly larger in pixel area**. Current size: header-sniffed from the image host; candidate size: measured from the downloaded bytes (the resolver's `w`/`h` is a claim). Cached per pin (below), so a rerun with no new pins makes 0 resolver calls and 0 writes. Preview until `--apply`; backup first; verified on a fresh GET | with `--apply`; exit 64 if `thumbs.resolver` is unset |
+| `cycle <board>\|--all [--apply] [--parallel N]` | `rethumb` → a second `rethumb` (the cache check) → `shuffle --no-thumbs` → `thumbs refresh` (parallel) → `clear-pending`, in ONE process (one `opera-cdp exec --` lease); prints per-step times and writes, a benchmark table, and the `thumbs verify` to run once the CDN's 10 min have passed (it never polls) | with `--apply`; needs live Opera (checked before any write) |
+| `thumbs refresh <board>…\|--all [--apply] [--force] [--parallel N]` | re-take the board's thumbnail (a 964x565 PNG screenshot of its page in a BACKGROUND tab, full width; `thumbs.hide` elements hidden) and upload it; preview until `--apply`. The image CDN may serve the old copy for up to 10 min. A board whose edit page is open in Opera is skipped as `OPEN_TAB` (with the count; exit 1) unless `--force`: that tab's own capture would replace ours. The operator's tabs are only listed, never touched. Boards run CONCURRENTLY, one background tab each (`--parallel N`, default: all of them); `--all --apply` then clears every pending app capture once all our tabs are closed | with `--apply`; needs live Opera |
+| `thumbs verify <board>…\|--all` | does the CDN serve the last upload yet? `verified`, `pending` (inside the 10 min), `OVERWRITTEN` (served is neither ours nor the image before it: another upload won; `OVERWRITTEN (open tab)` when the board's edit page is open), or `STALE`; exit 1 unless all verified | no |
 | `thumbs pending` | board ids with an app capture queued (`thumb.<id>`) for the next All Pinboards visit to upload, and the app's open pages (kind and board id, never a URL); ids only | no; needs live Opera |
 | `thumbs watch <board> [--seconds N]` | diagnostic: opens the board's edit page in OUR OWN background tab and logs, for N s (5–600), the API and upload calls the page and the app's shared worker make (ids redacted) and whether `thumb.<id>` is queued; clears what it queued | app storage only; needs live Opera |
 | `thumbs clear-pending` | remove every queued `thumb.*` (ids printed); idempotent; exit 1 if any comes back. Run it after anything that opens board edit pages | yes (app storage only); needs live Opera |
@@ -76,6 +78,42 @@ from Opera's `pinboard` bookmark root through `opera-bookmarks`.
 - **Thumbnails:** fetched with `Accept: image/jpeg,image/png;q=0.9,image/*;q=0.5` (and
   `--referer` when the host needs one), typed by magic bytes, and anything not JPEG or PNG is
   converted to JPEG by `thumbs.convert` (macOS `sips` by default) before upload.
+
+## rethumb, the resolver contract, and cycle
+
+**`thumbs.resolver`** (env `OPERA_PINBOARDS_THUMB_RESOLVER`) is the command that finds a pin's
+largest image. This plugin ships none: finding images is site-specific, so it lives with the
+caller. Split like a shell line and run without a shell (one command; no pipes or redirects).
+
+| Direction | Shape (NDJSON, one object per line) |
+|---|---|
+| stdin, one line per pin asked | `{"id":"<pin id>","href":"<link.href>","w":<current w>,"h":<current h>}` (0x0 = no image) |
+| stdout, one line per pin found | `{"id":"<pin id>","url":"<image url>","w":N,"h":N,"referer":"<url or null>"}` |
+| no line for a pin | no better image |
+| exit 0 / non-zero | ok / a resolver failure: reported (exit 1); the lines it printed still count; nothing is written or cached for the pins it did not answer |
+
+- **Trust, but verify.** A line naming an id that was not sent, or a url that is not http(s),
+  is ignored and counted (`resolver.ignoredLines`). Every candidate is downloaded and
+  measured; a resolver that claims 2000x2000 for a 50x50 image swaps nothing.
+- **Pin ids are unique per board.** One resolver run covers every board; when two boards share
+  a pin id, the asks are split into id-unique runs.
+- **The cache** (`<state>/rethumb-cache.json`, 0600, no token or name): per `<board>/<pin>`,
+  the href, the resolver's answer and the pin's current image (`src`, w, h). A pin whose id
+  and href match an entry younger than `thumbs.cacheTtlDays` (default 7) is not sent to the
+  resolver; one whose `img.src` still matches is not measured either. The size after a swap
+  is RECORDED, never re-read: the CDN serves the old bytes for up to 10 min. `--force`
+  ignores the cache once; TTL 0 asks every time.
+- **Concurrency:** `thumbs.concurrency` (default 8) fetches, measurements and uploads at once.
+
+**`cycle`'s benchmark** (each row PASS / FAIL / n/a; n/a = not measured by this run):
+
+| Row | Target |
+|---|---|
+| rethumb keeps id+pos of swapped pins | 100% |
+| rethumb rerun, no new pins | < 10 s, 0 writes |
+| covers for N boards | < 4 s per board (20 s for 5) |
+| pending app captures left | 0 |
+| leak gates (no real host/URL) | a repo check (CI), always n/a at run time |
 
 ## What the guard blocks
 
@@ -139,6 +177,10 @@ File: `$XDG_CONFIG_HOME/opera-pinboards/config.json` (JSON, nested by the dots i
 | `thumbs.convert` | string | `"sips"` | `OPERA_PINBOARDS_CONVERT` | Converter for other formats (WebP, AVIF, …) to JPEG, run as `<convert> -s format jpeg <in> --out <out>` (macOS sips's arguments). `none` = no conversion: such a thumbnail fails with a clear error. |
 | `thumbs.marker` | string | `""` | `OPERA_PINBOARDS_THUMB_MARKER` | `thumbs refresh`: a CSS custom property (e.g. `--my-style`) that a user stylesheet sets on <html>. The capture waits until it is set, so the board thumbnail shows the styled page. Empty: no wait. |
 | `thumbs.hide` | string | `""` | `OPERA_PINBOARDS_THUMB_HIDE` | `thumbs refresh`: a CSS selector list for elements to leave out of the capture (e.g. floating buttons a user stylesheet adds), hidden with visibility:hidden in OUR background tab only, so nothing moves. Empty: nothing hidden. An invalid selector fails the capture. |
+| `thumbs.resolver` | string | `""` | `OPERA_PINBOARDS_THUMB_RESOLVER` | `rethumb` / `cycle`: the command that finds a pin's largest image (split like a shell line, run without a shell). Contract: NDJSON on stdin, one {"id","href","w","h"} per pin (w/h = the current image, 0 when none); NDJSON on stdout, one {"id","url","w","h","referer"} per pin it found something for (no line = no better image). Exit 0 = ok; non-zero = a failure (nothing is written for the pins it did not answer). Empty: `rethumb` exits 64. |
+| `thumbs.resolverTimeoutMs` | integer 1000–3600000 | `600000` | `OPERA_PINBOARDS_THUMB_RESOLVER_TIMEOUT_MS` | Longest run, in milliseconds, of one thumbs.resolver call; past it the resolver is killed and counts as failed. |
+| `thumbs.cacheTtlDays` | integer 0–365 | `7` | `OPERA_PINBOARDS_RETHUMB_TTL_DAYS` | `rethumb`: how long a pin's resolver answer (pin id + href -> image url, w, h) is reused before the resolver is asked again. 0 = ask every time. `--force` ignores the cache once. |
+| `thumbs.concurrency` | integer 1–64 | `8` | `OPERA_PINBOARDS_CONCURRENCY` | `rethumb`: how many image fetches, measurements and uploads run at once. |
 | `backups.dir` | string | `""` | `OPERA_PINBOARDS_BACKUP_DIR` | Backup directory (mode 0700, files 0600). Empty = $XDG_STATE_HOME/opera-pinboards/backups (~/.local/state when unset). |
 | `guard.enable` | boolean | `true` | `OPERA_PINBOARDS_GUARD_ENABLE` | Run the guard. Off = every tool call passes it. |
 | `audit.enable` | boolean | `true` | `OPERA_PINBOARDS_AUDIT_ENABLE` | Append to the audit log on every write. |
@@ -173,6 +215,8 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 | Option | Why it lost |
 |---|---|
 | Pinboard.in clients | a different service with the same name |
+| `rethumb`'s in-place swap keeps the pin's id and pos: the same `POST /images/<pin id>` + `PATCH /items {img:{src}}` pair as `add --thumb` on an existing pin | the pair is **measured** by the live test (`add --thumb`); `rethumb` verifies id, pos and the new key on a fresh GET after every swap. Whether a re-upload to a pin gets a NEW key or overwrites the old one is **not measured** live; the cache records the applied state either way, so a rerun does not depend on it |
+| parallel `thumbs refresh` leaves none of the app's own captures queued | **stub-tested** (each tab leaves the app before clearing its key; `--all --apply` then clears every `thumb.*`). Live: `tests/live.mjs` refreshes two throwaway boards at once and asserts neither is left queued; the 5-board timing target (< 20 s) is **not yet measured** live |
 | The app's own UI over CDP (real `Input.dispatchMouseEvent` clicks on its Appearance panel) | the scratch route for `layout`: tied to the UI's English labels and layout, and needs a CDP lease; `PATCH /boards {theme}` persists the same setting (measured), so the UI route was not built |
 | Ad-hoc scripts against the API | what this replaces: no backups, tokens in files and argv, drift between copies |
 | A token file next to the scripts | a second copy of a secret the bookmarks already hold |
@@ -190,6 +234,8 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
   Opera's own Pinboards sync re-adding it is a guess.
 - **The guard is a habit layer**: a script run by path is not opened unless the guard saw it
   being written.
+- **A resolver is the caller's**: this plugin defines the contract and verifies every answer,
+  but finds no images itself.
 - **No undocumented API is stable.** If a call starts failing, `doctor` and the live test are
   the first checks.
 
@@ -207,7 +253,8 @@ Keep the directory whole: the CLI reads `../config.schema.json` and
 
 - **Node.js 22+** (global `fetch`, `FormData`, `WebSocket`; no npm dependencies).
 - **opera-bookmarks** (this marketplace) for board discovery and `create`'s bookmark.
-- **Opera with CDP** on `cdp.port` (127.0.0.1) for `create` only; on the fleet, run it under
+- **A `thumbs.resolver` command** for `rethumb` and `cycle` (the contract above).
+- **Opera with CDP** on `cdp.port` (127.0.0.1) for `create`, `thumbs refresh` and `cycle --apply`; on the fleet, run it under
   `opera-cdp exec -- opera-pinboards create <name>`.
 - **macOS `sips`** (or another converter in `thumbs.convert`) for WebP/AVIF thumbnails.
 

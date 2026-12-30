@@ -35,13 +35,14 @@
 // one); `normalize` and `restore` preview until --apply.
 //
 // Exit codes: 0 ok, 1 failure, 3 needs live Opera (CDP: `create`, `thumbs refresh`), 64 usage.
-import { appendFileSync, accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { appendFileSync, accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import config from "./config.js";
+import shell from "../scripts/shell-split.js";
 
 const { CONFIG_FILE, loadConfig } = config;
 const CFG = loadConfig();
@@ -85,6 +86,8 @@ const err = (/** @type {string} */ s) => process.stderr.write(`${redact(s)}\n`);
 // ---------------------------------------------------------------- errors ------------
 class UsageError extends Error {}
 class NeedsLive extends Error {}
+/** Exit 64 with one line and no usage dump: a setting the verb needs is missing. */
+class NeedsSetting extends Error {}
 
 const USAGE = `usage: opera-pinboards <command> [args] [--json]
   boards                                  every board: id, name, pin count, layout
@@ -97,12 +100,14 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   normalize <board>|--all [--apply]       headline -> link.title; preview until --apply
   layout <board> default|dense|spacious   set the layout, verified on a fresh GET
   restore <backup-file> [--apply]         put a backup's pins and theme back; preview until --apply
-  thumbs refresh <board>|--all [--apply] [--force]
+  thumbs refresh <board>...|--all [--apply] [--force] [--parallel N]
                                           re-capture the board thumbnail in a background tab
                                           (needs live Opera); preview until --apply. Skips a
                                           board whose edit page is open (OPEN_TAB, exit 1)
-                                          unless --force
-  thumbs verify <board>|--all             does the image CDN serve the last upload yet?
+                                          unless --force. Boards run concurrently (N tabs,
+                                          default: all of them); --all --apply then clears
+                                          every pending app capture
+  thumbs verify <board>...|--all          does the image CDN serve the last upload yet?
   thumbs pending                          app captures waiting for the next overview visit
   thumbs clear-pending                    remove them all (ids printed); idempotent
   thumbs watch <board> [--seconds N]      diagnostic: what the board's edit page calls and
@@ -110,13 +115,23 @@ const USAGE = `usage: opera-pinboards <command> [args] [--json]
   shuffle <board>|--all [--apply] [--seed N] [--no-thumbs]
                                           random pin order (pos.x within each section);
                                           preview until --apply, then thumbs refresh
+  rethumb <board>|--all [--apply] [--force]
+                                          swap each pin's image for the largest one
+                                          thumbs.resolver finds, IN PLACE (same id, same pos),
+                                          when strictly larger (pixel area); cached per pin
+                                          (thumbs.cacheTtlDays; --force asks again)
+  cycle <board>|--all [--apply] [--parallel N]
+                                          rethumb, shuffle --no-thumbs, thumbs refresh
+                                          (parallel), clear-pending, in one process; prints
+                                          a benchmark table and the \`thumbs verify\` to run later
   doctor                                  read-only health check (exit 1 on any FAIL)
   config                                  resolved settings and where each came from
   version                                 the CLI version
 <board> is a board id or its exact name (as \`boards\` prints it).
 Boards come from \`${V["bookmarks.cli"]} ls pinboard --json\`. Settings: ${CONFIG_FILE} or env.
 Every write saves a backup to ${V["backups.dir"]} first.
-Exit: 0 ok, 1 failure, 3 needs live Opera (create, thumbs refresh, shuffle --apply), 64 usage.`;
+Exit: 0 ok, 1 failure, 3 needs live Opera (create, thumbs refresh, shuffle --apply, cycle --apply),
+64 usage (also: rethumb or cycle with no thumbs.resolver set).`;
 
 // ---------------------------------------------------------------- audit -------------
 /** @type {null | {verb: string, board: string, ids: string[], counts: Record<string, number|boolean>}} */
@@ -152,6 +167,9 @@ async function http(url, init = {}) {
   }
 }
 
+/** Every write this process sent (API calls other than GET, plus S3 uploads): benchmarks. */
+const WRITES = { n: 0 };
+
 /**
  * One API call. A non-2xx throws with the status and the start of the body, redacted.
  * @param {string} method @param {string} path @param {{token?: string, body?: unknown}} [o]
@@ -161,6 +179,7 @@ async function api(method, path, o = {}) {
   const headers = { "User-Agent": UA, Accept: "application/json" };
   if (o.body !== undefined) headers["Content-Type"] = "application/json";
   if (o.token) headers.Authorization = `Bearer ${o.token}`;
+  if (method !== "GET") WRITES.n++;
   const r = await http(`${API}${path}`, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${path.replace(/\?.*$/, "")}: HTTP ${r.status} ${text.slice(0, 200)}`.trim());
@@ -313,14 +332,11 @@ async function fetchThumb(/** @type {string} */ url, /** @type {string | undefin
   return { buf, kind };
 }
 
-/** The last S3 upload's host, status and form field NAMES (no values): diagnostics. */
-/** @type {Record<string, unknown> | null} */
-let lastUpload = null;
-
 /**
- * Upload to a presigned S3 POST; returns the key: img.src for an item, or img.thumb for the
- * board when itemId is null (POST /images {type:"thumb"}, as the app's overview does). No
- * Bearer to S3.
+ * Upload to a presigned S3 POST; returns the key (img.src for an item, or img.thumb for the
+ * board when itemId is null: POST /images {type:"thumb"}, as the app's overview does) and
+ * `diag`: the upload's host, status and form field NAMES (no values). Returned, not a module
+ * global, because uploads run concurrently. No Bearer to S3.
  */
 async function uploadThumb(/** @type {string} */ token, /** @type {string | null} */ itemId, /** @type {{buf: Buffer, kind: string}} */ t) {
   const pre = itemId
@@ -336,9 +352,10 @@ async function uploadThumb(/** @type {string} */ token, /** @type {string | null
   // redirect: manual, so an S3 redirect (wrong region) is a failure, not a silent re-POST.
   const r = await http(pre.url, { method: "POST", body: form, redirect: "manual" });
   const ids = (/** @type {unknown} */ v) => String(v ?? "").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>");
-  lastUpload = { host: new URL(pre.url).host, path: ids(new URL(pre.url).pathname), bucket: ids(pre.fields.bucket), key: ids(pre.fields.Key), status: r.status, fields: Object.keys(pre.fields).sort().join(",") };
+  WRITES.n++;
+  const diag = { host: new URL(pre.url).host, path: ids(new URL(pre.url).pathname), bucket: ids(pre.fields.bucket), key: ids(pre.fields.Key), status: r.status, fields: Object.keys(pre.fields).sort().join(",") };
   if (!r.ok) throw new Error(`thumbnail upload: HTTP ${r.status}`);
-  return String(pre.fields.Key);
+  return { key: String(pre.fields.Key), diag };
 }
 
 // ---------------------------------------------------------------- CDP (create) ------
@@ -486,7 +503,7 @@ function parse(/** @type {string[]} */ argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (["--json", "--apply", "--all", "--no-thumbs", "--force"].includes(a)) opt[a.slice(2)] = true;
-    else if (["--title", "--thumb", "--referer", "--section", "--seed", "--seconds"].includes(a)) {
+    else if (["--title", "--thumb", "--referer", "--section", "--seed", "--seconds", "--parallel"].includes(a)) {
       if (argv[i + 1] === undefined) throw new UsageError(`${a} needs a value`);
       opt[a.slice(2)] = argv[++i];
     } else if (a.startsWith("--")) throw new UsageError(`unknown flag ${a}`);
@@ -502,7 +519,7 @@ async function main(/** @type {string[]} */ argv) {
     out(USAGE);
     return cmd ? 0 : 64;
   }
-  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "thumbs", "shuffle", "doctor", "config", "version"];
+  const known = ["boards", "ls", "export", "create", "add", "rm", "normalize", "layout", "restore", "thumbs", "shuffle", "rethumb", "cycle", "doctor", "config", "version"];
   if (!known.includes(cmd)) throw new UsageError(`unknown command ${cmd}`);
   const emit = (/** @type {string} */ human, /** @type {unknown} */ json) => out(opt.json ? JSON.stringify(json, null, 2) : human);
   if (cmd === "version") return emit(VERSION, { version: VERSION }), 0;
@@ -552,6 +569,10 @@ async function main(/** @type {string[]} */ argv) {
       return create(boards, pos, emit);
     case "shuffle":
       return shuffle(boards, pos, opt, emit);
+    case "rethumb":
+      return rethumb(boards, pos, opt, emit);
+    case "cycle":
+      return cycle(boards, pos, opt, emit);
     case "thumbs":
       return thumbs(boards, pos, opt, emit);
     case "add": {
@@ -593,7 +614,7 @@ async function main(/** @type {string[]} */ argv) {
       let thumb = Boolean(item.img?.src);
       if (needThumb) {
         try {
-          const key = await uploadThumb(token, item.id, await fetchThumb(opt.thumb, opt.referer));
+          const { key } = await uploadThumb(token, item.id, await fetchThumb(opt.thumb, opt.referer));
           item.img = { src: key };
           await api("PATCH", "/items", { token, body: { items: [full(item)] } });
           thumb = true;
@@ -660,7 +681,7 @@ async function main(/** @type {string[]} */ argv) {
           row.left = after.items.filter((i) => row.ids.includes(String(i.id)) && headline(i)).length;
           row.applied = true;
           audit.ids.push(...row.ids);
-          audit.counts.moved = Number(audit.counts.moved) + todo.length - row.left;
+          audit.counts.moved = Number(audit.counts.moved ?? 0) + todo.length - row.left;
         }
         rows.push(row);
       }
@@ -1015,37 +1036,76 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
   if (pos[0] === "watch" && pos.length === 2 && !opt.all) return thumbsWatch(resolveBoard(boards, pos[1]), opt, emit);
   if (pos[0] !== "refresh" && pos[0] !== "verify") throw new UsageError("thumbs needs: refresh <board>|--all [--apply], verify <board>|--all, pending, or clear-pending");
   const rest = pos.slice(1);
-  if (opt.all ? rest.length : rest.length !== 1) throw new UsageError(`thumbs ${pos[0]} takes <board> or --all`);
-  const targets = opt.all ? boards : [resolveBoard(boards, rest[0])];
-  if (pos[0] === "verify") return thumbsVerify(targets, opt, emit);
+  if (opt.all ? rest.length : !rest.length) throw new UsageError(`thumbs ${pos[0]} takes <board>... or --all`);
+  const targets = opt.all ? boards : [...new Map(rest.map((a) => resolveBoard(boards, a)).map((b) => [b.id, b])).values()];
+  if (pos[0] === "verify") return thumbsVerify(targets, { ...opt, all: opt.all || targets.length > 1 }, emit);
+  const parallel = opt.parallel === undefined ? Math.max(1, targets.length) : Number(opt.parallel);
+  if (!Number.isInteger(parallel) || parallel < 1 || parallel > 32) throw new UsageError("--parallel takes 1..32");
   const ep = await cdpVersion();
   if (!ep || ep.notOpera)
     throw new NeedsLive(
       `thumbs refresh needs the running Opera over CDP (the thumbnail is Opera's own snapshot of the board page): ${hasOperaCdp() ? "re-run it under a lease: `opera-cdp exec -- opera-pinboards thumbs refresh …`" : liveRemedy()}`,
     );
-  /** @type {Record<string, any>[]} */
-  const rows = [];
-  for (const b of targets) {
-    /** @type {Record<string, any>} */
-    const row = { board: b.id, name: b.name, applied: false };
-    try {
+  const many = opt.all || targets.length > 1;
+  // Boards run CONCURRENTLY, each in its own background tab on its own CDP connection
+  // (captureBoard): the wait for a page to settle is the cost, not CPU, so N tabs take about
+  // as long as one. Results come back in target order.
+  const rows = await pool(targets, parallel, (b) => refreshOne(ep, b, opt));
+  // --all --apply: once every tab of ours is closed, clear every pending app capture (the
+  // app's own, queued by any edit-page visit, ours included), so the next All Pinboards
+  // visit uploads nothing over what was just uploaded. One board, or a preview: untouched.
+  /** @type {null | {cleared: number, left: number}} */
+  let pending = null;
+  if (opt.all && opt.apply) {
+    const c = await appCache(ep, null, true).catch((e) => ({ ids: [], left: -1, error: redact(e.message) }));
+    pending = { cleared: c.ids.length, left: c.left };
+    for (const r of rows) r.pendingAfter = pending;
+  }
+  if (!many && rows[0]?.error) {
+    emitThumbs(rows, opt, emit, pending);
+    throw new Error(rows[0].error);
+  }
+  emitThumbs(rows, opt, emit, pending);
+  return rows.some((r) => r.error || String(r.skipped || "").startsWith("OPEN_TAB")) || (pending && pending.left !== 0) ? 1 : 0;
+}
+
+/**
+ * Run `fn` over `items`, at most `n` at once; results in input order. A rejected `fn` rejects
+ * the whole pool (callers catch per item when one failure must not stop the rest).
+ * @template T, R @param {T[]} items @param {number} n @param {(x: T, i: number) => Promise<R>} fn @returns {Promise<R[]>}
+ */
+async function pool(items, n, fn) {
+  /** @type {R[]} */
+  const res = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      res[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  return res;
+}
+
+/** One board's refresh: never throws; a failure is the row's `error`. @param {any} ep @param {Board} b @param {Record<string, any>} opt */
+async function refreshOne(ep, b, opt) {
+  /** @type {Record<string, any>} */
+  const row = { board: b.id, name: b.name, applied: false };
+  try {
       const d = await getBoard(b.id);
-      if (d.details?.img?.cover) {
-        rows.push({ ...row, skipped: "custom cover (the app keeps it instead of a thumbnail)" });
-        continue;
-      }
+      if (d.details?.img?.cover) return { ...row, skipped: "custom cover (the app keeps it instead of a thumbnail)" };
       // An open edit page of this board (the operator's) queues the app's own capture on
       // every load or state change, and any All Pinboards view uploads it: ours would not
       // last. Listed only: never attached, activated, reloaded or closed.
       row.openTabs = (await appTargets(ep)).filter((t) => t.kind === "edit" && t.board === b.id).length;
-      if (row.openTabs && !opt.force) {
-        rows.push({ ...row, skipped: `OPEN_TAB: ${row.openTabs} open edit tab(s) of this board; close them and re-run (their own capture would replace ours), or pass --force` });
-        continue;
-      }
+      if (row.openTabs && !opt.force)
+        return { ...row, skipped: `OPEN_TAB: ${row.openTabs} open edit tab(s) of this board; close them and re-run (their own capture would replace ours), or pass --force` };
       row.before = await serverThumb(d.details).catch((e) => ({ error: redact(e.message) }));
       const want = d.items.filter((i) => i.img?.src).length;
       if (opt.apply) {
         audit ||= { verb: "thumbs refresh", board: opt.all ? "*" : b.id, ids: [], counts: { uploaded: 0, verified: 0 } };
+        audit.ids.push(b.id);
         backup(b, d, "thumbs");
       }
       const cap = await captureBoard(ep, b, tokenOf(b), want);
@@ -1053,15 +1113,12 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       Object.assign(row, { captured: { ...info, bytes: cap.buf.length }, hidden: cap.hidden, topRow: cap.topRow, viewport: cap.viewport, distinct: cap.distinct, images: cap.images });
       if (!info.kind) throw new Error("the snapshot is not PNG or JPEG");
       if (cap.distinct <= 2) throw new Error(`the snapshot is blank (${cap.distinct} colour(s) on a 16x16 grid); nothing uploaded`);
-      if (!opt.apply) {
-        rows.push(row);
-        continue;
-      }
+      if (!opt.apply) return row;
       // The app's own two writes (what its overview's upload does), then Opera's local record.
-      const key = await uploadThumb(tokenOf(b), null, { buf: cap.buf, kind: info.kind });
-      row.upload = lastUpload;
+      const { key, diag } = await uploadThumb(tokenOf(b), null, { buf: cap.buf, kind: info.kind });
+      row.upload = diag;
       await api("PATCH", "/boards", { token: tokenOf(b), body: { img: { thumb: key } } });
-      if (audit) audit.counts.uploaded = Number(audit.counts.uploaded) + 1;
+      if (audit) audit.counts.uploaded = Number(audit.counts.uploaded ?? 0) + 1;
       row.applied = true;
       row.local = await saveLocalRecord(ep, b.id, tokenOf(b), key).catch((e) => ({ saved: false, why: redact(e.message) }));
       const fresh = await getBoard(b.id);
@@ -1083,21 +1140,14 @@ async function thumbs(/** @type {Board[]} */ boards, /** @type {string[]} */ pos
       row.after = await serverThumb(fresh.details).catch((e) => ({ error: redact(e.message) }));
       row.verified = row.after?.sha256 === info.sha256;
       row.cdnPending = !row.verified;
-      if (audit && row.verified) audit.counts.verified = Number(audit.counts.verified) + 1;
-      rows.push(row);
+      if (audit && row.verified) audit.counts.verified = Number(audit.counts.verified ?? 0) + 1;
+      return row;
     } catch (e) {
-      rows.push({ ...row, error: redact(e.message) });
-      if (!opt.all) {
-        emitThumbs(rows, opt, emit);
-        throw e;
-      }
+      return { ...row, error: redact(e.message) };
     }
-  }
-  emitThumbs(rows, opt, emit);
-  return rows.some((r) => r.error || String(r.skipped || "").startsWith("OPEN_TAB")) ? 1 : 0;
 }
 
-function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit, /** @type {null | {cleared: number, left: number}} */ pending = null) {
   const line = (/** @type {Record<string, any>} */ r) =>
     r.skipped
       ? `${r.board}\t${r.name}\tskipped: ${r.skipped}`
@@ -1113,7 +1163,8 @@ function emitThumbs(/** @type {Record<string, any>[]} */ rows, /** @type {Record
                 : opt.apply
                   ? ""
                   : "\tpreview");
-  emit(`${rows.map(line).join("\n")}${opt.apply ? "" : "\npreview only: --apply uploads"}`, rows);
+  const tail = pending ? `\npending app captures: cleared ${pending.cleared}${pending.left ? `, ${pending.left} LEFT (an open edit tab keeps writing one)` : ", 0 left"}` : "";
+  emit(`${rows.map(line).join("\n")}${tail}${opt.apply ? "" : "\npreview only: --apply uploads"}`, rows);
 }
 
 /** A page on the app's origin that runs no app code: its localStorage, without the app. */
@@ -1395,7 +1446,7 @@ async function shuffle(/** @type {Board[]} */ boards, /** @type {string[]} */ po
       for (let k = 0; k < patched.length; k += BATCH) await api("PATCH", "/items", { token, body: { items: patched.slice(k, k + BATCH) } });
       row.applied = true;
       audit.ids.push(...changed.map((i) => String(i.id)));
-      audit.counts.moved = Number(audit.counts.moved) + changed.length;
+      audit.counts.moved = Number(audit.counts.moved ?? 0) + changed.length;
       // Verify on a fresh GET: the same pins (id multiset), each at its planned place, and
       // the reading order differs from before.
       const after = await getBoard(b.id);
@@ -1496,6 +1547,435 @@ async function restore(/** @type {string[]} */ pos, /** @type {Record<string, an
   return 0;
 }
 
+// ---------------------------------------------------------------- rethumb -----------
+const RESOLVER = String(V["thumbs.resolver"] || "").trim();
+const RESOLVER_MS = Number(V["thumbs.resolverTimeoutMs"]);
+const CACHE_TTL_MS = Number(V["thumbs.cacheTtlDays"]) * 24 * 3600 * 1000;
+const CONC = Number(V["thumbs.concurrency"]);
+/** How much of an image `measure` reads at most before giving up on finding its size. */
+const SNIFF_MAX = 512 * 1024;
+
+/**
+ * Pixel size from an image's first bytes: PNG (IHDR), JPEG (the first SOFn marker, which can
+ * sit tens of KB in, after EXIF), GIF, WebP (VP8, VP8L, VP8X). {w: 0, h: 0} = not found yet.
+ * @param {Buffer} b @returns {{kind: string | null, w: number, h: number}}
+ */
+function headDims(b) {
+  const kind = sniff(b);
+  if (kind === "png") return b.length >= 24 ? { kind, w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : { kind, w: 0, h: 0 };
+  if (kind === "jpeg") {
+    const i = imageInfo(b);
+    return { kind, w: i.w, h: i.h };
+  }
+  if (b.length >= 10 && b.subarray(0, 4).toString("latin1") === "GIF8") return { kind: "gif", w: b.readUInt16LE(6), h: b.readUInt16LE(8) };
+  if (b.length >= 30 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") {
+    const c = b.subarray(12, 16).toString("latin1");
+    if (c === "VP8 ") return { kind: "webp", w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    if (c === "VP8L") {
+      const v = b.readUInt32LE(21);
+      return { kind: "webp", w: (v & 0x3fff) + 1, h: ((v >>> 14) & 0x3fff) + 1 };
+    }
+    if (c === "VP8X") return { kind: "webp", w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+  }
+  return { kind: null, w: 0, h: 0 };
+}
+
+/**
+ * The size of the image at `url` from its first bytes only (a header sniff, not a decode):
+ * asks for a byte Range and reads the body until the size is found or SNIFF_MAX bytes, then
+ * stops reading (a server that ignores Range costs no more than that). 404/410 = missing.
+ * @param {string} url @returns {Promise<{w: number, h: number, kind: string | null, missing?: boolean}>}
+ */
+async function measure(url) {
+  const r = await http(url, { headers: { "User-Agent": UA, Range: `bytes=0-${SNIFF_MAX - 1}` }, redirect: "follow" });
+  if (r.status === 404 || r.status === 410) return { w: 0, h: 0, kind: null, missing: true };
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.body) return { w: 0, h: 0, kind: null };
+  const reader = r.body.getReader();
+  /** @type {Buffer[]} */
+  const parts = [];
+  let size = 0;
+  let found = { kind: /** @type {string | null} */ (null), w: 0, h: 0 };
+  try {
+    while (size < SNIFF_MAX) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(Buffer.from(value));
+      size += value.length;
+      found = headDims(Buffer.concat(parts));
+      if (found.w && found.h) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return found;
+}
+
+const area = (/** @type {{w?: number, h?: number} | null | undefined} */ x) => (x?.w || 0) * (x?.h || 0);
+
+/** The per-pin cache: `<board id>/<pin id>` -> {href, found, cur, checkedAt}. No token, no name. */
+const rethumbCacheFile = () => join(dirname(V["backups.dir"]), "rethumb-cache.json");
+function readRethumbCache() {
+  try {
+    const c = JSON.parse(readFileSync(rethumbCacheFile(), "utf8"));
+    return c && typeof c === "object" && c.format === "opera-pinboards-rethumb-cache" ? c.pins || {} : {};
+  } catch {
+    return {};
+  }
+}
+function writeRethumbCache(/** @type {Record<string, any>} */ pins) {
+  const f = rethumbCacheFile();
+  mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ format: "opera-pinboards-rethumb-cache", version: 1, pins }), { mode: 0o600 });
+  renameSync(tmp, f);
+}
+
+/** thumbs.resolver, split like a shell line (one simple command, no shell). */
+function resolverArgv() {
+  if (!RESOLVER) throw new NeedsSetting("rethumb needs thumbs.resolver (env OPERA_PINBOARDS_THUMB_RESOLVER): the command that finds each pin's largest image; see the README's resolver contract");
+  const segs = shell.parse(RESOLVER);
+  if (segs.length !== 1 || !segs[0].words.length || segs[0].redirects.length) throw new NeedsSetting(`thumbs.resolver must be ONE command with arguments (no pipes, redirects or ;): ${RESOLVER}`);
+  return segs[0].words;
+}
+
+/**
+ * Run the resolver once over `ask` (NDJSON in, NDJSON out; the contract is in the schema's
+ * thumbs.resolver description). Only lines naming an id we sent, with an http(s) url, are
+ * kept. Never throws: a failure is `error`, and the lines it did print still count.
+ * @param {{id: string, href: string, w: number, h: number}[]} ask
+ * @returns {Promise<{answers: Map<string, {url: string, w: number, h: number, referer: string | null}>, ok: boolean, error?: string, bad: number}>}
+ */
+function runResolver(ask) {
+  const argv = resolverArgv();
+  /** @type {Map<string, {url: string, w: number, h: number, referer: string | null}>} */
+  const answers = new Map();
+  if (!ask.length) return Promise.resolve({ answers, ok: true, bad: 0 });
+  const sent = new Set(ask.map((a) => a.id));
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    /** @type {any} */
+    let timer = null;
+    const done = (/** @type {boolean} */ ok, /** @type {string | undefined} */ error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      let bad = 0;
+      for (const line of stdout.split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const o = JSON.parse(line);
+          const id = String(o?.id ?? "");
+          const u = new URL(String(o?.url ?? ""));
+          if (!sent.has(id) || !/^https?:$/.test(u.protocol)) throw new Error("not ours");
+          answers.set(id, { url: u.href, w: Number(o.w) || 0, h: Number(o.h) || 0, referer: o.referer ? String(o.referer) : null });
+        } catch {
+          bad++;
+        }
+      }
+      resolve({ answers, ok, error, bad });
+    };
+    const c = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "pipe"] });
+    timer = setTimeout(() => (c.kill("SIGTERM"), done(false, `no exit within ${RESOLVER_MS} ms (thumbs.resolverTimeoutMs); killed`)), RESOLVER_MS);
+    c.stdout.on("data", (d) => (stdout += d));
+    c.stderr.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
+    c.on("error", (e) => done(false, `cannot run ${argv[0]} (thumbs.resolver): ${/** @type {any} */ (e).code || e.message}`));
+    c.on("close", (code, sig) => done(code === 0, code === 0 ? undefined : `exited ${code ?? sig}${stderr.trim() ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`));
+    c.stdin.on("error", () => {}); // a resolver that exits without reading stdin: its exit code says what happened
+    c.stdin.end(ask.map((a) => JSON.stringify(a)).join("\n") + "\n");
+  });
+}
+
+/** Counters `cycle` reads: resolver pins asked and spawns, in this process. */
+const RESOLVED = { pins: 0, spawns: 0 };
+
+/**
+ * rethumb <board>|--all [--apply] [--force]: each linked pin's image swapped, in place, for the
+ * largest image thumbs.resolver finds, when that is strictly larger in pixel area.
+ * - CURRENT size: the pin's image on api.images, header-sniffed (measure); none or 404 = 0x0.
+ * - CACHE (thumbs.cacheTtlDays): a pin whose id and href match a fresh entry is not sent to the
+ *   resolver; one whose img.src is the entry's `cur.src` is not measured again either. So a
+ *   rerun with no new pins makes 0 resolver calls, 0 measurements and 0 writes. The applied
+ *   state (the uploaded key and size) is recorded, never re-read from the CDN, which serves
+ *   the old bytes for up to 10 min. "No better image" is cached only when the resolver exits 0.
+ * - CANDIDATE: downloaded whole (fetchThumb, converting what is not JPEG/PNG), then measured
+ *   from the bytes that would be uploaded: the resolver's w/h is a claim, not a fact.
+ * - WRITE (--apply): backup, fresh GET, then per pin POST /images/<id> + the presigned upload,
+ *   and PATCH /items with the FULL item from that fresh GET and img {src: key}: same id, same
+ *   pos. Verified on a fresh GET (id present, pos unchanged, img.src the new key).
+ */
+async function rethumb(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  if (opt.all ? pos.length : pos.length !== 1) throw new UsageError("rethumb takes <board> or --all");
+  resolverArgv(); // exit 64 before anything else when it is not set
+  const targets = opt.all ? boards : [resolveBoard(boards, pos[0])];
+  const cache = readRethumbCache();
+  const now = Date.now();
+  /** @type {Record<string, any>[]} */
+  const rows = [];
+  /** @type {{b: Board, d: {details: any, items: any[]}, row: Record<string, any>, pins: Record<string, any>[]}[]} */
+  const work = [];
+  // 1. every board, concurrently
+  await pool(targets, CONC, async (b) => {
+    /** @type {Record<string, any>} */
+    const row = { board: b.id, name: b.name, pins: 0, cached: 0, asked: 0, found: 0, better: 0, swapped: 0, kept: 0, failed: 0, applied: false };
+    rows.push(row);
+    try {
+      const d = await getBoard(b.id);
+      const pins = d.items
+        .filter((i) => typeof i.link?.href === "string" && i.link.href)
+        .map((i) => {
+          const ck = `${b.id}/${i.id}`;
+          const e = cache[ck];
+          const fresh = !opt.force && e && e.href === i.link.href && now - Date.parse(e.checkedAt) < CACHE_TTL_MS;
+          const src = i.img?.src ? String(i.img.src) : "";
+          return { id: String(i.id), ck, href: String(i.link.href), src, pos: i.pos, fresh: Boolean(fresh), entry: fresh ? e : null, cur: fresh && e.cur && e.cur.src === src ? e.cur : null };
+        });
+      row.pins = pins.length;
+      row.cached = pins.filter((p) => p.fresh).length;
+      work.push({ b, d, row, pins });
+    } catch (e) {
+      row.error = redact(e.message);
+    }
+  });
+  // The SAME objects as w.pins (not copies): every step below writes its result onto them.
+  const all = work.flatMap((w) => w.pins.map((p) => Object.assign(p, { wk: w })));
+  // 2. the current size of every pin not known from the cache
+  await pool(
+    all.filter((p) => !p.cur),
+    CONC,
+    async (p) => {
+      if (!p.src) return void (p.cur = { src: "", w: 0, h: 0 });
+      try {
+        const m = await measure(`${IMAGES}/${p.src.replace(/^\/+/, "")}`);
+        p.cur = { src: p.src, w: m.w, h: m.h };
+      } catch (e) {
+        p.error = `current image: ${redact(e.message)}`;
+      }
+    },
+  );
+  // 3. the resolver, for every pin without a fresh cache entry: ONE run, unless two boards
+  // share a pin id (the contract's id is the bare pin id), then one run per id-unique batch.
+  const ask = all.filter((p) => !p.fresh && p.cur);
+  /** @type {any[][]} */
+  const batches = [];
+  for (const p of ask) {
+    const b = batches.find((x) => !x.some((q) => q.id === p.id));
+    b ? b.push(p) : batches.push([p]);
+  }
+  const res = { ok: true, error: /** @type {string | undefined} */ (undefined), answered: 0, bad: 0 };
+  for (const batch of batches) {
+    const r = await runResolver(batch.map((p) => ({ id: p.id, href: p.href, w: p.cur.w, h: p.cur.h })));
+    RESOLVED.spawns++;
+    RESOLVED.pins += batch.length;
+    if (!r.ok) (res.ok = false), (res.error ||= r.error);
+    res.answered += r.answers.size;
+    res.bad += r.bad;
+    for (const p of batch) {
+      p.wk.row.asked++;
+      const a = r.answers.get(p.id);
+      p.found = a || null;
+      p.answered = Boolean(a) || r.ok; // no line from a resolver that FAILED = unknown, not "none"
+    }
+  }
+  for (const p of all) if (p.fresh) p.found = p.entry.found || null;
+  // 4. candidates claimed larger: fetch, convert, measure the bytes themselves
+  const cands = all.filter((p) => p.cur && p.found && area(p.found) > area(p.cur));
+  await pool(cands, CONC, async (p) => {
+    try {
+      const t = await fetchThumb(p.found.url, p.found.referer || undefined);
+      const info = imageInfo(t.buf);
+      if (!info.w || !info.h) throw new Error("the candidate image has no readable size");
+      p.real = { w: info.w, h: info.h };
+      if (area(p.real) > area(p.cur)) (p.thumb = t), (p.wk.row.better++);
+      else p.note = `claimed ${p.found.w}x${p.found.h}, measured ${info.w}x${info.h}: not larger than ${p.cur.w}x${p.cur.h}`;
+    } catch (e) {
+      p.error = `candidate: ${redact(e.message)}`;
+    }
+  });
+  for (const p of all) if (p.found) p.wk.row.found++;
+  // 5. --apply: in place, per board
+  if (opt.apply) {
+    for (const w of work) {
+      const swaps = w.pins.filter((p) => /** @type {any} */ (p).thumb);
+      if (!swaps.length) continue;
+      audit ||= { verb: "rethumb --apply", board: opt.all ? "*" : w.b.id, ids: [], counts: { swapped: 0 } };
+      try {
+        backup(w.b, w.d, "rethumb");
+        const token = tokenOf(w.b);
+        const live = new Map((await getBoard(w.b.id)).items.map((i) => [String(i.id), i]));
+        /** @type {any[]} */
+        const patched = [];
+        await pool(swaps, CONC, async (/** @type {any} */ p) => {
+          const it = live.get(p.id);
+          if (!it) return void (p.error = "the pin is gone from the board");
+          try {
+            const { key } = await uploadThumb(token, p.id, p.thumb);
+            p.key = key;
+            patched.push({ ...full(it), img: { src: key } });
+          } catch (e) {
+            p.error = `upload: ${redact(e.message)}`;
+          }
+        });
+        for (let k = 0; k < patched.length; k += BATCH) await api("PATCH", "/items", { token, body: { items: patched.slice(k, k + BATCH) } });
+        w.row.applied = true;
+        // verify: same id, same pos, the new key
+        const after = new Map((await getBoard(w.b.id)).items.map((i) => [String(i.id), i]));
+        for (const p of /** @type {any[]} */ (swaps)) {
+          if (!p.key) continue;
+          w.row.swapped++;
+          const a = after.get(p.id);
+          const samePos = a && JSON.stringify(a.pos) === JSON.stringify(p.pos);
+          if (a && samePos && a.img?.src === p.key) {
+            w.row.kept++;
+            p.cur = { src: p.key, w: p.real.w, h: p.real.h };
+          } else p.error = !a ? "after the PATCH the pin is gone" : !samePos ? "after the PATCH the pin moved" : "after the PATCH the pin shows another image";
+        }
+        audit.ids.push(...swaps.filter((/** @type {any} */ p) => p.key).map((p) => p.id));
+        audit.counts.swapped = Number(audit.counts.swapped ?? 0) + w.row.kept;
+      } catch (e) {
+        w.row.error = redact(e.message);
+      }
+    }
+  }
+  // 6. the cache: what the resolver said (when it said it) and the current state
+  for (const p of /** @type {any[]} */ (all)) {
+    if (p.error && !p.cur) continue;
+    const prev = cache[p.ck];
+    if (p.fresh) cache[p.ck] = { ...prev, cur: p.cur };
+    else if (p.answered) cache[p.ck] = { href: p.href, found: p.found, cur: p.cur, checkedAt: new Date(now).toISOString() };
+  }
+  try {
+    writeRethumbCache(cache);
+  } catch (e) {
+    err(`opera-pinboards: rethumb cache not written: ${e.message}`);
+  }
+  for (const w of work) {
+    w.row.failed = w.pins.filter((/** @type {any} */ p) => p.error).length;
+    w.row.notes = w.pins.filter((/** @type {any} */ p) => p.error || p.note).map((/** @type {any} */ p) => ({ id: p.id, ...(p.error ? { error: p.error } : { note: p.note }) }));
+    w.row.plan = w.pins.filter((/** @type {any} */ p) => p.thumb).map((/** @type {any} */ p) => ({ id: p.id, from: `${p.cur.w}x${p.cur.h}`, to: `${p.real.w}x${p.real.h}`, ...(p.key ? { key: p.key } : {}) }));
+  }
+  rows.sort((a, b) => targets.findIndex((t) => t.id === a.board) - targets.findIndex((t) => t.id === b.board));
+  const resolverLine = res.ok ? "" : `\nresolver FAILED (${res.error}): nothing written or cached for the ${ask.length - res.answered} pin(s) it did not answer`;
+  const human = rows
+    .map((r) =>
+      r.error && !r.pins
+        ? `${r.board}\t${r.name}\tFAILED: ${r.error}`
+        : `${r.board}\t${r.name}\t${r.pins} pin(s), ${r.cached} cached, ${r.asked} asked, ${r.better} larger` +
+          (r.applied ? `\tswapped ${r.swapped}, kept id+pos ${r.kept}` : "") +
+          (r.failed ? `\t${r.failed} FAILED (--json lists them)` : "") +
+          (r.error ? `\tFAILED: ${r.error}` : ""),
+    )
+    .join("\n");
+  const json = rows.map((r) => ({ ...r, resolver: { ok: res.ok, error: res.error ?? null, answered: res.answered, ignoredLines: res.bad } }));
+  emit(`${human}${resolverLine}${opt.apply ? "" : "\npreview only: --apply swaps the larger images in place"}`, json);
+  return !res.ok || rows.some((r) => r.error || r.failed || r.kept < r.swapped) ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- cycle -------------
+/**
+ * cycle <board>|--all [--apply] [--parallel N]: rethumb, shuffle --no-thumbs, thumbs refresh
+ * (parallel; --all clears pending app captures itself), clear-pending, in ONE process, so one
+ * `opera-cdp exec --` lease covers it. Then a second rethumb (no new pins: it must be served
+ * from the cache with 0 writes) and a benchmark table. Everything that can refuse (the resolver
+ * setting, live Opera) is checked before the first write. It never waits for the CDN: it
+ * prints the `thumbs verify` to run once its cache lifetime has passed.
+ */
+async function cycle(/** @type {Board[]} */ boards, /** @type {string[]} */ pos, /** @type {Record<string, any>} */ opt, /** @type {Function} */ emit) {
+  if (opt.all ? pos.length : pos.length !== 1) throw new UsageError("cycle takes <board> or --all");
+  resolverArgv();
+  const targets = opt.all ? boards : [resolveBoard(boards, pos[0])];
+  const sub = opt.all ? [] : [targets[0].id];
+  /** @type {any} */
+  let ep = null;
+  if (opt.apply) {
+    ep = await cdpVersion();
+    if (!ep || ep.notOpera)
+      throw new NeedsLive(`cycle --apply refreshes board thumbnails, which needs the running Opera over CDP: ${hasOperaCdp() ? "re-run it under a lease: `opera-cdp exec -- opera-pinboards cycle …`" : liveRemedy()}`);
+    audit = { verb: "cycle --apply", board: opt.all ? "*" : targets[0].id, ids: [], counts: { swapped: 0, moved: 0, uploaded: 0, verified: 0, pendingCleared: 0 } };
+  }
+  /** @type {{step: string, ms: number, code: number, rows: any, error?: string, writes: number}[]} */
+  const steps = [];
+  const step = async (/** @type {string} */ name, /** @type {() => Promise<number>} */ fn) => {
+    const t0 = Date.now();
+    const w0 = WRITES.n;
+    /** @type {any} */
+    let rows = null;
+    const cap = (/** @type {string} */ _h, /** @type {any} */ j) => (rows = j);
+    /** @type {any} */
+    const s = { step: name, ms: 0, code: 0, rows: null, writes: 0 };
+    try {
+      s.code = await fn.call(null, cap);
+    } catch (e) {
+      s.code = e instanceof NeedsLive ? 3 : 1;
+      s.error = redact(e.message);
+    }
+    Object.assign(s, { ms: Date.now() - t0, rows, writes: WRITES.n - w0 });
+    steps.push(s);
+    return s;
+  };
+  const r0 = RESOLVED.pins;
+  const rt = await step("rethumb", (/** @type {any} */ cap) => rethumb(boards, sub, { apply: opt.apply, all: opt.all }, cap));
+  const askedFirst = RESOLVED.pins - r0;
+  /** @type {any} */
+  let rerun = null;
+  if (opt.apply) {
+    const r1 = RESOLVED.pins;
+    rerun = await step("rethumb (rerun)", (/** @type {any} */ cap) => rethumb(boards, sub, { apply: true, all: opt.all }, cap));
+    rerun.asked = RESOLVED.pins - r1;
+  }
+  await step("shuffle --no-thumbs", (/** @type {any} */ cap) => shuffle(boards, sub, { apply: opt.apply, all: opt.all, "no-thumbs": true }, cap));
+  /** @type {any} */
+  let covers = null;
+  if (opt.apply) {
+    covers = await step("thumbs refresh", (/** @type {any} */ cap) => thumbs(boards, ["refresh", ...sub], { apply: true, all: opt.all, ...(opt.parallel !== undefined ? { parallel: opt.parallel } : {}) }, cap));
+    // --all already cleared every pending capture; one board: clear them here too.
+    const cp = await step("clear-pending", async (/** @type {any} */ cap) => {
+      const c = await appCache(ep, null, true);
+      cap("", { cleared: c.ids.length, left: c.left });
+      return c.left ? 1 : 0;
+    });
+    if (audit) audit.counts.pendingCleared = Number(cp.rows?.cleared ?? 0) + Number(covers.rows?.[0]?.pendingAfter?.cleared ?? 0);
+  }
+  // ---- the benchmark table
+  const rtRows = Array.isArray(rt.rows) ? rt.rows : [];
+  const swapped = rtRows.reduce((s, r) => s + (r.swapped || 0), 0);
+  const kept = rtRows.reduce((s, r) => s + (r.kept || 0), 0);
+  const coverRows = Array.isArray(covers?.rows) ? covers.rows : [];
+  const refreshed = coverRows.filter((r) => r.uploaded).length;
+  const left = steps.find((s) => s.step === "clear-pending")?.rows?.left;
+  const n = targets.length;
+  const budget = 4000 * n; // 20 s for 5 boards
+  const pf = (/** @type {boolean | null} */ x) => (x === null ? "n/a" : x ? "PASS" : "FAIL");
+  const bench = [
+    { check: "rethumb keeps id+pos of swapped pins", measured: opt.apply ? `${kept}/${swapped}${swapped ? ` (${Math.round((100 * kept) / swapped)}%)` : ""}` : "preview", target: "100%", result: pf(opt.apply && swapped ? kept === swapped : null) },
+    { check: "rethumb rerun, no new pins", measured: rerun ? `${(rerun.ms / 1000).toFixed(1)} s, ${rerun.writes} write(s), ${rerun.asked} resolver pin(s)` : "not run (preview)", target: "< 10 s, 0 writes", result: pf(rerun ? rerun.ms < 10000 && rerun.writes === 0 && !rerun.error : null) },
+    { check: `covers for ${n} board(s)`, measured: covers ? `${(covers.ms / 1000).toFixed(1)} s, ${refreshed} uploaded, parallel ${opt.parallel ?? n}` : "not run (preview)", target: `< ${budget / 1000} s (4 s/board)`, result: pf(covers ? covers.ms < budget && !covers.error && covers.code === 0 : null) },
+    { check: "pending app captures left", measured: left === undefined ? "not run (preview)" : String(left), target: "0", result: pf(left === undefined ? null : left === 0) },
+    { check: "leak gates (no real host/URL)", measured: "repo check, not a runtime one", target: "clean", result: "n/a" },
+  ];
+  const verify = `opera-pinboards thumbs verify ${opt.all ? "--all" : targets[0].id}`;
+  const stepLines = steps.map((s) => `${s.step.padEnd(20)} ${(s.ms / 1000).toFixed(1).padStart(6)} s  ${String(s.writes).padStart(4)} write(s)  exit ${s.code}${s.error ? `  FAILED: ${s.error}` : ""}`);
+  const w = Math.max(...bench.map((b) => b.check.length));
+  const wm = Math.max(...bench.map((b) => b.measured.length));
+  const benchLines = bench.map((b) => `${b.result.padEnd(4)}  ${b.check.padEnd(w)}  ${b.measured.padEnd(wm)}  target ${b.target}`);
+  const firstRows = rtRows.map((r) => `${r.board}\t${r.name}\t${r.pins} pin(s), ${r.asked} asked, ${r.better} larger${r.applied ? `, swapped ${r.swapped}` : ""}`);
+  const human = [
+    ...firstRows,
+    "",
+    "step                      time      writes",
+    ...stepLines,
+    "",
+    "benchmark",
+    ...benchLines,
+    "",
+    opt.apply ? `after the image CDN's cache lifetime (up to ${CDN_TTL_MS / 60000} min), run: ${verify}` : "preview only: --apply runs every step (under `opera-cdp exec --`)",
+  ].join("\n");
+  emit(human, { steps: steps.map(({ rows, ...s }) => ({ ...s, rows })), benchmark: bench, resolverPinsFirstRun: askedFirst, verify: opt.apply ? verify : null });
+  return steps.some((s) => s.code !== 0) || bench.some((b) => b.result === "FAIL") ? 1 : 0;
+}
+
 // ---------------------------------------------------------------- doctor ------------
 async function doctor(/** @type {boolean} */ json) {
   /** @type {{check: string, status: "ok"|"warn"|"fail", detail: string}[]} */
@@ -1561,7 +2041,7 @@ main(process.argv.slice(2)).then(
   (e) => {
     err(`opera-pinboards: ${e.message}${audit ? ". Every write snapshots the board first; `restore <backup>` puts it back" : ""}`);
     if (e instanceof UsageError) err(USAGE);
-    const code = e instanceof UsageError ? 64 : e instanceof NeedsLive ? 3 : 1;
+    const code = e instanceof UsageError || e instanceof NeedsSetting ? 64 : e instanceof NeedsLive ? 3 : 1;
     writeAudit(code);
     finish(code);
   },

@@ -103,6 +103,36 @@
           "default": "",
           "description": "`thumbs refresh`: a CSS selector list for elements to leave out of the capture (e.g. floating buttons a user stylesheet adds), hidden with visibility:hidden in OUR background tab only, so nothing moves. Empty: nothing hidden. An invalid selector fails the capture.",
           "x-env": "OPERA_PINBOARDS_THUMB_HIDE"
+        },
+        "resolver": {
+          "type": "string",
+          "default": "",
+          "description": "`rethumb` / `cycle`: the command that finds a pin's largest image (split like a shell line, run without a shell). Contract: NDJSON on stdin, one {\"id\",\"href\",\"w\",\"h\"} per pin (w/h = the current image, 0 when none); NDJSON on stdout, one {\"id\",\"url\",\"w\",\"h\",\"referer\"} per pin it found something for (no line = no better image). Exit 0 = ok; non-zero = a failure (nothing is written for the pins it did not answer). Empty: `rethumb` exits 64.",
+          "x-env": "OPERA_PINBOARDS_THUMB_RESOLVER"
+        },
+        "resolverTimeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000,
+          "default": 600000,
+          "description": "Longest run, in milliseconds, of one thumbs.resolver call; past it the resolver is killed and counts as failed.",
+          "x-env": "OPERA_PINBOARDS_THUMB_RESOLVER_TIMEOUT_MS"
+        },
+        "cacheTtlDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365,
+          "default": 7,
+          "description": "`rethumb`: how long a pin's resolver answer (pin id + href -> image url, w, h) is reused before the resolver is asked again. 0 = ask every time. `--force` ignores the cache once.",
+          "x-env": "OPERA_PINBOARDS_RETHUMB_TTL_DAYS"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 8,
+          "description": "`rethumb`: how many image fetches, measurements and uploads run at once.",
+          "x-env": "OPERA_PINBOARDS_CONCURRENCY"
         }
       }
     },

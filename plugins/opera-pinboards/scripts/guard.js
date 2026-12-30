@@ -4,7 +4,7 @@
  * opera-pinboards guard: keeps every Pinboards read and write on the CLI's fixed verbs.
  *
  *   guard.js pre   PreToolUse (Bash, Write/Edit/MultiEdit/NotebookEdit, mcp__*). Denies:
- *     (i)   a write to this plugin's own state (backups, audit log) from the shell or
+ *     (i)   a write to this plugin's own state (backups, audit log, thumbnail caches) from the shell or
  *           Write/Edit: only the CLI writes there.
  *     (ii)  a raw call to the Pinboards API (its host, from api.base): curl, wget, a node /
  *           python / any script segment, an MCP tool input, or a written script holding it.
@@ -60,7 +60,9 @@ function apiHosts(cfg) {
 
 /** @param {Record<string, any>} cfg */
 function protectedPaths(cfg) {
-  const roots = [cfg["backups.dir"], cfg["audit.path"]].filter(Boolean).map(String);
+  // The CLI's state files beside the backups dir (lib/cli.mjs: capturesFile, rethumbCacheFile).
+  const beside = cfg["backups.dir"] ? ["thumb-captures.json", "rethumb-cache.json"].map((f) => `${String(cfg["backups.dir"]).replace(/\/+[^/]*\/*$/, "")}/${f}`) : [];
+  const roots = [cfg["backups.dir"], cfg["audit.path"], ...beside].filter(Boolean).map(String);
   /** @param {string} p */
   return (p) => roots.some((r) => p === r || p.startsWith(`${r}/`));
 }
@@ -72,7 +74,7 @@ function adHoc(text, hosts) {
   if ((CDP_WS.test(text) || CDP_CALL.test(text)) && /pinboard/i.test(text)) return "ad-hoc CDP pinboard code";
   return null;
 }
-const VERBS = "boards, ls, export, create, add, rm, normalize, layout, restore, shuffle, thumbs";
+const VERBS = "boards, ls, export, create, add, rm, normalize, layout, restore, shuffle, rethumb, cycle, thumbs";
 
 /** @param {any} input @param {Record<string, any>} cfg @returns {string | null} */
 function pre(input, cfg) {

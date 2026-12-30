@@ -26,6 +26,8 @@ export function attachCdp(server, scene) {
   const calls = [];
   /** @type {Set<string>} */
   const open = new Set();
+  /** peak = the most background targets open at once (proves `--parallel` runs concurrently) */
+  const stats = { peak: 0 };
   let n = 0;
   server.on("upgrade", (req, socket) => {
     const key = req.headers["sec-websocket-key"];
@@ -49,6 +51,7 @@ export function attachCdp(server, scene) {
         case "Target.createTarget": {
           const targetId = `T${++n}`;
           open.add(targetId);
+          stats.peak = Math.max(stats.peak, open.size);
           return ok({ targetId });
         }
         case "Target.attachToTarget":
@@ -121,5 +124,5 @@ export function attachCdp(server, scene) {
     });
     socket.on("error", () => {});
   });
-  return { calls, open };
+  return { calls, open, stats };
 }

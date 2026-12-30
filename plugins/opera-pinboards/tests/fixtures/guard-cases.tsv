@@ -31,3 +31,8 @@ deny	i: redirect into a backup	Bash	{"command":"echo '{}' > \"$XDG_STATE_HOME/op
 deny	i: rm the audit log	Bash	{"command":"rm \"$XDG_STATE_HOME/opera-pinboards/audit.jsonl\""}
 deny	i: Write a backup	Write	{"file_path":"/STATE/opera-pinboards/backups/x.json","content":"{}"}
 allow	i: read a backup	Bash	{"command":"cat \"$XDG_STATE_HOME/opera-pinboards/backups/x.json\""}
+deny	i: Write the rethumb cache	Write	{"file_path":"/STATE/opera-pinboards/rethumb-cache.json","content":"{}"}
+deny	i: rm the rethumb cache	Bash	{"command":"rm \"$XDG_STATE_HOME/opera-pinboards/rethumb-cache.json\""}
+deny	i: redirect into the capture record	Bash	{"command":"echo '{}' > /STATE/opera-pinboards/thumb-captures.json"}
+allow	i: read the rethumb cache	Bash	{"command":"cat /STATE/opera-pinboards/rethumb-cache.json"}
+allow	i: the CLI's new verbs	Bash	{"command":"opera-cdp exec -- opera-pinboards cycle --all --apply"}
