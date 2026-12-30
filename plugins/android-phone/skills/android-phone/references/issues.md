@@ -45,6 +45,7 @@ h265 with `--audio-codec=aac`; scrcpy's own report in `~/Library/Logs/Diagnostic
 |---|---|---|---|---|
 | C1 | The phone dropped; the Mac's adb server was not running | **Unknown** | `android-phone connect` restarts it and reconnects | **Measured** once, 2026-12-23 |
 | C2 | KDE Connect on the phone stops in the background | Android battery optimisation kills it | Exempt it from battery optimisation (added by hand, seen in the whitelist) | **Measured** 2026-12-23. **Prevented:** `android-phone kdeconnect-grants` sets and verifies the exemption (nix-config 0cc80941) |
+| C3 | `android-phone connect <name>` says "not <name> (serial mismatch)", yet the phone is reachable (ping answers, its `_adb-tls-connect` mDNS service is advertised, the TCP port is open) | The phone revoked the pairing trust, so `adb connect` failed every time. The wrapper's `connect_named` (nix-config `packages/android-phone.nix`) ignores that failure, reads an empty `ro.serialno` and reports a mismatch | Re-pair: open **Pair device with pairing code** on the phone and run `android-phone pair <ip:port shown in that dialog>`. The `_adb-tls-pairing` mDNS service is advertised only while that dialog is open | **Measured** 2026-12-30 on the Samsung. Code fix (report the failed connect, not a mismatch) handed to the nix-config session; sha pending |
 
 ## Device settings
 
