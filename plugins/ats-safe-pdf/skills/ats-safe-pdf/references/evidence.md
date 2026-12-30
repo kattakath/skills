@@ -52,6 +52,11 @@ veraPDF 1.30.2, poppler `pdftotext`, macOS PDFKit (Preview copy), and the tag tr
 - Reactive Resume flagged "no accessibility tags" on a veraPDF-PASS file once and not on its
   twin — its tag check is unreliable; trust veraPDF.
 - Jobalytics essentials: the same PDF scored 92 as `…-M3Final.pdf` and 100 as `<Name>-<Role>.pdf`.
+  **`<Name>-Resume-<Role>.pdf` is not yet measured** (pending since 2026-12-30). Jobalytics'
+  web scanner is gone (its page returns 404). The extension (v6.6.3) scores only from its
+  toolbar popup against the active tab, so no tool can drive it. The posting the résumé
+  targets was down that day. Until a score is recorded here, the 100 holds only for the
+  pattern without `-Resume-`.
 - Keyword match tracks content, not layout: it barely moved across every render.
 
 ## Line length
