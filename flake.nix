@@ -59,6 +59,12 @@
                 dependency-name = "typescript";
                 update-types = [ "version-update:semver-major" ];
               }
+              # markdownlint-cli2 follows nixpkgs, not npm: house-style's Doc gate runs the
+              # nixpkgs build on the operator's machine and CI runs this devDependency, so both
+              # must be one version (nix-config's checks.markdownlint-cli2-parity fails
+              # otherwise). Dependabot moved it to 0.25.0 ahead of nixpkgs' 0.24.2 (5edacc3).
+              # Bump it by hand when nixpkgs ships the new version.
+              { dependency-name = "markdownlint-cli2"; }
             ];
           }
         ];

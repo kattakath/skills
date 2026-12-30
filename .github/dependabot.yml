@@ -29,6 +29,7 @@ updates:
   - dependency-name: typescript
     update-types:
     - version-update:semver-major
+  - dependency-name: markdownlint-cli2
   package-ecosystem: npm
   schedule:
     interval: weekly
