@@ -91,7 +91,8 @@ Evidence for every rule below (measurements, readers, scores): [`references/evid
 6. **Optional — score on real ATS checkers.** Reactive Resume's free checker (parse quality)
    and Jobalytics (keyword match + sections). **Human gate:** uploading a résumé to a third
    party shares personal data — ask first. Upload under a real name like
-   `<Name>-<Role>.pdf`: Jobalytics scores the **filename** ("…Final.pdf" cost 8 points).
+   `<Name>-Resume-<Role>.pdf`: Jobalytics scores the **filename** ("…Final.pdf" cost 8 points;
+   `-Resume-` cost none, an A/B measured 2026-12-30, `references/evidence.md`).
 
 ## What no tool settles (scope)
 
