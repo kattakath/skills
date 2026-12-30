@@ -885,11 +885,17 @@ check(r.code === 0 && !log.slice(posts).some((l) => l.method !== "GET") && r.jso
 scene = { states: [READY], snap: [dataUrl(png(1280, 800, 23))], distinct: 40, queued: ["zzzz-9999"] };
 const placeC = dPlace();
 r = await run(["cycle", "Delta rethumb", "--apply"], renv);
-const bench = r.stdout.split("\nbenchmark\n")[1] || "";check(r.code === 0 && /^PASS\s+rethumb keeps id\+pos of swapped pins\s+1\/1 \(100%\)/m.test(bench), "cycle: rethumb row PASS (1/1 kept id+pos)");
+const bench = r.stdout.split("\nbenchmark\n")[1] || "";
+check(r.code === 0 && /^PASS\s+rethumb keeps id\+pos of swapped pins\s+1\/1 \(100%\)/m.test(bench), "cycle: rethumb row PASS (1/1 kept id+pos)");
 check(/^PASS\s+rethumb rerun, no new pins\s+[\d.]+ s, 0 write\(s\), 0 resolver pin\(s\)/m.test(bench), "cycle: the rerun row PASS (0 writes, 0 resolver pins)");
 check(/^PASS\s+covers for 1 board\(s\)/m.test(bench) && /^PASS\s+pending app captures left\s+0/m.test(bench) && /^n\/a\s+leak gates/m.test(bench), "cycle: covers and pending rows PASS; the leak-gate row says n/a (a repo check)");
 check(/run: opera-pinboards thumbs verify dddd-4444$/m.test(r.stdout) && dPlace() !== placeC, "cycle: prints the `thumbs verify` to run later, and the board was shuffled");
 check(leakFree(r), "cycle: no edit URL or token printed");
+scene = { states: [READY], snap: [dataUrl(png(1280, 800, 24))], distinct: 40, tabs: [`${APP}/edit/dddd-4444/tok-d`] };
+r = await run(["cycle", "Delta rethumb", "--apply"], renv);
+const bench2 = r.stdout.split("\nbenchmark\n")[1] || "";
+check(r.code === 1 && /^SKIP\s+covers for 1 board\(s\)\s+[\d.]+ s, 0 uploaded, 1 skipped \(OPEN_TAB\)/m.test(bench2) && !/^FAIL/m.test(bench2), "cycle with the board's edit page open: the covers row says SKIP (OPEN_TAB), not a time FAIL; exit 1");
+check(/^needs attention\ndddd-4444\tDelta rethumb\tOPEN_TAB: .*close that tab, then: opera-cdp exec -- opera-pinboards thumbs refresh dddd-4444 --apply$/m.test(r.stdout) && leakFree(r), "cycle names the OPEN_TAB board and its one-line remedy in the summary");
 r = await run(["cycle", "Delta rethumb", "--all"], renv);
 check(r.code === 64, "cycle with a board AND --all: usage");
 

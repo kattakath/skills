@@ -105,7 +105,13 @@ caller. Split like a shell line and run without a shell (one command; no pipes o
   ignores the cache once; TTL 0 asks every time.
 - **Concurrency:** `thumbs.concurrency` (default 8) fetches, measurements and uploads at once.
 
-**`cycle`'s benchmark** (each row PASS / FAIL / n/a; n/a = not measured by this run):
+**`cycle`'s benchmark** (each row PASS / FAIL / n/a; n/a = not measured by this run). The
+covers row says **SKIP** when a board was skipped as `OPEN_TAB` (its edit page is open) and
+nothing failed or ran slow; the summary's "needs attention" block names each such board with
+its one-line remedy (close the tab, then `thumbs refresh <board> --apply`). Exit stays 1.
+First real run (2026-12-30, 5 boards, 1,056 pins): 4 min 29 s; rethumb 219 s (paced by the
+resolver), 220/220 swaps kept id+pos; rerun 1.0 s, 0 writes; covers 13.1 s for 5 boards in
+parallel (one skipped as OPEN_TAB, read as FAIL by 1.8.1, hence SKIP).
 
 | Row | Target |
 |---|---|

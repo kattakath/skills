@@ -1947,6 +1947,11 @@ async function cycle(/** @type {Board[]} */ boards, /** @type {string[]} */ pos,
   const kept = rtRows.reduce((s, r) => s + (r.kept || 0), 0);
   const coverRows = Array.isArray(covers?.rows) ? covers.rows : [];
   const refreshed = coverRows.filter((r) => r.uploaded).length;
+  // A board skipped as OPEN_TAB (its edit page is open in Opera) is not a time failure: the
+  // covers row says SKIP and names it, and the summary carries the one-line remedy.
+  const openTab = coverRows.filter((r) => String(r.skipped || "").startsWith("OPEN_TAB"));
+  const coverFailed = coverRows.filter((r) => r.error);
+  const coversResult = !covers ? "n/a" : covers.error || coverFailed.length || covers.ms >= 4000 * targets.length ? "FAIL" : openTab.length ? "SKIP" : "PASS";
   const left = steps.find((s) => s.step === "clear-pending")?.rows?.left;
   const n = targets.length;
   const budget = 4000 * n; // 20 s for 5 boards
@@ -1954,7 +1959,7 @@ async function cycle(/** @type {Board[]} */ boards, /** @type {string[]} */ pos,
   const bench = [
     { check: "rethumb keeps id+pos of swapped pins", measured: opt.apply ? `${kept}/${swapped}${swapped ? ` (${Math.round((100 * kept) / swapped)}%)` : ""}` : "preview", target: "100%", result: pf(opt.apply && swapped ? kept === swapped : null) },
     { check: "rethumb rerun, no new pins", measured: rerun ? `${(rerun.ms / 1000).toFixed(1)} s, ${rerun.writes} write(s), ${rerun.asked} resolver pin(s)` : "not run (preview)", target: "< 10 s, 0 writes", result: pf(rerun ? rerun.ms < 10000 && rerun.writes === 0 && !rerun.error : null) },
-    { check: `covers for ${n} board(s)`, measured: covers ? `${(covers.ms / 1000).toFixed(1)} s, ${refreshed} uploaded, parallel ${opt.parallel ?? n}` : "not run (preview)", target: `< ${budget / 1000} s (4 s/board)`, result: pf(covers ? covers.ms < budget && !covers.error && covers.code === 0 : null) },
+    { check: `covers for ${n} board(s)`, measured: covers ? `${(covers.ms / 1000).toFixed(1)} s, ${refreshed} uploaded${openTab.length ? `, ${openTab.length} skipped (OPEN_TAB)` : ""}${coverFailed.length ? `, ${coverFailed.length} failed` : ""}, parallel ${opt.parallel ?? n}` : "not run (preview)", target: `< ${budget / 1000} s (4 s/board)`, result: coversResult },
     { check: "pending app captures left", measured: left === undefined ? "not run (preview)" : String(left), target: "0", result: pf(left === undefined ? null : left === 0) },
     { check: "leak gates (no real host/URL)", measured: "repo check, not a runtime one", target: "clean", result: "n/a" },
   ];
@@ -1964,8 +1969,13 @@ async function cycle(/** @type {Board[]} */ boards, /** @type {string[]} */ pos,
   const wm = Math.max(...bench.map((b) => b.measured.length));
   const benchLines = bench.map((b) => `${b.result.padEnd(4)}  ${b.check.padEnd(w)}  ${b.measured.padEnd(wm)}  target ${b.target}`);
   const firstRows = rtRows.map((r) => `${r.board}\t${r.name}\t${r.pins} pin(s), ${r.asked} asked, ${r.better} larger${r.applied ? `, swapped ${r.swapped}` : ""}`);
+  const needs = [
+    ...openTab.map((r) => `${r.board}\t${r.name}\tOPEN_TAB: its edit page is open in Opera; close that tab, then: opera-cdp exec -- opera-pinboards thumbs refresh ${r.board} --apply`),
+    ...coverFailed.map((r) => `${r.board}\t${r.name}\tcover FAILED: ${r.error}`),
+  ];
   const human = [
     ...firstRows,
+    ...(needs.length ? ["", "needs attention", ...needs] : []),
     "",
     "step                      time      writes",
     ...stepLines,
