@@ -163,6 +163,7 @@ the rules it bypassed. Bare `--force` is never needed.
 | GitHub `refs/pull/*` | **read-only**, keep the old commits reachable | accepted residue: record it (count below) |
 | PR "Files changed", cached SHA views, PR body edit history | still served | accepted residue: record it |
 | GitLab `refs/merge-requests/*` | push-delete REJECTED ("deny deleting a hidden ref"), even after the MR is deleted | keep the project private, or rebuild it clean before it goes public |
+| Local sandbox or agent clones, and any host-side push mirrors | still hold the old commits, and can push them back on their next push or PR. Their own `origin/*` refs predate the rewrite, so comparing against them shows nothing wrong | re-clone or delete each one after the rewrite. Classify each against a fresh fetch of the remote, never against the clone's own refs; ask before deleting one that holds unpushed work |
 | Forks, others' clones | untouchable | accept, or ask owners |
 | Downstream lock files (`flake.lock`, submodules, pinned `rev`s in other repos) | pin old SHAs that no branch reaches any more; a fresh fetch fails once GitHub prunes them | bump each pin to the new SHA **in the same task** |
 | Landed-branch checks (`git-tidy`, `git branch --merged`, `merge-base --is-ancestor`) | a branch landed before the rewrite now points at OLD SHAs no new commit descends from, so it reads as unmerged | prove it landed through the commit-map (its tip's old SHA maps to a commit on the new default) or by `git patch-id`, then remove it; never by ancestry |
