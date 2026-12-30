@@ -1,5 +1,5 @@
 {
-  "description": "project-sessions: SessionStart creates or resumes this repo's project session, detached, and names it in one line (auto mode: attended sessions or PROJECT_SESSIONS_AUTO=1); UserPromptSubmit adds one line per prompt and creates it in the caller's mode if missing; PreToolUse (Bash) adds the caller's permission mode to a `project-session ensure` call that names none. Those three are silent outside git and inside background sessions. task-list.js keeps the native task list live in EVERY top-level session (never a subagent): a conduct line at start and compaction, an answer to a task-list ask, a once-per-session nudge on a ledger or plan write, a warn-only Stop check, and a PreCompact carry-forward, every line read from conduct.md. All fail open.",
+  "description": "project-sessions: SessionStart creates or resumes this repo's project session, detached, and names it in one line (auto mode: attended sessions or PROJECT_SESSIONS_AUTO=1); UserPromptSubmit adds one line per prompt and creates it in the caller's mode if missing; PreToolUse (Bash) adds the caller's permission mode to a `project-session ensure` call that names none, and launch-guard.js asks before a command that runs the host's sandboxed runner (PROJECT_SESSIONS_RUNNER) unless this is the repo's project session. Those three are silent outside git and inside background sessions. task-list.js keeps the native task list live in EVERY top-level session (never a subagent): a conduct line at start and compaction, an answer to a task-list ask, a once-per-session nudge on a ledger or plan write, a warn-only Stop check, and a PreCompact carry-forward, every line read from conduct.md. All fail open.",
   "hooks": {
     "SessionStart": [
       {
@@ -30,6 +30,11 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pre-tool-use",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; node \"${CLAUDE_PLUGIN_ROOT}/hooks/launch-guard.js\"",
             "timeout": 5
           }
         ]

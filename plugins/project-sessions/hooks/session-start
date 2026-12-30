@@ -23,7 +23,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 . "$HERE/lib.sh" || exit 0
 
 bounded_status "$cwd" "$sid" || exit 0
-case $LINE in background\ *) exit 0 ;; esac
+case $LINE in background\ * | sandbox\ *) exit 0 ;; esac # sandbox: a worker clone (G13)
 name=${LINE% *}
 state=${LINE##* }
 

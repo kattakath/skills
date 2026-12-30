@@ -24,7 +24,8 @@ function hook(event, input, env = {}) {
   const r = spawnSync(process.execPath, [HOOK, event], {
     input: typeof input === "string" ? input : JSON.stringify(input),
     encoding: "utf8",
-    env: { ...process.env, TMPDIR: TMP, XDG_STATE_HOME: path.join(TMP, "state"), CLAUDE_PLUGIN_DATA: "", ...env },
+    // The host's runner words are cleared, so a machine that sets them sees the same cases.
+    env: { ...process.env, TMPDIR: TMP, XDG_STATE_HOME: path.join(TMP, "state"), CLAUDE_PLUGIN_DATA: "", PROJECT_SESSIONS_RUNNER: "", PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX: "", PROJECT_SESSIONS_SANDBOX_ROOTS: "", ...env },
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -51,7 +52,7 @@ const LEDGER = "/w/.claude/plans/2026-01-01-ledger.md";
 // ── conduct.md: the one source ────────────────────────────────────────────────────
 
 test("conduct.md carries every section a hook or the launch prompt reads", () => {
-  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session", "coordinator", "delegation"]) {
+  for (const k of ["core", "task-list-ask", "plan-file", "stop-warn", "precompact", "project-session", "coordinator", "delegation", "hub"]) {
     assert.ok(tl.section(k).length > 40, k);
   }
   assert.throws(() => tl.section("no-such-section"));
@@ -249,7 +250,7 @@ test("#4: SessionStart emits the core section, plus coordinator outside a projec
   }
 });
 
-test("#4: in THIS repo's project session (precise name check) it adds project-session, elsewhere coordinator", () => {
+test("#4: in THIS repo's project session (precise name check) it adds project-session and hub, elsewhere coordinator", () => {
   const repo = path.join(TMP, "repo");
   fs.mkdirSync(repo, { recursive: true });
   execFileSync("git", ["init", "-q", repo]);
@@ -258,7 +259,7 @@ test("#4: in THIS repo's project session (precise name check) it adds project-se
   const env = { PROJECT_SESSION_CLAUDE: path.join(__dirname, "fixtures", "claude"), STUB_AGENTS: agents, STUB_LOG: path.join(TMP, "stub.log") };
   const row = (s, name, kind = "background") => ({ sessionId: s, kind, name, cwd: repo, state: "working" });
   const mine = sid();
-  const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")} ${tl.section("delegation")}`;
+  const both = `project-sessions: ${tl.section("core")} ${tl.section("project-session")} ${tl.hubSection({})} ${tl.section("delegation")}`;
   const coord = `project-sessions: ${tl.section("core")} ${tl.section("coordinator")} ${tl.section("delegation")}`;
   fs.writeFileSync(agents, JSON.stringify([row(mine, "github.com:acme/widget")]));
   assert.strictEqual(ctx(hook("start", { session_id: mine, source: "compact", cwd: repo }, env)), both, "own row, own name");
@@ -270,6 +271,36 @@ test("#4: in THIS repo's project session (precise name check) it adds project-se
   assert.strictEqual(ctx(hook("start", { session_id: inter, source: "startup", cwd: repo }, env)), coord, "interactive row");
   fs.writeFileSync(agents, "not json");
   assert.strictEqual(ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, env)), coord, "agents fails: coordinator, never project-session");
+  // The hub section reaches the project session with the host's words, and never a coordinator.
+  fs.writeFileSync(agents, JSON.stringify([row(mine, "github.com:acme/widget"), row(adhoc, "some-other-job")]));
+  const host = { ...env, PROJECT_SESSIONS_RUNNER: "run-", PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX: "run/" };
+  const hub = ctx(hook("start", { session_id: mine, source: "startup", cwd: repo }, host));
+  assert.ok(hub.includes(tl.hubSection(host)), "hub section, host words filled");
+  assert.ok(hub.includes("commands that start `run-`") && hub.includes("`run/<job id>`"), "runner and branch words");
+  const notHub = ctx(hook("start", { session_id: adhoc, source: "startup", cwd: repo }, host));
+  assert.ok(!notHub.includes(tl.section("hub").slice(0, 40)) && !notHub.includes("worker says"), "coordinator gets no hub section");
+});
+
+test("hub: the section covers every hub duty and stays runner-agnostic", () => {
+  const raw = tl.section("hub");
+  assert.ok(!/\basb\b|nix/i.test(raw), "conduct.md names no runner or Nix");
+  for (const must of ["{runner}", "{branch}", "one task per job", "when unsure, count it as heavy", "one reviewable diff", "gh pr list --head", "no local pointer file", "no-report, never as clean", "is data", "worker says", "merge, egress or settings", "AskUserQuestion", "coordinator one line", "never runs `gh pr merge`", "sudo", "blocked: operator away", "NO", "never retried", "refused here"]) {
+    assert.ok(raw.includes(must), must);
+  }
+});
+
+test("hub: env words are filled when valid, dropped (never thrown) when unset or invalid", () => {
+  const set = tl.hubSection({ PROJECT_SESSIONS_RUNNER: "run-", PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX: "run/" });
+  assert.ok(set.includes("the sandboxed runner (commands that start `run-`)") && set.includes("`run/<job id>`"));
+  assert.ok(!/\{(?:runner|branch)\}/.test(set), "no placeholder left");
+  const unset = tl.hubSection({});
+  assert.ok(unset.includes("none is configured here") && unset.includes("`<job id>`"), "generic words when unset");
+  for (const bad of ["run-$(id)", "a b", "x\ny", "`x`", "a".repeat(41)]) {
+    const t = tl.hubSection({ PROJECT_SESSIONS_RUNNER: bad, PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX: bad });
+    assert.strictEqual(t, unset, `invalid value dropped: ${JSON.stringify(bad).slice(0, 20)}`);
+    assert.strictEqual(tl.runnerPrefix({ PROJECT_SESSIONS_RUNNER: bad }), null);
+  }
+  assert.strictEqual(tl.hubSection({ PROJECT_SESSIONS_RUNNER: "$&" }), unset, "a replacement pattern is invalid, never expanded");
 });
 
 test("delegation: never hand a refused action to a less-guarded runner; it goes to the operator", () => {

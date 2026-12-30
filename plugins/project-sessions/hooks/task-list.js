@@ -20,8 +20,9 @@
  *               the turn with `decision: "block"` instead (not the default: switching to
  *               block is the operator's call, after the replay's false-warn count).
  *   start       SessionStart (startup|resume|compact). The `core` section as context, plus
- *               `project-session` in this repo's project session and `coordinator` in any
- *               other top-level session; the per-session markers cleared on `compact`.
+ *               `project-session` and `hub` in this repo's project session and `coordinator`
+ *               in any other top-level session, then `delegation`; the per-session markers
+ *               cleared on `compact`.
  *   precompact  PreCompact. The `precompact` section on stdout, which Claude Code uses as
  *               instructions for the compaction summary.
  *
@@ -79,6 +80,32 @@ function section(key, file = CONDUCT) {
   throw new Error(`conduct.md has no section ${key}`);
 }
 
+// ── host words for the `hub` section ─────────────────────────────────────────────
+// conduct.md names no runner: these come from the host's env (CLAUDE.md § Conventions, per-host
+// values by env), validated because they land in model context. Unset or invalid drops only
+// these words, never the section: the generic wording below stands in.
+//   PROJECT_SESSIONS_RUNNER                the sandboxed runner's command prefix (e.g. `run-`)
+//   PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX  the prefix of a job's branch name (e.g. `run/`)
+const RUNNER_RE = /^[A-Za-z0-9._-]{1,40}$/;
+const BRANCH_PREFIX_RE = /^[A-Za-z0-9._/-]{1,40}$/;
+
+/** The runner's command prefix, or null when unset or invalid. @param {NodeJS.ProcessEnv} [env] */
+function runnerPrefix(env = process.env) {
+  const v = env.PROJECT_SESSIONS_RUNNER || "";
+  return RUNNER_RE.test(v) ? v : null;
+}
+
+/** The `hub` section with its placeholders filled. @param {NodeJS.ProcessEnv} [env] @param {string} [file] */
+function hubSection(env = process.env, file = CONDUCT) {
+  const runner = runnerPrefix(env);
+  const bp = env.PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX || "";
+  const words = {
+    runner: runner ? `the sandboxed runner (commands that start \`${runner}\`)` : "the host's sandboxed runner (none is configured here, so do the work in this session)",
+    branch: `\`${BRANCH_PREFIX_RE.test(bp) ? bp : ""}<job id>\``,
+  };
+  return section("hub", file).replace(/\{(runner|branch)\}/g, (_, k) => words[/** @type {"runner" | "branch"} */ (k)]);
+}
+
 /** A ledger, a `.claude/plans/` file or a FIRST-MESSAGE brief. @param {unknown} p */
 function isPlanFile(p) {
   if (typeof p !== "string" || !p) return false;
@@ -121,19 +148,33 @@ function isTaskListAsk(prompt) {
  * P0's precise check, at SessionStart only (one `claude agents` call, as the existing
  * session-start hook already pays): is this THIS repo's named project session?
  * `scripts/project-session role` answers `project <name>`; anything else, an error or the 3 s
- * bound -> false.
+ * bound -> false. hooks/launch-guard.js asks the same question through `projectRole`.
  * @param {any} input
  */
 function isProjectSession(input) {
-  if (typeof input.session_id !== "string" || !input.session_id) return false;
+  return projectRole(input) === "project";
+}
+
+/**
+ * `project` when `role` confirms this session is the repo's project session; otherwise why
+ * not: `other`, `no-session`, `timeout` or `failed`.
+ * @param {any} input @param {number} [timeoutMs]
+ */
+function projectRole(input, timeoutMs = 3000) {
+  if (typeof input.session_id !== "string" || !input.session_id) return "no-session";
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const bin = path.join(__dirname, "..", "scripts", "project-session");
   const r = require("child_process").spawnSync(bin, ["role", cwd, "--session", input.session_id], {
     encoding: "utf8",
-    timeout: 3000,
+    timeout: timeoutMs,
+    killSignal: "SIGKILL",
     stdio: ["ignore", "pipe", "ignore"],
   });
-  return r.status === 0 && /^project \S/.test(r.stdout || "");
+  if (r.error && /** @type {any} */ (r.error).code === "ETIMEDOUT") return "timeout";
+  if (r.signal) return "timeout";
+  if (r.status !== 0) return "failed";
+  if (/^project \S/.test(r.stdout || "")) return "project";
+  return /^other \S/.test(r.stdout || "") ? "other" : "failed";
 }
 
 // ── per-session markers ──────────────────────────────────────────────────────────
@@ -303,7 +344,9 @@ function run(event, input) {
       // prompt carries it only from creation, and a compaction summarizes it away. Every
       // other top-level session may coordinate project sessions, so it gets the
       // `coordinator` section: the executing session asks, the coordinator never re-asks.
-      text += ` ${section(isProjectSession(input) ? "project-session" : "coordinator")}`;
+      // A project session may also be a hub (heavy work fanned out to sandboxed workers): the
+      // `hub` section, its host words from env. One `role` call decides both.
+      text += isProjectSession(input) ? ` ${section("project-session")} ${hubSection()}` : ` ${section("coordinator")}`;
       // Every top-level session may delegate, so every one gets the anti-bypass rule.
       text += ` ${section("delegation")}`;
       context("SessionStart", `project-sessions: ${text}`);
@@ -341,4 +384,4 @@ if (require.main === module) {
   process.exitCode = 0;
 }
 
-module.exports = { section, isPlanFile, bashWritesPlan, isTaskListAsk, judgeStop, startsTurn, run, PROMPT_MAX };
+module.exports = { section, hubSection, runnerPrefix, projectRole, isPlanFile, bashWritesPlan, isTaskListAsk, judgeStop, startsTurn, run, PROMPT_MAX };

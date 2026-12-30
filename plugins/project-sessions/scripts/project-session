@@ -4,11 +4,11 @@
 #   project-session name   [dir]                    print <host>:<owner>/<repo> (or local:<root>)
 #   project-session ensure [dir] [--prompt TEXT] [--permission-mode MODE] [--dry-run] [--debug]
 #                                                   live | resumed | created <name>
-#   project-session status [dir] [--session ID]     "<name> <state>" | "<name> none"
+#   project-session status [dir] [--session ID]     "<name> <state>" | "<name> none" | "sandbox <name>"
 #   exit: 0 ok; 1 failed (claude's own message on stderr); 2 not a git repo; 3 unknown session
 #         state; 4 `claude agents` failed; 5 a resume started a copy; 6 untrusted folder, the
-#         trust prompt is open in a Ghostty split (retry after accepting); 75 another ensure
-#         holds the lock (retry once)
+#         trust prompt is open in a Ghostty split (retry after accepting); 7 inside a sandbox
+#         root (PROJECT_SESSIONS_SANDBOX_ROOTS): no session there; 75 another ensure holds the lock
 #
 # Facts this relies on (measured on Claude Code 2.1.330):
 #   - session names are NOT unique; this script matches name AND repo root, and reports duplicates
@@ -200,6 +200,26 @@ trust_split() { # root
   RC=6 die "Workspace not trusted: the trust prompt is open in a Ghostty split below; accept it there, then retry"
 }
 
+# G13: a repo under a sandbox root (a sandboxed worker's clone) never gets a project session: a
+# host session opened there would take the hub's name and create a duplicate. The roots come
+# from PROJECT_SESSIONS_SANDBOX_ROOTS, colon-separated absolute directories, empty by default
+# (no skip). Both sides are physical paths, matched on a `/` boundary; a root that is relative,
+# missing or `/` is ignored, so a bad value never silences the plugin everywhere.
+in_sandbox() { # physical dir -> 0 when it is a sandbox root or under one
+  local r p
+  local IFS=:
+  for r in ${PROJECT_SESSIONS_SANDBOX_ROOTS:-}; do
+    case $r in /*) ;; *) continue ;; esac
+    p=$(phys "$r") || continue
+    case $p in '' | /) continue ;; esac
+    case $1/ in "$p"/*) return 0 ;; esac
+  done
+  return 1
+}
+sandboxed() { # dir (after resolve)
+  in_sandbox "$ROOT" || in_sandbox "$(phys "$1")"
+}
+
 resolve() { # dir -> sets ROOT NAME
   local d=${1:-.}
   [ -d "$d" ] || die "no such directory: $d"
@@ -221,6 +241,7 @@ cmd_ensure() {
     esac
   done
   resolve "$dir"
+  sandboxed "$dir" && RC=7 die "inside a sandbox root ($ROOT): no project session here"
   [ "$dry" = 1 ] || lock "$NAME"
   local json
   json=$(agents_json) || exit $? # die in $(…) only leaves the subshell
@@ -300,6 +321,11 @@ cmd_status() {
     esac
   done
   resolve "$dir"
+  # A sandbox root: the hooks stay quiet and start nothing (G13). No `claude agents` call.
+  if sandboxed "$dir"; then
+    printf 'sandbox %s\n' "$NAME"
+    return 0
+  fi
   local json
   json=$(agents_json) || exit $?
   # The caller is itself a background session: say so, so a hook can stay quiet there.

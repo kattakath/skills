@@ -41,7 +41,8 @@ export PROJECT_SESSIONS_UPS_DEDUPE=0 TMPDIR="$T/tmp"
 PS_CONDUCT=$(node -e 'process.stdout.write(require(process.argv[1]).section("project-session"))' "$HERE/../hooks/task-list.js")
 mkdir -p "$TMPDIR"
 unset CLAUDE_CODE_TASK_LIST_ID PROJECT_SESSION_CLAUDE STUB_UNTRUSTED STUB_SLEEP STUB_BG_SLEEP STUB_ENV_LOG \
-  CLAUDE_CODE_SESSION_ATTENDED PROJECT_SESSIONS_AUTO PROJECT_SESSION_HOOK_TICKS PROJECT_SESSION_ENSURE_TICKS
+  CLAUDE_CODE_SESSION_ATTENDED PROJECT_SESSIONS_AUTO PROJECT_SESSION_HOOK_TICKS PROJECT_SESSION_ENSURE_TICKS \
+  PROJECT_SESSIONS_SANDBOX_ROOTS PROJECT_SESSIONS_RUNNER PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX
 
 check() { # label got want
   if [ "$2" = "$3" ]; then pass=$((pass + 1)); else
@@ -627,18 +628,67 @@ check "mode list: lib.sh and pre-tool-use mirror the same modes" \
   "$(modes_in "$HERE/../hooks/lib.sh")" "$(modes_in "$PTU")"
 check "mode list: it is the documented five" "$(modes_in "$PTU")" "default|acceptEdits|auto|dontAsk|bypassPermissions"
 
-# task-list.js and the conduct.md one-source drift check: their own node suite, counted here.
-tl_out=$(node --test "$HERE/task-list.test.js" 2>&1)
-tl_pass=$(printf '%s\n' "$tl_out" | sed -n 's/^# pass //p')
-tl_fail=$(printf '%s\n' "$tl_out" | sed -n 's/^# fail //p')
-if [ -n "$tl_pass" ] && [ "${tl_fail:-1}" = 0 ]; then
-  pass=$((pass + tl_pass))
-else
-  printf 'FAIL task-list.test.js\n%s\n' "$(printf '%s\n' "$tl_out" | grep -E '^not ok|Error' | head -20)"
-  fail=$((fail + ${tl_fail:-1}))
-fi
+# --- G13: a sandbox root never gets a project session ---------------------------------
+# A worker's clone under PROJECT_SESSIONS_SANDBOX_ROOTS: status says `sandbox`, ensure exits 7,
+# both hooks stay silent, and none of them calls `claude`. A same-prefix sibling, a relative or
+# `/` root, and an unset value never skip.
+SB="$T/sandbox-state"
+mkrepo "$SB/jobs/j1" https://github.com/o/r.git
+mkrepo "$T/sandbox-state2/j1" https://github.com/o/r.git
+ln -s "$SB" "$T/sb-link"
+agents "$(row "$R" idle 100 $ID2)"
+for roots in "$SB" "$T/sb-link" "/nonexistent:$SB" "relative/dir:$SB:"; do
+  fresh
+  PROJECT_SESSIONS_SANDBOX_ROOTS=$roots run "$PS" status "$SB/jobs/j1"
+  check "G13 status in a sandbox root ($roots)" "$RC:$OUT:$(grep -c . "$STUB_LOG")" "0:sandbox $N:0"
+done
+fresh
+PROJECT_SESSIONS_SANDBOX_ROOTS=$SB run "$PS" status "$T/sb-link/jobs/j1"
+check "G13 status through a symlinked cwd" "$RC:$OUT" "0:sandbox $N"
+PROJECT_SESSIONS_SANDBOX_ROOTS=$SB run "$PS" status "$SB/jobs/j1" --session $ID1
+check "G13 status --session in a sandbox root" "$RC:$OUT" "0:sandbox $N"
+fresh
+PROJECT_SESSIONS_SANDBOX_ROOTS=$SB run "$PS" ensure "$SB/jobs/j1"
+check "G13 ensure in a sandbox root exits 7 and starts nothing" "$RC:$OUT:$(grep -c . "$STUB_LOG")" "7::0"
+contains "G13 ensure names why" "$ERR" "inside a sandbox root"
+PROJECT_SESSIONS_SANDBOX_ROOTS=$SB run "$PS" ensure "$SB/jobs/j1" --dry-run
+check "G13 ensure --dry-run in a sandbox root exits 7" "$RC" "7"
+agents
+for roots in "$SB" "" "relative/sandbox-state" "/"; do
+  PROJECT_SESSIONS_SANDBOX_ROOTS=$roots run "$PS" status "$T/sandbox-state2/j1"
+  check "G13 no skip: sibling or bad root ($roots)" "$RC:$OUT" "0:$N none"
+done
+PROJECT_SESSIONS_SANDBOX_ROOTS=$SB run "$PS" status "$R"
+check "G13 no skip: the host checkout" "$RC:$OUT" "0:$N none"
+for ev in ss ups; do
+  fresh
+  if [ $ev = ss ]; then input=$(ss_in $ID1 "$SB/jobs/j1" bypassPermissions) h=$HOOK; else input=$(ups_in $ID1 "$SB/jobs/j1" bypassPermissions) h=$UPS; fi
+  # shellcheck disable=SC2016 # $1/$2 expand in the child sh
+  run env PROJECT_SESSIONS_AUTO=1 PROJECT_SESSIONS_SANDBOX_ROOTS="$SB" sh -c 'printf "%s" "$1" | "$2"' _ "$input" "$h"
+  sleep 0.3 # a detached ensure, had one started, would log by now
+  check "G13 $ev hook silent in a sandbox root, nothing started" "$RC:$OUT:$ERR:$(grep -c . "$STUB_LOG")" "0:::0"
+  fresh
+  # shellcheck disable=SC2016 # $1/$2 expand in the child sh
+  run env PROJECT_SESSIONS_AUTO=1 PROJECT_SESSIONS_SANDBOX_ROOTS="$SB" sh -c 'printf "%s" "$1" | "$2"' _ "$(${ev}_in $ID1 "$R" bypassPermissions)" "$h"
+  contains "G13 $ev hook still names the session in the host checkout" "$OUT" "$N"
+done
+settle
 
-FLOOR=280
+# task-list.js (with the conduct.md one-source drift check) and launch-guard.js: their own node
+# suites, counted here.
+for suite in task-list launch-guard; do
+  tl_out=$(node --test "$HERE/$suite.test.js" 2>&1)
+  tl_pass=$(printf '%s\n' "$tl_out" | sed -n 's/^# pass //p')
+  tl_fail=$(printf '%s\n' "$tl_out" | sed -n 's/^# fail //p')
+  if [ -n "$tl_pass" ] && [ "${tl_fail:-1}" = 0 ]; then
+    pass=$((pass + tl_pass))
+  else
+    printf 'FAIL %s.test.js\n%s\n' "$suite" "$(printf '%s\n' "$tl_out" | grep -E '^not ok|Error' | head -20)"
+    fail=$((fail + ${tl_fail:-1}))
+  fi
+done
+
+FLOOR=310
 total=$((pass + fail))
 [ "$total" -ge "$FLOOR" ] || {
   printf 'FAIL case floor: %s cases ran, floor is %s\n' "$total" "$FLOOR"

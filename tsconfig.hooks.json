@@ -37,6 +37,7 @@
     "plugins/opera-pinboards/lib/config.js",
     "plugins/ci-watch/tests/fixtures/gh-stub.js",
     "plugins/project-sessions/hooks/task-list.js",
+    "plugins/project-sessions/hooks/launch-guard.js",
     "plugins/project-sessions/scripts/replay-task-list-stop.js"
   ]
 }

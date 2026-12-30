@@ -20,6 +20,7 @@ work to it with `SendMessage` and keeps only coordination.
 | `conduct.md` | The one home of the task-list rule and of every line `task-list.js` emits |
 | `scripts/replay-task-list-stop.js` | Replays the Stop check over whole transcripts; prints counts and timestamps only |
 | `hooks/pre-tool-use` | PreToolUse (Bash): adds the caller's `--permission-mode` to a `project-session ensure` call that names none |
+| `hooks/launch-guard.js` | PreToolUse (Bash): asks before a command that runs the host's sandboxed runner, unless `role` confirms the caller is this repo's project session (§ Host settings) |
 | `skills/project-sessions` | Hand the task over with SendMessage and relay the result; `ensure` by hand when not in auto mode |
 | `skills/project-shape` | Check the repo's `CLAUDE.md` and `.claude/settings.json`; scaffold them on a yes |
 
@@ -169,7 +170,7 @@ call: it runs on every prompt, write and stop.
 | UserPromptSubmit | the prompt is ≤ 200 chars, does not start with `<`, and names the task list or panel | `task-list-ask` |
 | PostToolUse (Write\|Edit\|MultiEdit\|Bash) | a write to `*ledger*`, `.claude/plans/*` or `FIRST-MESSAGE*` (for Bash: a `>`, `>>` or `tee [-a]` target); once per session, re-armed by compaction; not in plan mode | `plan-file` |
 | Stop | this turn wrote such a file and no `TaskCreate`/`TaskUpdate`/`TodoWrite` since the last compaction; once per session; not in plan mode | `stop-warn`, as a `systemMessage` (**warn only**) |
-| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core`, plus `project-session` when `project-session role` says the caller is THIS repo's project session, else `coordinator` (the executing session asks its own decisions; the coordinator never re-asks them) |
+| SessionStart (startup\|resume\|compact) | always; `compact` also re-arms the two once-per-session markers | `core`, plus `project-session` and `hub` when `project-session role` says the caller is THIS repo's project session, else `coordinator` (the executing session asks its own decisions; the coordinator never re-asks them), then `delegation` |
 | PreCompact | always; stdout becomes compaction instructions | `precompact` |
 
 - **Stop is warn-only.** `PROJECT_SESSIONS_TASK_LIST_STOP=0` turns it off; `=block` continues
@@ -204,6 +205,28 @@ call: it runs on every prompt, write and stop.
   `tests/task-list.test.js` fails when any sentence of 40+ chars from it shows up in another
   tracked file.
 
+## Host settings
+
+The plugin names no sandbox runner. A host that has one says so through env. Every
+variable is empty by default, and empty means that part is off.
+
+| Variable | Read by | What it does when set |
+|---|---|---|
+| `PROJECT_SESSIONS_RUNNER` | `hooks/task-list.js` (the `hub` section's `{runner}`), `hooks/launch-guard.js` | The runner's command prefix (`[A-Za-z0-9._-]{1,40}`). The hub section names it, and the launch guard asks before a command that runs it outside the project session. Unset or invalid: the section uses generic words and the guard does nothing |
+| `PROJECT_SESSIONS_RUNNER_BRANCH_PREFIX` | `hooks/task-list.js` (`{branch}`) | The prefix of a job's branch name (`[A-Za-z0-9._/-]{1,40}`), so the hub finds the job's PR with `gh pr list --head <prefix><job id>` |
+| `PROJECT_SESSIONS_SANDBOX_ROOTS` | `scripts/project-session` (`status`, `ensure`), so both hooks | Colon-separated absolute directories holding worker clones (G13). In a repo under one, `status` prints `sandbox <name>`, `ensure` exits 7, and the hooks start nothing, so a host session opened in a worker clone never takes the hub's name. A relative, missing or `/` entry is ignored; paths compare physically on a `/` boundary |
+| `PROJECT_SESSIONS_LAUNCH_GUARD_TIMEOUT_MS` | `hooks/launch-guard.js` | The `role` check's bound (default 3000). A test seam |
+
+- **Delivery.** A project session is a `--bg` session. Its hooks see the `claude daemon`'s env,
+  not the env of the shell that asked for it (§ Facts). So put the variables in Claude Code's
+  settings `env` block, which every session and hook gets, not in a shell profile.
+- **The launch guard fails toward asking.** A failed or timed-out `role` check asks, and so
+  does input with no session id; unreadable input has no command to judge and stays silent. It never denies, and it stays silent in the confirmed project session.
+  It matches the prefix at a command position (the start, or after `;`, `&`, `|`, `(`, `$(` or a
+  backtick), past `env`, `sudo`, `nohup` and `NAME=value` words, with or without a directory.
+  It misses a runner reached through an alias, a variable or `bash -c`. The rule itself lives
+  in the host's config. Missing `node` skips it, as it skips `task-list.js`.
+
 ## Tests
 
 `bash plugins/project-sessions/tests/run.sh`: a stubbed `claude` on `PATH` logs every call;
@@ -215,7 +238,11 @@ Those are nix-config's 16, moved to the new exit codes, plus `--help` and an unk
 They check that the command reaches AppleScript only as an argv item, never as script text.
 It also runs `tests/task-list.test.js` (node:test): the subagent gate, the task-list ask, the
 plan-file nudge and its compaction re-arm, the Stop predicate and its modes, the SessionStart
-and PreCompact sections, fail-open, and the conduct.md drift check.
+and PreCompact sections (the hub section in a project session only, its env words valid or
+dropped), fail-open, and the conduct.md drift check. `tests/launch-guard.test.js` covers the
+guard: the confirmed project session passes; a non-project session, a failed check and a
+timed-out check ask; a non-runner command and an unset runner stay silent. The G13 cases in
+`run.sh` cover a sandbox root, a symlink to it, a same-prefix sibling, bad roots and unset.
 
 ## Known gaps
 
