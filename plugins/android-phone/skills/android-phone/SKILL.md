@@ -47,6 +47,8 @@ this table keeps only each command's purpose.
 | `android-phone app` | **The default way to open one app in its own window** (not raw scrcpy) |
 | `android-phone apps` | List the device's launchable apps |
 | `android-phone resolve` | Print the live adb id for a device name |
+| `android-phone dial` | Open the phone's dialer with a number filled in (you press Call) |
+| `android-phone sms` | Open a new SMS to a number on the phone (you type and send) |
 | `android-phone doctor` | Diagnose tools, mDNS and devices — **run this first when anything misbehaves** |
 
 **Device names, not ids.** Every `[serial]` above, and `disconnect`, also takes a NAME,
