@@ -8,8 +8,9 @@ description: >-
   set a board's layout. Triggers: "add to a Pinboard", "pin this", "put these links on my
   pinboard", "make a new pinboard", "what's on my pinboard", "remove these pins", "undo the
   pinboard change", "restore the pinboard", "clean up pin titles", "make the pinboard dense /
-  spacious", "export my pinboard", "reshuffle my pinboards", "sharper pin images",
-  "refresh the board covers", "pinboard.opera.com". Never for raw calls to
+  spacious", "export my pinboard", "reshuffle pins", "reshuffle pinboards", "ensure all
+  pins have the largest thumbnail", "fix pin thumbnails", "sharper pin images", "regenerate
+  board thumbnails", "refresh the pinboard covers", "pinboard.opera.com". Never for raw calls to
   pinboard.opera-api.com, CDP scripts against the Pinboards app, or listing the pinboard
   bookmarks (their URLs carry tokens): the plugin's guard blocks all three.
 ---
@@ -71,6 +72,25 @@ what `thumbs refresh` uploads. Never close, reload or activate the operator's ta
 
 Every error after a write began says a backup exists: `restore <backup> --json` previews
 putting it back.
+
+## Frequent asks — ONE command each, no preview, no question in between
+
+The operator says these often and wants speed. Every write backs each board up first, so run
+the command straight away; report only failures and its summary.
+
+| The operator says | Run |
+|---|---|
+| "reshuffle pins", "reshuffle pinboards" | `opera-cdp exec -- opera-pinboards cycle --all --apply` (the FULL pipeline: rethumb, shuffle, board covers, clear-pending) |
+| "ensure all pins have the largest thumbnail", "fix pin thumbnails" | `opera-pinboards rethumb --all --apply`, then `opera-cdp exec -- opera-pinboards thumbs refresh --all --apply` (the covers show the pins) |
+| "regenerate board thumbnails", "refresh the pinboard covers" | `opera-cdp exec -- opera-pinboards thumbs refresh --all --apply` |
+
+- **Exit 64 from `rethumb` or `cycle`:** `thumbs.resolver` is unset. It lives in the user's
+  `$XDG_CONFIG_HOME/opera-pinboards/config.json` (or `OPERA_PINBOARDS_THUMB_RESOLVER`),
+  never in a repo. Tell the operator; never write a resolver yourself.
+- **Exit 3:** it needs the running Opera: re-run the same command under `opera-cdp exec --`.
+- **After `cycle` or `thumbs refresh`:** the image CDN serves the new covers within up to
+  10 min. `opera-pinboards thumbs verify --all` checks it LATER, when the operator asks or
+  the next session starts. Never wait, sleep or poll for it.
 
 ## Recipes
 
