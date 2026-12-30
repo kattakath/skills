@@ -60,10 +60,16 @@ function commands(src, depth = 0) {
   let cur = null;
   const pendingHeredocs = [];
   const open = () => (cur = { words: [], text: "", heredocs: [] });
-  const close = () => {
-    if (cur && (cur.words.length || cur.text.trim())) out.push(cur);
+  // FIX (1.5.1): each command records what ended it (cur.term), so check() can follow a
+  // `case` statement: a pattern list ends at ")" and a clause body at ";;".
+  const close = (term = "") => {
+    if (cur) cur.term = term;
+    if (cur && (cur.words.length || cur.text.trim() || term === ";;")) out.push(cur);
     cur = null;
   };
+  // FIX (1.5.1): commands from a $( … ) or backtick substitution are tagged `sub`. They run
+  // wherever they appear, even inside a case pattern, so check() always analyses them.
+  const nested = (s) => commands(s, depth + 1).map((c) => ((c.sub = true), c));
   open();
   let word = null;
   const endWord = () => {
@@ -107,13 +113,13 @@ function commands(src, depth = 0) {
           j += 2;
         } else if (src.startsWith("$(", j)) {
           const k = matchParen(src, j + 1);
-          out.push(...commands(src.slice(j + 2, k), depth + 1));
+          out.push(...nested(src.slice(j + 2, k)));
           val += "$()"; // the word now holds a substitution: the command word rule sees it
           j = k + 1;
         } else if (src[j] === "`") {
           const k = src.indexOf("`", j + 1);
           const end = k === -1 ? src.length : k;
-          out.push(...commands(src.slice(j + 1, end), depth + 1));
+          out.push(...nested(src.slice(j + 1, end)));
           val += "$()";
           j = end + 1;
         } else val += src[j++];
@@ -125,7 +131,7 @@ function commands(src, depth = 0) {
     }
     if (src.startsWith("$(", i)) {
       const k = matchParen(src, i + 1);
-      out.push(...commands(src.slice(i + 2, k), depth + 1));
+      out.push(...nested(src.slice(i + 2, k)));
       cur.text += src.slice(i + 1, k + 1);
       word = (word ?? "") + "$()";
       i = k + 1;
@@ -134,7 +140,7 @@ function commands(src, depth = 0) {
     if (c === "`") {
       const k = src.indexOf("`", i + 1);
       const end = k === -1 ? src.length : k;
-      out.push(...commands(src.slice(i + 1, end), depth + 1));
+      out.push(...nested(src.slice(i + 1, end)));
       cur.text += src.slice(i + 1, end + 1);
       word = (word ?? "") + "$()";
       i = end + 1;
@@ -173,10 +179,10 @@ function commands(src, depth = 0) {
         }
         const body = lines.join("\n");
         h.owner.heredocs.push(body);
-        if (!h.quoted) out.push(...substitutionsIn(body, depth));
+        if (!h.quoted) out.push(...substitutionsIn(body, depth).map((c) => ((c.sub = true), c)));
       }
       pendingHeredocs.length = 0;
-      close();
+      close("\n");
       open();
       i = j;
       continue;
@@ -184,7 +190,13 @@ function commands(src, depth = 0) {
     if (/[;&|\n()]/.test(c)) {
       endWord();
       cur.text = cur.text.slice(0, -1);
-      close();
+      let term = c;
+      if (c === ";" && (src[i + 1] === ";" || src[i + 1] === "&")) {
+        // ;; ;& ;;& end a case clause body.
+        term = ";;";
+        i += src[i + 1] === ";" && src[i + 2] === "&" ? 2 : 1;
+      }
+      close(term);
       open();
       i++;
       continue;
@@ -473,6 +485,10 @@ function analyse(words, ctx, depth) {
   const rest = words.slice(i + 1);
 
   if (PLUGIN_SCRIPT.test(word)) return pluginRule(w0, rest, ctx);
+  // FIX (1.5.1): `[ … ]` and `[[ … ]]` are the test builtin, which runs nothing; a
+  // substitution inside them is its own command and is analysed on its own. The glob test
+  // below used to read the bracket as a glob and ask (4 false asks, 2026-12-29 headless run).
+  if (w0 === "[" || w0 === "[[") return null;
   // An unexpanded command word ($X, $(…)) cannot be resolved: unsure.
   if (/[*?[]/.test(w0) || /^\$.*\\/.test(w0)) return "mail-cloak: the command word is a glob or an escaped $'…' string the guard cannot resolve — " + BYPASS;
   if (w0.includes("$")) return DANGER.test(ctx.raw) ? "mail-cloak: cannot resolve a variable command word in a call that names a mail tool — " + BYPASS : null;
@@ -652,15 +668,42 @@ function analyse(words, ctx, depth) {
   return null;
 }
 
+// The command word after assignments and reserved words, as analyse() places it.
+function leadWord(words) {
+  let i = 0;
+  while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/.test(words[i]) || KEYWORDS.has(words[i]))) i++;
+  return words[i];
+}
+
 // Returns a reason string for the first command in `cmd` that should ask, or null.
 function check(cmd, ctx, depth = 0) {
   if (depth > MAX_DEPTH) throw new Unsure("depth");
   const all = commands(cmd);
   const sub = { cwd: ctx.cwd, raw: ctx.raw, stdinShell: false, heredocs: [] };
+  // FIX (1.5.1): a `case` pattern (`*a*|*b*)`) is matched, never run, but the parser splits
+  // it at | and ) into what looked like a glob command word, and the guard asked. One state
+  // per open case: "pat" while reading patterns (up to ")"), "body" while running a clause
+  // (up to ";;"). Substitution commands (c.sub) always run, so they are always analysed.
+  const cases = [];
   for (const c of all) {
+    const lead = leadWord(c.words);
+    if (!c.sub && cases.length) {
+      const top = cases.length - 1;
+      if (cases[top] === "pat") {
+        if (lead === "esac" && c.term !== ")") { cases.pop(); continue; }
+        if (c.term === ")") cases[top] = "body";
+        continue;
+      }
+      if (lead === "esac") { cases.pop(); continue; }
+    }
     sub.heredocs = c.heredocs;
     const r = analyse(c.words, sub, depth + 1);
     if (r) return r;
+    if (c.sub) continue;
+    if (lead === "case") {
+      const at = c.words.indexOf("in");
+      if (at !== -1) cases.push(at < c.words.length - 1 && c.term === ")" ? "body" : "pat");
+    } else if (cases.length && c.term === ";;") cases[cases.length - 1] = "pat";
   }
   if (sub.stdinShell) {
     // A shell reading stdin (`cat <<EOF | bash`, `echo … | sh`): scan every heredoc in
