@@ -11,7 +11,7 @@ work to it with `SendMessage` and keeps only coordination.
 
 | Part | What it does |
 |---|---|
-| `scripts/project-session` | `name`, `ensure`, `status`. bash 3.2 + `git` + `jq`; macOS and Linux; no Nix |
+| `scripts/project-session` | `name`, `ensure`, `status`, `role`, `live`. bash 3.2 + `git` + `jq`; macOS and Linux; no Nix. `live` prints the repo's live local session and its permission mode, and exits 9 when that mode differs from `--permission-mode` (a message between them is held) |
 | `scripts/ghostty-split` | Runs (or types, `--type-only`) a command in a Ghostty split below the focused pane; macOS (`osascript`). `ensure` uses it for the trust prompt. Ported from kattakath/nix-config `packages/ghostty-split.nix` (b4c732a5), with the exit codes moved to nix-dev-toolkit's CLI contract: **2** usage (was 64), **3** Ghostty unavailable (was 69), **4** `--wait` timed out (`--timeout SECS`, default 3600; new here), and `--help` on stdout with exit 0 (it was a usage error). |
 | `hooks/session-start` | SessionStart: in auto mode, resumes a stopped session (detached) and names it; otherwise names it and the skill |
 | `hooks/user-prompt-submit` | UserPromptSubmit, auto mode only: one line when the session's state changes (failures every prompt); creates a missing session in the caller's mode (detached) |
@@ -246,10 +246,20 @@ timed-out check ask; a non-runner command and an unset runner stay silent. The G
 
 ## Known gaps
 
-- **A mode mismatch is invisible.** `claude agents --json --all` (2.1.330) exposes `cwd`, `id`,
-  `kind`, `name`, `pid`, `sessionId`, `startedAt`, `state`, `status` and `waitingFor`, but no
-  permission mode. So `ensure` cannot tell that an existing session runs in another mode, and
-  prints no `mode-mismatch` note. Recreating it is the operator's call.
+- **The mode comes from an undocumented file.**
+  - `claude agents --json --all` exposes no permission mode. Measured on 2.1.330 and 2.1.337:
+    its keys are `cwd`, `id`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `state`, `status`.
+  - So `live` and `ensure` read the job's `~/.claude/jobs/<id>/state.json` `respawnFlags`,
+    falling back to the settings `defaultMode`. That file is not a published contract.
+  - Any doubt reads `unknown`, and `unknown` never reports a mismatch.
+  - Recreating a mismatched session stays the operator's call.
+- **The mode match is exact.** Claude Code holds a peer message when the permission-mode
+  "class" differs, but does not publish the classes. Measured 2026-12-30: bypass → default was
+  held, bypass → bypass was delivered. Matching exactly can only over-report, never miss.
+- **The `[ref]` is not the session id.** SendMessage's `[ref]` cannot be derived from anything
+  the CLI prints, and Remote Control rows never appear in `claude agents`. So `live` cannot
+  print the ref. It prints the local session's id and mode; the coordinator picks the ref from
+  the local row in its own agent listing (conduct.md § coordinator).
 - `stopped` and `failed` as reboot states come from the agent-view docs; `failed` was measured
   in `--json`, `stopped` was not.
 

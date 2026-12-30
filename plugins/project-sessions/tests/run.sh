@@ -35,6 +35,9 @@ export PROJECT_SESSION_GHOSTTY_SPLIT=ghostty-split-absent-in-tests
 # The prompt hook's per-session dedupe would silence the many cases that reuse one session
 # id; it is off here and tested on its own (section "prompt dedupe"), with its own TMPDIR.
 export PROJECT_SESSIONS_UPS_DEDUPE=0 TMPDIR="$T/tmp"
+# Mode parity reads job state and settings: fixtures only, never the machine's own.
+export PROJECT_SESSION_JOBS_DIR="$T/jobs" PROJECT_SESSION_USER_SETTINGS="$T/user-settings.json" \
+  PROJECT_SESSION_MANAGED_SETTINGS="$T/managed-settings.json"
 # The launch prompt appends conduct.md's `## project-session` section; the expectation reads it
 # from the same file (the one source), through the hook's own reader.
 # shellcheck disable=SC2016 # the JS is single-quoted on purpose
@@ -673,6 +676,56 @@ for ev in ss ups; do
   contains "G13 $ev hook still names the session in the host checkout" "$OUT" "$N"
 done
 settle
+
+# --- mode parity and the live ref (W5-lite) --------------------------------------------
+# `live` prints the repo's live LOCAL session and its mode, read from the job's respawnFlags,
+# else the settings default (repo local, repo shared, user), else `default`. Exit 9 on a
+# mismatch with --permission-mode, 8 with no live session; `unknown` never mismatches.
+# `ensure` on a live session says mode-mismatch on stderr and still exits 0.
+job() { mkdir -p "$T/jobs/${1:0:8}" && printf '{"respawnFlags":%s}\n' "$2" >"$T/jobs/${1:0:8}/state.json"; }
+agents "$(row "$R" idle 100 $ID1)"
+job $ID1 '["--name","x","--permission-mode","default"]'
+run "$PS" live "$R"
+check "live: flag mode" "$RC:$OUT" "0:$N ${ID1:0:8} default"
+run "$PS" live "$R" --permission-mode default
+check "live: same mode passes" "$RC" "0"
+run "$PS" live "$R" --permission-mode bypassPermissions
+check "live: mode mismatch exits 9" "$RC:$OUT" "9:$N ${ID1:0:8} default"
+contains "live: mismatch names both modes" "$ERR" "mode-mismatch: $N runs default, the caller bypassPermissions"
+job $ID1 '["--name","x","--dangerously-skip-permissions"]'
+run "$PS" live "$R"
+check "live: --dangerously-skip-permissions is bypass" "$OUT" "$N ${ID1:0:8} bypassPermissions"
+job $ID1 '["--name","x"]'
+run "$PS" live "$R"
+check "live: no flag, no settings: default" "$OUT" "$N ${ID1:0:8} default"
+printf '{"permissions":{"defaultMode":"bypassPermissions"}}' >"$T/user-settings.json"
+run "$PS" live "$R"
+check "live: no flag: user settings default" "$OUT" "$N ${ID1:0:8} bypassPermissions"
+mkdir -p "$R/.claude" && printf '{"permissions":{"defaultMode":"acceptEdits"}}' >"$R/.claude/settings.local.json"
+run "$PS" live "$R"
+check "live: the repo's local settings beat the user's" "$OUT" "$N ${ID1:0:8} acceptEdits"
+rm -rf "$R/.claude" "$T/user-settings.json"
+job $ID1 'not json'
+run "$PS" live "$R" --permission-mode bypassPermissions
+check "live: unreadable state is unknown and never mismatches" "$RC:$OUT" "0:$N ${ID1:0:8} unknown"
+rm -rf "$T/jobs"
+run "$PS" live "$R" --permission-mode bypassPermissions
+check "live: no job state is unknown" "$RC:$OUT" "0:$N ${ID1:0:8} unknown"
+agents "$(row "$R" "done" 100 $ID1)" "$(row "$R" idle 50 $ID2 interactive)"
+run "$PS" live "$R"
+check "live: a stopped or interactive row is not live (exit 8)" "$RC:$OUT" "8:"
+agents "$(row "$R" "done" 200 $ID1)" "$(row "$R" working 100 $ID2)"
+run "$PS" live "$R"
+check "live: the live row wins over a newer stopped one" "$RC:$OUT" "0:$N ${ID2:0:8} unknown"
+agents "$(row "$R" idle 100 $ID1)"
+job $ID1 '["--name","x","--permission-mode","default"]'
+fresh
+run "$PS" ensure "$R" --permission-mode bypassPermissions
+check "ensure: live with a mode mismatch still exits 0, starts nothing" "$RC:$OUT:$(grep -c -- '--bg' "$STUB_LOG")" "0:live $N:0"
+contains "ensure: live mode mismatch is one stderr line" "$ERR" "mode-mismatch: $N runs default"
+run "$PS" ensure "$R" --permission-mode default
+check "ensure: live, same mode: quiet" "$RC:$OUT:$ERR" "0:live $N:"
+rm -rf "$T/jobs"
 
 # task-list.js (with the conduct.md one-source drift check) and launch-guard.js: their own node
 # suites, counted here.

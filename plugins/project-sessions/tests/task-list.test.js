@@ -281,6 +281,14 @@ test("#4: in THIS repo's project session (precise name check) it adds project-se
   assert.ok(!notHub.includes(tl.section("hub").slice(0, 40)) && !notHub.includes("worker says"), "coordinator gets no hub section");
 });
 
+test("coordinator: mode parity, the live ref, and the ack rule (W5-lite)", () => {
+  const c = tl.section("coordinator");
+  for (const must of ["project-session live", "--permission-mode", "exit 9", "held for the operator", "exit 8", "[ref]", "Remote Control", "ambiguous", "\"Sent\" is never delivered", "within 15 minutes", "never by polling", "held means the modes differ: do not resend", "expired", "resend once", "has not acknowledged <task> — `claude agents`"]) {
+    assert.ok(c.includes(must), must);
+  }
+  assert.ok(tl.section("project-session").includes("reply to every message from a requester with one line as soon as you read it"), "the receiving side acks at once");
+});
+
 test("hub: the section covers every hub duty and stays runner-agnostic", () => {
   const raw = tl.section("hub");
   assert.ok(!/\basb\b|nix/i.test(raw), "conduct.md names no runner or Nix");

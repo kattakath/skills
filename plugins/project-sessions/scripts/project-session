@@ -5,10 +5,12 @@
 #   project-session ensure [dir] [--prompt TEXT] [--permission-mode MODE] [--dry-run] [--debug]
 #                                                   live | resumed | created <name>
 #   project-session status [dir] [--session ID]     "<name> <state>" | "<name> none" | "sandbox <name>"
+#   project-session live   [dir] [--permission-mode MODE]   "<name> <id> <mode>" of the live session
 #   exit: 0 ok; 1 failed (claude's own message on stderr); 2 not a git repo; 3 unknown session
 #         state; 4 `claude agents` failed; 5 a resume started a copy; 6 untrusted folder, the
 #         trust prompt is open in a Ghostty split (retry after accepting); 7 inside a sandbox
-#         root (PROJECT_SESSIONS_SANDBOX_ROOTS): no session there; 75 another ensure holds the lock
+#         root (PROJECT_SESSIONS_SANDBOX_ROOTS): no session there; 8 (live) no live session;
+#         9 (live) its mode differs from --permission-mode; 75 another ensure holds the lock
 #
 # Facts this relies on (measured on Claude Code 2.1.330):
 #   - session names are NOT unique; this script matches name AND repo root, and reports duplicates
@@ -261,6 +263,13 @@ cmd_ensure() {
   if [ -n "$live_rows" ]; then
     [ "$DEBUG" = 1 ] && printf 'debug: sessionId=%s\n' "$(printf '%s' "$live_rows" | head -1 | cut -f2)"
     printf 'live %s\n' "$NAME"
+    # Mode parity: a peer message across permission-mode classes is HELD for the operator. A
+    # live session cannot change mode (only creation sets it), so say so instead of acting.
+    if [ -n "$mode" ]; then
+      local smode
+      smode=$(session_mode "$(printf '%s' "$live_rows" | head -1 | cut -f2)")
+      mode_differs "$smode" "$mode" && printf 'project-session: mode-mismatch: %s runs %s, the caller %s; a message between them is held for the operator\n' "$NAME" "$smode" "$mode" >&2
+    fi
     return 0
   fi
   if [ -n "$unknown_rows" ]; then
@@ -350,6 +359,67 @@ cmd_status() {
 # P0's precise check: is the caller THIS repo's project session? `project <name>` only when the
 # caller's row is background AND carries this repo's name; else `other <name>`. `status
 # --session` keeps its looser `background` answer, which the delegation hooks rely on.
+# ── mode parity (W5-lite) ──────────────────────────────────────────────────────────
+# `claude agents --json` exposes no permission mode (measured 2.1.330 and 2.1.337). A --bg
+# session's launch flags are in ~/.claude/jobs/<id>/state.json `respawnFlags` (measured 2.1.337;
+# undocumented, so any doubt answers `unknown`). No --permission-mode there means the settings
+# default: managed, then the repo's .claude/settings.local.json and settings.json, then the
+# user's settings.json, then `default` (Claude Code's precedence, CLI flag first).
+JOBS_DIR=${PROJECT_SESSION_JOBS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs}
+USER_SETTINGS=${PROJECT_SESSION_USER_SETTINGS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}
+MANAGED_SETTINGS=${PROJECT_SESSION_MANAGED_SETTINGS:-/Library/Application Support/ClaudeCode/managed-settings.json}
+session_mode() { # sessionId -> its permission mode, or `unknown`
+  local id=$1 f m s
+  case $id in '' | -) echo unknown; return ;; esac
+  f=$JOBS_DIR/${id:0:8}/state.json
+  [ -f "$f" ] || { echo unknown; return; }
+  m=$(jq -r '(.respawnFlags // []) as $a
+      | if ($a | index("--dangerously-skip-permissions")) != null then "bypassPermissions"
+        else (($a | index("--permission-mode")) as $i | if $i == null then "" else ($a[$i + 1] // "") end) end' \
+    "$f" 2>/dev/null) || { echo unknown; return; }
+  if [ -z "$m" ]; then
+    for s in "$MANAGED_SETTINGS" "$ROOT/.claude/settings.local.json" "$ROOT/.claude/settings.json" "$USER_SETTINGS"; do
+      [ -f "$s" ] || continue
+      m=$(jq -r '.permissions.defaultMode // empty' "$s" 2>/dev/null) && [ -n "$m" ] && break
+    done
+  fi
+  case ${m:-default} in
+    default | acceptEdits | plan | auto | dontAsk | bypassPermissions) echo "${m:-default}" ;;
+    *) echo unknown ;;
+  esac
+}
+# Two modes differ only when both are known. Exact match: the class rule Claude Code holds
+# peer messages by is not published; bypass vs default was held (measured 2026-12-30), and
+# matching exactly can only over-report.
+mode_differs() { [ "$1" != unknown ] && [ "$2" != unknown ] && [ "$1" != "$2" ]; }
+
+# G19: the live LOCAL session for this repo. Remote Control entries never appear in `claude
+# agents --json` (measured 2.1.337: only interactive and background kinds), so an offline Remote
+# Control session that shares the name cannot be picked here. The id printed is the session id,
+# not SendMessage's [ref]: a coordinator matches the row in its own agent listing (conduct.md).
+cmd_live() {
+  local dir=. mode='' json rows sid smode
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --permission-mode) [ $# -ge 2 ] || die "--permission-mode needs a mode"; mode=$2; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) dir=$1; shift ;;
+    esac
+  done
+  resolve "$dir"
+  json=$(agents_json) || exit $?
+  rows=$(matches "$json" "$NAME" "$ROOT")
+  sid=$(printf '%s\n' "$rows" | while IFS=$'\t' read -r s _ id _; do
+    [ -n "$s" ] && [ "$(klass "$s")" = live ] && { echo "$id"; break; }
+  done)
+  [ -n "$sid" ] && [ "$sid" != - ] || RC=8 die "no live session for $NAME"
+  smode=$(session_mode "$sid")
+  printf '%s %s %s\n' "$NAME" "${sid:0:8}" "$smode"
+  if [ -n "$mode" ] && mode_differs "$smode" "$mode"; then
+    RC=9 die "mode-mismatch: $NAME runs $smode, the caller $mode; a message between them is held for the operator"
+  fi
+}
+
 cmd_role() {
   local dir=. self=''
   while [ $# -gt 0 ]; do
@@ -377,6 +447,7 @@ case ${1:-} in
   ensure) shift; cmd_ensure "$@" ;;
   status) shift; cmd_status "$@" ;;
   url-name) shift; url_name "${1:?url}" ;; # test seam
-  -h | --help | help | '') sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "unknown subcommand: $1 (name | ensure | status | role)" ;;
+  live) shift; cmd_live "$@" ;;
+  -h | --help | help | '') sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown subcommand: $1 (name | ensure | status | role | live)" ;;
 esac
