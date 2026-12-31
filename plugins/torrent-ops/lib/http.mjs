@@ -17,6 +17,9 @@ export function assertLoopback(url) {
   } catch {
     throw fail("E_NONLOOPBACK", "not a loopback URL");
   }
+  if (u.protocol !== "http:") {
+    throw fail("E_NONLOOPBACK", `refusing scheme ${u.protocol} (loopback http only)`);
+  }
   if (!LOOPBACK.has(u.hostname)) {
     throw fail("E_NONLOOPBACK", `refusing non-loopback host ${u.hostname}`);
   }

@@ -19,6 +19,16 @@ test("assertLoopback accepts 127.0.0.1, [::1], localhost", () => {
   for (const u of ["http://127.0.0.1:1", "http://[::1]:1", "http://localhost:1"]) assertLoopback(u);
 });
 
+test("assertLoopback requires scheme http:", () => {
+  for (const u of ["https://127.0.0.1:1", "file:///etc/passwd", "ftp://localhost/", "ws://127.0.0.1:1"])
+    assert.throws(() => assertLoopback(u), { code: "E_NONLOOPBACK" }, u);
+});
+
+test("assertLoopback rejects lookalike hosts", () => {
+  for (const u of ["http://127.0.0.1.evil.com", "http://localhost.evil.com", "http://127.0.0.1@10.0.0.24/", "http://[::2]/"])
+    assert.throws(() => assertLoopback(u), { code: "E_NONLOOPBACK" }, u);
+});
+
 test("request refuses non-loopback before any connection", async () => {
   await assert.rejects(request("http://10.0.0.24:1/"), { code: "E_NONLOOPBACK" });
 });
