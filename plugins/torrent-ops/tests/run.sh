@@ -4,6 +4,7 @@
 #   launcher-node.sh   the launcher runs $TORRENT_OPS_NODE when set, PATH node otherwise;
 #                      the CLI refuses Node < 22 with exit 1
 #   settings-doc.js    README settings table matches config.schema.json (--check)
+#   guard-cases.js     the PreToolUse guard's golden cases (fixtures/guard-cases.tsv)
 # Hermetic: XDG_CONFIG_HOME and HOME point at an empty temp dir for every suite, so a seeded
 # ~/.config/torrent-ops/config.json cannot leak in.
 set -uo pipefail
@@ -19,4 +20,5 @@ tests=("$here"/*.test.mjs)
 node --test "${tests[@]}" || rc=1
 bash "$here/launcher-node.sh" "$bin" || rc=1
 node "$here/../scripts/settings-doc.js" --check || rc=1
+node "$here/guard-cases.js" || rc=1
 exit "$rc"

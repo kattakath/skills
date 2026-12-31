@@ -35,3 +35,18 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 - **Paths:** a leading `~/` in a path setting is expanded by the CLI (`lib/settings.mjs`).
 - **Without Nix:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops"`. It needs Node 22+ first
   on PATH, or `TORRENT_OPS_NODE` pointing at one.
+
+## Guard gaps
+
+`hooks/hooks.json` runs `scripts/guard.js` before Bash, Write, Edit and MultiEdit. It is a
+lane-keeper for agents, not a sandbox: it reads the command text, and it fails open on input
+it cannot parse. It does not see:
+
+- **Scripts run by path:** `./probe.sh` whose file holds the `curl` call.
+- **Interpreter-indirect calls:** `python -c`, `node -e`, `perl -e` reaching the API through a
+  library. Only `initialize.json` and `setPreferences` are caught there, because those rules
+  scan the whole command text.
+- **MCP shell tools:** a shell or HTTP tool served over MCP. The hook matches only Bash,
+  Write, Edit and MultiEdit.
+- **Obfuscated commands:** base64, `printf` escapes, or variables that build the URL at run
+  time.

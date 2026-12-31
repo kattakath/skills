@@ -1,0 +1,17 @@
+{
+  "description": "torrent-ops guard: no raw HTTP to the configured qBittorrent or Prowlarr, no initialize.json / setPreferences / Prowlarr config/host writes, no edits to qBittorrent.ini; `torrent-ops remove` asks first.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
