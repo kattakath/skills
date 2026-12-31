@@ -36,12 +36,19 @@ const ACTION_PATH = { recheck: "recheck", reannounce: "reannounce", remove: "del
  * renamed pause/resume to stop/start, so pause/resume read /app/webapiVersion once per call
  * (unreadable or non-2xx is E_UNMEASURED, with no action posted). `remove` ALWAYS sends
  * deleteFiles=false: the files are left for qbit_manage's orphan bin.
- * Throws E_ACTION_FAILED on a non-2xx action response.
+ * Throws E_ACTION_FAILED on a non-2xx action response, and E_BAD_HASHES (before any request) unless
+ * `hashes` is non-empty and every item is a lowercase 40-hex hash: qBittorrent reads `all` as every
+ * torrent, so the invariant lives here, not only in the CLI.
  * @param {string} base
  * @param {"pause"|"resume"|"recheck"|"reannounce"|"remove"} action
  * @param {string[]} hashes
  */
 export async function qbtAction(base, action, hashes) {
+  if (!Array.isArray(hashes) || !hashes.length || !hashes.every((h) => typeof h === "string" && /^[0-9a-f]{40}$/.test(h))) {
+    const e = new Error("qbtAction needs a non-empty list of 40-hex hashes");
+    e.code = "E_BAD_HASHES";
+    throw e;
+  }
   const root = base.replace(/\/+$/, "");
   let ep = ACTION_PATH[action];
   if (action === "pause" || action === "resume") {

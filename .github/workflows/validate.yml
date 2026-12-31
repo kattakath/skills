@@ -575,6 +575,13 @@ jobs:
       - name: opera-bookmarks cases
         run: bash plugins/opera-bookmarks/tests/run.sh
 
+      # torrent-ops: every verb against a loopback stub of qBittorrent and Prowlarr, fake fleet
+      # helpers on a temp PATH (policy dry-run, doctor), the launcher's Node check, the guard's
+      # golden cases and the README settings table. Hermetic: HOME and XDG_CONFIG_HOME are empty
+      # temp dirs. Needs Node 22, which setup-node above provides.
+      - name: torrent-ops cases
+        run: bash plugins/torrent-ops/tests/run.sh
+
       # opera-pinboards: every verb against a stub Pinboards API (no network), a stub
       # opera-bookmarks and a stub converter, with token redaction asserted on every run; the
       # guard's golden cases; the README settings table. The live suite skips without

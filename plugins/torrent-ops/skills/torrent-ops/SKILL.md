@@ -1,0 +1,72 @@
+---
+name: torrent-ops
+compatibility: "Requires Node.js 22+ (or TORRENT_OPS_NODE), qBittorrent with its Web UI on loopback (LocalHostAuth off) and, for search and add, Prowlarr on loopback."
+description: >-
+  This skill should be used to run the local qBittorrent and Prowlarr stack with the
+  `torrent-ops` CLI: what is downloading or seeding, search for something, add a download,
+  pause, resume, recheck, reannounce or remove a torrent, or a dry-run of the share-limit and
+  orphan policy. Triggers: "download X", "get me X", "add that torrent", "search for X",
+  "search the indexers", "what's downloading", "what's seeding", "list my torrents",
+  "how are the torrents doing", "pause that torrent", "resume the downloads", "recheck it",
+  "reannounce it", "remove that torrent", "what would the policy clean up", "dry-run the
+  torrent policy". For "is the torrent stack healthy" use the doctor skill. Never for raw curl
+  to the qBittorrent or Prowlarr APIs, setPreferences, initialize.json or edits to
+  qBittorrent.ini: the plugin's guard blocks all of them.
+---
+
+# torrent-ops — the torrent stack through fixed verbs
+
+`torrent-ops` below means the command on PATH (nix-config installs it), or else
+`"${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops"`.
+
+**Rule: every torrent read or change goes through `torrent-ops`.** Never `curl` the
+qBittorrent or Prowlarr APIs (the guard denies it), never edit `qBittorrent.ini`, and never
+relay qbit_manage logs: they carry torrent titles.
+
+**Content rule: relay output; never judge or choose by title.** Show the user what a verb
+printed. Do not rank, filter, recommend or pick a result because of what its title says.
+`add` without `--pick` uses the declared rule (the policy file's ranking, by seeders under a
+size cap); `add --pick N` takes the row the user named from `search`.
+
+## Sentence to verb (append `--json` to parse; every table is capped at `output.maxRows`)
+
+| The user says | Run | Prints |
+|---|---|---|
+| "how are the torrents", "what's seeding" | `torrent-ops status` | counts by state and by tag, then `CLEAN` or `FINDINGS` |
+| "list my torrents", "what's downloading" | `torrent-ops list` | hash (8 chars), state, size, ratio, age, name |
+| "search for X" | `torrent-ops search "X"` | numbered rows: seeders, size, indexer, title |
+| "download X" | `torrent-ops add "X"` | `added <hash>`; ranks by the policy file, exit 3 without one |
+| "download result 3" | `torrent-ops add "X" --pick 3` | `added <hash>`; N is the row number of the same `search` |
+| "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` |
+| "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
+| "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
+| "what would the policy do" | `torrent-ops policy dry-run` | counts only, then `DRY-RUN`; never runs the live policy |
+
+- **`<hash>`** is a 40-hex hash, or an 8+ hex prefix that matches exactly one torrent (else
+  exit 2). Take it from `list`. There is no `all`.
+- **`remove` keeps the files.** qBittorrent drops the torrent and qbit_manage's orphan bin
+  moves the leftover files aside, purged after 7 days. There is no flag to delete files and
+  no restore verb. Say this when the user asks to remove something.
+- **`sent N`** means N hashes were posted and qBittorrent answered 2xx. A full hash is not
+  checked against the list first.
+
+## Exit codes and status words
+
+| Exit | Meaning | Do |
+|---|---|---|
+| 0 | ok | relay the output |
+| 1 | error, or `could not measure` (a service is down or answered oddly), or `no eligible result` | relay the one line; never describe an empty table as "nothing there" |
+| 2 | usage, guard deny, or `E_NONLOOPBACK` (a configured URL is not loopback) | fix the arguments or the setting; do not route around the guard |
+| 3 | `UNAVAILABLE`: an input is absent (no policy file, no Prowlarr config, no fleet helper) | say which input, on the line printed |
+
+Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE` and `VACUOUS` (a check that proved
+nothing counts as not clean); `policy dry-run` adds `DRY-RUN`, `REFUSED` (the policy run
+refused; its one reason line follows) and `SKIPPED` (the policy is disabled). With `--json`
+each non-success path prints a JSON object with a `status` too.
+
+## Notes
+
+- Output never carries a download URL or the Prowlarr key; control characters are stripped.
+- Titles appear only in `search` and `list`. Do not copy them into commit messages, issues
+  or other files.
+- Settings are in the plugin README (qBittorrent and Prowlarr URLs, policy file, row cap).

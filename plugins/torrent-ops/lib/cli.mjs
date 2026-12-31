@@ -92,27 +92,29 @@ async function policyVerb(args) {
       return false;
     }
   };
+  const out = (s) => process.stdout.write(s);
   if (!tool || !file || !isFile(file)) {
     const why = !tool ? "torrent-policy-run is not on PATH" : "the policy file (policy.path) does not exist";
-    process.stdout.write(`UNAVAILABLE: ${why}\n`);
+    out(json ? JSON.stringify({ status: "UNAVAILABLE", reason: why }) + "\n" : `UNAVAILABLE: ${why}\n`);
     return 3;
   }
 
   const r = runCapture(tool, ["--dry-run"], POLICY_TIMEOUT_MS);
-  const out = (s) => process.stdout.write(s);
   const couldNot = (why) => {
-    out(`could not measure: policy dry-run ${why}\n`);
+    const reason = `policy dry-run ${why}`;
+    out(json ? JSON.stringify({ status: "COULD_NOT_MEASURE", reason }) + "\n" : `could not measure: ${reason}\n`);
     return 1;
   };
   if (r.timedOut) return couldNot("timed out");
   if (r.failed || r.status === null) return couldNot("failed to run");
   if (r.status === 78) {
     const line = r.stderr.split("\n").map((l) => l.trim()).find((l) => l.startsWith("torrent-policy-run: refused:"));
-    out(`REFUSED\n${line ? sanitize(line).slice(0, 300) + "\n" : ""}`);
+    const reason = line ? sanitize(line).slice(0, 300) : "";
+    out(json ? JSON.stringify({ status: "REFUSED", reason }) + "\n" : `REFUSED\n${reason ? reason + "\n" : ""}`);
     return 1;
   }
   if (r.status === 0 && r.stdout.trim() === "" && r.stderr.trim() === "torrent-policy-run: policy disabled; skipped") {
-    out("SKIPPED\n");
+    out(json ? JSON.stringify({ status: "SKIPPED" }) + "\n" : "SKIPPED\n");
     return 0;
   }
   if (r.status !== 0) return couldNot(`exited ${r.status}`);
@@ -160,7 +162,8 @@ async function doctorVerb(args) {
     const STATUSES = ["CLEAN", "FINDINGS", "VACUOUS"];
     // Key on `status`, never the exit code: an uncaught exception exits 1, the same as FINDINGS.
     if (r.timedOut || r.failed || !doc || typeof doc !== "object" || !STATUSES.includes(doc.status)) {
-      out(`could not measure: torrent-stack-check ${r.timedOut ? "timed out" : "gave no usable status"}\n`);
+      const reason = `torrent-stack-check ${r.timedOut ? "timed out" : "gave no usable status"}`;
+      out(json ? JSON.stringify({ status: "COULD_NOT_MEASURE", reason }) + "\n" : `could not measure: ${reason}\n`);
       return 1;
     }
     const findings = (Array.isArray(doc.findings) ? doc.findings : []).map((f) => ({
@@ -224,8 +227,6 @@ function usage(msg) {
   return 2;
 }
 
-const ACTIONS = { pause: "paused", resume: "resumed", recheck: "rechecked", reannounce: "reannounced", remove: "removed" };
-
 /**
  * pause | resume | recheck | reannounce | remove <hash|prefix>...: every argument is validated
  * (40-hex, or an 8+ hex prefix matching exactly one torrent) before anything is posted. There is
@@ -265,7 +266,8 @@ async function actionVerb(verb, args) {
     }
     return measureFail(e, "qbittorrent");
   }
-  process.stdout.write(`${ACTIONS[verb]} ${resolved.size}\n`);
+  // `sent`, not a past tense: a full hash is posted without being checked against the list.
+  process.stdout.write(`${verb} sent ${resolved.size}\n`);
   return 0;
 }
 

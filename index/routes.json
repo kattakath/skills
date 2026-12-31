@@ -122,7 +122,7 @@
       "steps": [
         "torrent-ops"
       ],
-      "note": "One CLI of fixed verbs over the loopback qBittorrent and Prowlarr APIs; output capped and sanitised, the Prowlarr key never printed. Scaffold only so far; verbs land task by task."
+      "note": "One CLI of fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy dry-run, doctor); output capped and sanitised, the Prowlarr key never printed. A PreToolUse guard keeps agents off raw API calls and asks before remove, which keeps the files. Fleet helpers (stack check, policy run, leak proof) are used only when on PATH. Offline stub-server suite in CI."
     },
     {
       "goal": "Drive the operator's real Chrome from an agent other than Claude, or debug a page in a throwaway Chrome",

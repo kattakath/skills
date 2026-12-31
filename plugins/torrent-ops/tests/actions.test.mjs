@@ -55,10 +55,10 @@ const posts = (s) => s.requests.filter((q) => q.method === "POST");
 test("qBittorrent >= 2.11: pause/resume post stop/start; recheck/reannounce unchanged; hashes joined by |", () =>
   withStub(routes("2.11.4"), async (s, env) => {
     const cases = [
-      ["pause", "stop", "paused 2"],
-      ["resume", "start", "resumed 2"],
-      ["recheck", "recheck", "rechecked 2"],
-      ["reannounce", "reannounce", "reannounced 2"],
+      ["pause", "stop", "pause sent 2"],
+      ["resume", "start", "resume sent 2"],
+      ["recheck", "recheck", "recheck sent 2"],
+      ["reannounce", "reannounce", "reannounce sent 2"],
     ];
     for (const [verb, ep, out] of cases) {
       const before = posts(s).length;
@@ -95,7 +95,7 @@ test("remove posts deleteFiles=false to torrents/delete and prints removed N", (
   withStub(routes(), async (s, env) => {
     const r = await run(["remove", H1], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim(), "removed 1");
+    assert.equal(r.stdout.trim(), "remove sent 1");
     const p = posts(s);
     assert.equal(p.length, 1);
     assert.equal(p[0].path, "/api/v2/torrents/delete");
@@ -148,7 +148,7 @@ test("duplicate arguments collapse (case-insensitively)", () =>
   withStub(routes(), async (s, env) => {
     const r = await run(["recheck", H1, H1.toUpperCase(), "aaaaaaaa"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim(), "rechecked 1");
+    assert.equal(r.stdout.trim(), "recheck sent 1");
     assert.equal(posts(s)[0].form.hashes, H1);
   }));
 
@@ -169,4 +169,25 @@ test("non-loopback URL exits 2", async () => {
   const r = await run(["recheck", H1], { TORRENT_OPS_QBT_URL: "http://example.com:8080" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /E_NONLOOPBACK/);
+});
+
+test("a full 40-hex hash absent from the list is still sent, and the line says sent (never overclaims)", () =>
+  withStub(routes(), async (s, env) => {
+    const ghost = "c".repeat(40);
+    const r = await run(["pause", ghost], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "pause sent 1");
+    assert.equal(posts(s)[0].form.hashes, ghost);
+  }));
+
+test("qbtAction itself refuses an empty list, `all` and any non-40-hex item before any request", async () => {
+  const { qbtAction } = await import("../lib/qbt.mjs");
+  await withStub(routes(), async (s) => {
+    for (const bad of [[], ["all"], [H1, "all"], ["abcdef12"], [H1.toUpperCase()], [H1 + "0"], ["a|b"]]) {
+      await assert.rejects(() => qbtAction(s.url, "remove", bad), (e) => e.code === "E_BAD_HASHES");
+    }
+    assert.equal(s.requests.length, 0);
+    await qbtAction(s.url, "recheck", [H1]);
+    assert.equal(posts(s).length, 1);
+  });
 });

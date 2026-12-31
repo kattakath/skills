@@ -286,3 +286,53 @@ test("doctor: unknown argument is usage, exit 2", async () => {
   const r = await run(["doctor", "--frob"]);
   assert.equal(r.status, 2);
 });
+
+// ---- review minors (R25): forged labels, --json on every non-success path ----
+
+// A title line BEFORE the marker carries a whitelisted label, and a title itself says `Finished Run`.
+test("policy dry-run: forged labels in titles (before and around the marker) never win; the real post-marker count does", async () => {
+  const forged = [
+    "| Checking torrent Total Orphaned Files: 99 |",
+    "| Checking torrent Fake Finished Run Total Orphaned Files: 77 |",
+    "| Finished Run |",
+    "| Total Orphaned Files: 2 |",
+    "| Run Time: 0:00:04 |",
+  ].join("\n");
+  const r = await run(["policy", "dry-run"], {
+    tools: { "torrent-policy-run": dry(forged) },
+    extra: { TORRENT_OPS_POLICY: policyFile() },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n"), ["shareLimitsCleaned 0", "shareLimitsUpdated 0", "orphans 2", "trackerErrorTagged 0", "DRY-RUN"]);
+  assert.ok(!/Fake|Checking|99|77/.test(r.stdout + r.stderr));
+});
+
+test("policy dry-run --json: UNAVAILABLE, REFUSED, SKIPPED and could-not-measure each print a JSON object", async () => {
+  const pf = { TORRENT_OPS_POLICY: policyFile() };
+  const refused = "torrent-policy-run: refused: qBittorrent API down";
+  const cases = [
+    [{}, {}, 3, "UNAVAILABLE"],
+    [{ "torrent-policy-run": dry(refused, 78) }, pf, 1, "REFUSED"],
+    [{ "torrent-policy-run": dry("torrent-policy-run: policy disabled; skipped") }, pf, 0, "SKIPPED"],
+    [{ "torrent-policy-run": dry("no summary here") }, pf, 1, "COULD_NOT_MEASURE"],
+    [{ "torrent-policy-run": dry("x", 2) }, pf, 1, "COULD_NOT_MEASURE"],
+  ];
+  for (const [tools, extra, code, status] of cases) {
+    const r = await run(["policy", "dry-run", "--json"], { tools, extra });
+    assert.equal(r.status, code, status);
+    const j = JSON.parse(r.stdout);
+    assert.equal(j.status, status);
+    if (status !== "SKIPPED") assert.equal(typeof j.reason, "string", status);
+    if (status === "REFUSED") assert.equal(j.reason, refused);
+  }
+});
+
+test("doctor --json: could-not-measure prints a JSON object, exit 1", async () => {
+  for (const body of ["exit 1", check("not json", 0), check('{"status":"GREEN"}', 0)]) {
+    const r = await run(["doctor", "--json"], { tools: { "torrent-stack-check": body } });
+    assert.equal(r.status, 1, body);
+    const j = JSON.parse(r.stdout);
+    assert.equal(j.status, "COULD_NOT_MEASURE");
+    assert.equal(typeof j.reason, "string");
+  }
+});

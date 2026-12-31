@@ -11,8 +11,82 @@ in-process and never printed.
 |---|---|---|
 | `scripts/torrent-ops` → `lib/cli.mjs` | `${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops` | verbs `status list search add pause resume recheck reannounce remove policy doctor`; exit 0 ok / 1 error or could not measure / 2 usage or guard deny / 3 UNAVAILABLE |
 | `config.schema.json` + `lib/config.js` | — | the ONE settings schema and its loader |
+| `hooks/hooks.json` → `scripts/guard.js` | PreToolUse on Bash, Write, Edit, MultiEdit | keeps agents on the CLI (see Guard) |
+| `torrent-ops:torrent-ops` skill | sentence → verb map | "download X", "what's seeding", "remove that torrent" |
+| `torrent-ops:doctor` skill | `/torrent-ops:doctor` | "is the torrent stack healthy" |
 
-The verbs are filled in task by task; until then a verb exits 1 with `not implemented`.
+## Verbs
+
+Append `--json` to read a verb's output as JSON. `<hash>` is a 40-hex hash, or an 8+ hex
+prefix that matches exactly one torrent. Titles appear only in `search` and `list`.
+
+| Verb | Does |
+|---|---|
+| `status` | counts by state and by tag (`issue`, `unregistered`), then `CLEAN` or `FINDINGS` |
+| `list` | hash, state, size, ratio, age, name; newest first, capped at `output.maxRows` |
+| `search "<query>"` | Prowlarr results, ranked, numbered; no URL is printed |
+| `add "<query>" [--pick N]` | adds the top-ranked result, or row N of the same `search`; without `--pick` it needs a valid policy file (exit 3 otherwise) |
+| `pause`, `resume`, `recheck`, `reannounce <hash>...` | one action on those torrents; prints `<verb> sent N` |
+| `remove <hash>...` | drops the torrents and keeps their files (see Undo); the guard asks the human |
+| `policy dry-run` | runs nix-config's `torrent-policy-run --dry-run` and prints counts only |
+| `doctor [--leak]` | relays `torrent-stack-check`; `--leak` runs `torrent-leak-proof` (interactive, needs sudo) |
+
+**Content rule:** an agent relays output and never judges or chooses by title. `add` without
+`--pick` uses the declared ranking (policy file: sort by seeders under `maxSizeBytes`).
+
+## Requirements
+
+- **Node 22+**, no npm dependencies. A version manager's older `node` first on PATH makes the
+  CLI exit 1 with `needs Node >= 22`; set `TORRENT_OPS_NODE` to pin one.
+- **qBittorrent** with its Web UI on loopback and `LocalHostAuth` off (there is no login
+  flow; a 403 is `could not measure`). Measured: qBittorrent 5.2 and later answers `add` with
+  JSON counts and HTTP 200, 202 (pending) or 409 (all failed); older versions answer
+  `Ok.` / `Fails.`. WebAPI 2.11 and later (qBittorrent 5.0+) uses `stop` / `start` where older
+  versions use `pause` / `resume`; the CLI reads `/app/webapiVersion` and picks.
+- **Prowlarr** on loopback, for `search` and `add`. Its API key is read from `config.xml`
+  in-process; if that file is unreadable, `search` and `add` exit 3 and the other verbs still work.
+- **Optional fleet helpers**, used only when on PATH: `torrent-stack-check` (doctor),
+  `torrent-policy-run` (policy dry-run), `torrent-leak-proof` (doctor --leak). Without them
+  the verb exits 3 `UNAVAILABLE`. The plugin is not `requires-fleet`.
+- A **policy file** (schema v1, owned by nix-config) at `policy.path`. The plugin reads only
+  `ranking.sort` and `ranking.maxSizeBytes`.
+
+## Exit codes and status words
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | error, or `could not measure` (a service is down or answered oddly; never an empty table) |
+| 2 | usage, a guard deny, or `E_NONLOOPBACK` (a configured URL is not loopback) |
+| 3 | `UNAVAILABLE`: a fleet-only or optional input is absent |
+
+Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE`, `VACUOUS` (a check that proved nothing is
+not clean), plus `DRY-RUN`, `REFUSED` and `SKIPPED` from `policy dry-run`. With `--json` the
+non-success paths of `policy dry-run` and `doctor` print `{"status": "...", "reason": "..."}`
+(`COULD_NOT_MEASURE` is the status word for the could-not-measure line).
+
+## Undo: where removed files go
+
+`remove` always sends `deleteFiles=false`; there is no flag to change that. The torrent is
+gone from qBittorrent, its files stay on disk until qbit_manage moves them.
+
+- **`remove`:** qbit_manage's `rem_orphaned` moves the leftover files to its `orphaned`
+  directory under qBittorrent's save path, and purges that directory after 7 days.
+- **Policy deletes** (share limits) go to the recycle bin under the save path, also kept 7 days.
+- **There is no restore verb.** To undo, move the files back from the orphaned or recycle
+  directory, then `add` the torrent again. Both directories are on the host's disk, not in this repo.
+
+## Output and secrets
+
+- Control characters and ANSI escapes are stripped from every field, so one torrent is one row.
+- The Prowlarr key is never printed, logged or put on argv, and is masked as `***` in errors.
+- Search output carries no magnet or download URL; `add` prints a hash or `queued`.
+- Every HTTP request goes to a loopback host; anything else exits 2 with `E_NONLOOPBACK`.
+  Indexer download URLs go to qBittorrent's `urls=` and are never fetched by the CLI.
+- **qbit_manage logs are never relayed.** They carry torrent titles. `policy dry-run` captures
+  both streams of the run (qbit_manage 5.0.0 logs its summary to stderr), parses only the
+  whitelisted `Total <label>: N` lines after the last `Finished Run` marker, and prints counts.
+  A run with no marker is `could not measure`, never zero.
 
 ## Settings
 
@@ -35,6 +109,17 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 - **Paths:** a leading `~/` in a path setting is expanded by the CLI (`lib/settings.mjs`).
 - **Without Nix:** run `"${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops"`. It needs Node 22+ first
   on PATH, or `TORRENT_OPS_NODE` pointing at one.
+
+## Guard
+
+Denies (exit 2): raw HTTP (curl, wget, httpie, nc and the like, `/dev/tcp`) to the configured
+qBittorrent or Prowlarr host and port; `initialize.json` and `setPreferences` inside a network
+client or a URL; a Prowlarr `config/host` write; any write onto `qBittorrent.ini`. Asks the
+human before `torrent-ops remove`. Every other verb is allowed. Reasons never echo the command.
+
+**Known over-block:** a line that feeds a shell on stdin (`… | sh`, `bash <<< …`, a heredoc
+into a shell) denies when any segment of that line holds a bare posture term or a configured
+`host:port`, because the script text cannot be seen. Run the pieces as separate commands.
 
 ## Guard gaps
 
