@@ -1,6 +1,6 @@
 ---
 name: torrent-ops
-compatibility: "Requires Node.js 22+ (or TORRENT_OPS_NODE), qBittorrent with its Web UI on loopback (LocalHostAuth off) and, for search and add, Prowlarr on loopback."
+compatibility: "Requires Node.js 22+ (or TORRENT_OPS_NODE), qBittorrent with its Web UI on loopback (LocalHostAuth off), Prowlarr on loopback for search and add, and Radarr/Sonarr on loopback for library."
 description: >-
   This skill should be used to run the local qBittorrent and Prowlarr stack with the
   `torrent-ops` CLI: what is downloading or seeding, search for something, add a download,
@@ -9,9 +9,11 @@ description: >-
   "search the indexers", "what's downloading", "what's seeding", "list my torrents",
   "how are the torrents doing", "pause that torrent", "resume the downloads", "recheck it",
   "reannounce it", "remove that torrent", "what would the policy clean up", "dry-run the
-  torrent policy". For "is the torrent stack healthy" use the doctor skill. Never for raw curl
-  to the qBittorrent or Prowlarr APIs, setPreferences, initialize.json or edits to
-  qBittorrent.ini: the plugin's guard blocks all of them.
+  torrent policy", "how is the library doing", "what is Radarr/Sonarr waiting for",
+  "anything imported this week", "sync the quality profiles". For "is the torrent stack
+  healthy" use the doctor skill. Never for raw curl to the qBittorrent, Prowlarr, Radarr,
+  Sonarr or Jackett APIs, setPreferences, initialize.json or edits to qBittorrent.ini or the
+  apps' config files: the plugin's guard blocks all of them.
 ---
 
 # torrent-ops — the torrent stack through fixed verbs
@@ -20,8 +22,10 @@ description: >-
 `"${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops"`.
 
 **Rule: every torrent read or change goes through `torrent-ops`.** Never `curl` the
-qBittorrent or Prowlarr APIs (the guard denies it), never edit `qBittorrent.ini`, and never
-relay qbit_manage logs: they carry torrent titles.
+qBittorrent, Prowlarr, Radarr, Sonarr or Jackett APIs (the guard denies it), never edit
+`qBittorrent.ini` or the apps' config files, and never relay qbit_manage's or the apps' logs:
+they carry titles. The library apps grab on their own (nix-config's TMDb lists); this plugin
+only reads their counts.
 
 **Content rule: relay output; never judge or choose by title.** Show the user what a verb
 printed. Do not rank, filter, recommend or pick a result because of what its title says.
@@ -41,6 +45,8 @@ size cap); `add --pick <id>` takes the result whose `id` the user named from `se
 | "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
 | "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
 | "what would the policy do" | `torrent-ops policy dry-run` | counts only, then `DRY-RUN`; never runs the live policy |
+| "how is the library", "anything new imported" | `torrent-ops library` | per app: wanted, queued, imported in 7 days, health counts with check names; then `CLEAN` / `FINDINGS` / `COULD_NOT_MEASURE`. Never names a title |
+| "sync the quality profiles" | `torrent-ops library sync` | `library sync done` or `failed`; exit 3 off the fleet |
 
 - **`<hash>`** is an 8+ hex prefix that matches exactly one torrent (else exit 2), or a full
   hash. Take it from `list` or `add`'s output: both show the same stable hash (the v1 infohash

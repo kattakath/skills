@@ -244,15 +244,18 @@ test("doctor without torrent-stack-check: UNAVAILABLE, reachability per URL, exi
   const stub = await startStub({
     "GET /api/v2/app/version": { body: "v5.3.1" },
     "GET /ping": { body: { status: "OK" } },
+    "GET /": { status: 301, headers: { location: "/UI/Dashboard" } },
   });
   try {
-    const r = await run(["doctor"], { extra: { TORRENT_OPS_QBT_URL: stub.url, TORRENT_OPS_PROWLARR_URL: stub.url } });
+    const u = stub.url;
+    const r = await run(["doctor"], {
+      extra: { TORRENT_OPS_QBT_URL: u, TORRENT_OPS_PROWLARR_URL: u, TORRENT_OPS_RADARR_URL: u, TORRENT_OPS_SONARR_URL: u, TORRENT_OPS_JACKETT_URL: u },
+    });
     assert.equal(r.status, 3);
     const lines = r.stdout.trim().split("\n");
     assert.equal(lines[0], "UNAVAILABLE");
-    assert.ok(lines.includes("qbittorrent reachable"), r.stdout);
-    assert.ok(lines.includes("prowlarr reachable"), r.stdout);
-    assert.deepEqual(stub.requests.map((x) => x.path).sort(), ["/api/v2/app/version", "/ping"]);
+    for (const app of ["qbittorrent", "prowlarr", "radarr", "sonarr", "jackett"]) assert.ok(lines.includes(`${app} reachable`), r.stdout);
+    assert.deepEqual(stub.requests.map((x) => x.path).sort(), ["/", "/api/v2/app/version", "/ping", "/ping", "/ping"]);
     assert.ok(stub.requests.every((x) => !x.headers["x-api-key"]), "no key needed or sent");
   } finally {
     await stub.close();
@@ -261,11 +264,19 @@ test("doctor without torrent-stack-check: UNAVAILABLE, reachability per URL, exi
 
 test("doctor without the check: unreachable, non-loopback refused (no request), settings errors listed", async () => {
   const r = await run(["doctor"], {
-    extra: { TORRENT_OPS_QBT_URL: "http://127.0.0.1:1", TORRENT_OPS_PROWLARR_URL: "http://10.1.2.3:9696", TORRENT_OPS_MAX_ROWS: "0" },
+    extra: {
+      TORRENT_OPS_QBT_URL: "http://127.0.0.1:1",
+      TORRENT_OPS_PROWLARR_URL: "http://10.1.2.3:9696",
+      TORRENT_OPS_RADARR_URL: "http://127.0.0.1:1",
+      TORRENT_OPS_SONARR_URL: "http://127.0.0.1:1",
+      TORRENT_OPS_JACKETT_URL: "http://127.0.0.1:1",
+      TORRENT_OPS_MAX_ROWS: "0",
+    },
   });
   assert.equal(r.status, 3);
   const lines = r.stdout.trim().split("\n");
   assert.ok(lines.includes("qbittorrent unreachable"), r.stdout);
+  assert.ok(lines.includes("radarr unreachable") && lines.includes("jackett unreachable"), r.stdout);
   assert.ok(lines.includes("prowlarr refused (non-loopback)"), r.stdout);
   assert.ok(lines.some((l) => /^settings: /.test(l)), r.stdout);
 });

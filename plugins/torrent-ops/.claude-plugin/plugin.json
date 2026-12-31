@@ -1,8 +1,8 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "torrent-ops",
-  "version": "1.0.2",
-  "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor), output capped and sanitised, the Prowlarr key never printed. Ships the CLI under scripts/, a PreToolUse guard that keeps agents on the CLI (remove asks first and keeps files), the torrent-ops and doctor skills, and one settings schema external packagers can derive options from.",
+  "version": "1.1.0",
+  "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor) plus library counts from Radarr and Sonarr, output capped and sanitised, API keys never printed. Ships the CLI under scripts/, a PreToolUse guard that keeps agents on the CLI (remove asks first and keeps files), the torrent-ops and doctor skills, and one settings schema external packagers can derive options from.",
   "author": {
     "name": "Ismail Kattakath"
   },

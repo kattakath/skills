@@ -4,17 +4,18 @@
  * torrent-ops guard: keeps agents on the CLI's fixed verbs and off the stack's posture.
  *
  *   PreToolUse (Bash, Write, Edit, MultiEdit). Denies (exit 2, reason on stderr):
- *     1. raw HTTP from the agent to the configured qBittorrent or Prowlarr host:port: curl,
- *        wget, http/https/xh (httpie, `:PORT` shorthand included), nc/ncat/netcat/socat/telnet,
- *        and a /dev/tcp redirect. The host is loopback (127.0.0.0/8, localhost[.], ::1,
- *        ::ffff:127.x, 0.0.0.0) or the configured one; the ports come from qbittorrent.url and
- *        prowlarr.url.
+ *     1. raw HTTP from the agent to the configured qBittorrent, Prowlarr, Radarr, Sonarr or
+ *        Jackett host:port: curl, wget, http/https/xh (httpie, `:PORT` shorthand included),
+ *        nc/ncat/netcat/socat/telnet, and a /dev/tcp redirect. The host is loopback
+ *        (127.0.0.0/8, localhost[.], ::1, ::ffff:127.x, 0.0.0.0) or the configured one; the
+ *        ports come from qbittorrent.url, prowlarr.url, radarr.url, sonarr.url and jackett.url.
  *     2. `…/initialize.json` (a service's first-run setup endpoint) and 3. qBittorrent
  *        `setPreferences`, any host, inside a network-client command or in a word holding a URL
  *        (`scheme://…term`, heredoc bodies included) (R23). A Prowlarr `/api/v1/config/host`
  *        write (method or body) from a network client is rule 3 too.
  *     4. Write/Edit/MultiEdit, a redirect, or a tee/cp/mv (directory targets included)/sed -i/…
- *        target onto qbittorrent.ini.
+ *        target onto a protected file: qbittorrent.ini, radarr.configPath, sonarr.configPath
+ *        or jackett.configPath (each app's API key and posture live there).
  *   Asks (exit 0, stdout hook JSON permissionDecision "ask") for `torrent-ops remove`, matched
  *   by the command word's basename, or by the script an interpreter runs (`sh …/torrent-ops`,
  *   `node …/lib/cli.mjs`; R24). Every other torrent-ops verb is exempt from rule 1, one segment
@@ -97,10 +98,14 @@ const NODE_V = new Set(["-r", "--require", "--import", "--loader", "--experiment
 const QBT_VERBS = "`torrent-ops status`, `list`, `add`, `pause`, `resume`, `recheck`, `reannounce` or `remove`";
 const POSTURE = "The stack's posture (binding, authentication, first-run setup) is nix-config's; check it with `torrent-ops doctor`.";
 const INI_REASON = "qBittorrent.ini is written only by nix-config's activation; never edit it from an agent. " + POSTURE;
+/** @param {string} what */
+const appConfigReason = (what) =>
+  `${what} holds the app's API key and its proxy, bind and auth settings, which nix-config's setup owns and E15 checks; never write it from an agent. ` + POSTURE;
+const ARR_HTTP = "Use `torrent-ops library` (counts and health) or `torrent-ops doctor`; the CLI reads the API key in-process and masks it.";
 const DEPTH_REASON = `the command nests shells, evals or substitutions more than ${MAX_DEPTH} deep, too deep for the guard to check. Run the inner command directly; for the torrent stack use the \`torrent-ops\` verbs.`;
 
 /** @typedef {{ label: string, host: string, port: number }} Target */
-/** @typedef {{ targets: Target[], ini: string, cwd: string, home: string, ask: boolean }} Ctx */
+/** @typedef {{ targets: Target[], files: Map<string, string>, cwd: string, home: string, ask: boolean }} Ctx */
 /** Per-scan facts a command passes up: a shell reading its script from stdin. */
 /** @typedef {{ stdinShell: boolean }} Info */
 
@@ -140,10 +145,15 @@ function resolvePath(p, ctx) {
 }
 
 /** @param {string} p @param {Ctx} ctx */
-const isIni = (p, ctx) => !!p && !!ctx.ini && resolvePath(p, ctx) === ctx.ini;
+/**
+ * The deny reason when `p` is one of the protected files (qBittorrent.ini, the apps' configs), else null.
+ * @param {string} p @param {Ctx} ctx @returns {string | null}
+ */
+const fileReason = (p, ctx) => (p ? ctx.files.get(resolvePath(p, ctx)) ?? null : null);
 
 /** @param {Target} t */
 function httpReason(t) {
+  if (t.label !== "Prowlarr" && t.label !== "qBittorrent") return `raw HTTP to ${t.label} (port ${t.port}) bypasses the CLI. ${ARR_HTTP}`;
   return t.label === "Prowlarr"
     ? `raw HTTP to Prowlarr (port ${t.port}) bypasses the CLI, which reads the API key in-process and masks it. Use \`torrent-ops search\` (and \`torrent-ops add\` to queue a result).`
     : `raw HTTP to qBittorrent's Web API (port ${t.port}) bypasses the CLI's fixed verbs. Use ${QBT_VERBS}.`;
@@ -245,7 +255,10 @@ function check(w, ctx) {
   if (ALL_TARGETS.has(name)) targets.push(...files);
   if ((name === "sed" || name === "perl") && args.some((a) => /^(-[a-z]*i|--in-place)/.test(a))) targets.push(...files);
   if (name === "dd") targets.push(...args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3)));
-  if (targets.some((t) => isIni(t, ctx))) return INI_REASON;
+  for (const t of targets) {
+    const why = fileReason(t, ctx);
+    if (why) return why;
+  }
   return null;
 }
 
@@ -374,7 +387,10 @@ function scan(cmd, ctx, depth) {
   /** @type {Info} */
   const info = { stdinShell: false };
   for (const s of segs) {
-    if (s.redirects.some((t) => isIni(t, ctx))) return INI_REASON;
+    for (const t of s.redirects) {
+      const why = fileReason(t, ctx);
+      if (why) return why;
+    }
     // /dev/tcp only where it opens a socket: a redirect target, or a word of an `exec` line.
     const lead = s.words.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) || "";
     const sockets = [...s.redirects, ...(base(lead) === "exec" ? s.words : [])];
@@ -422,13 +438,31 @@ function pre(input, cfg) {
   const home = process.env.HOME || os.homedir();
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   /** @type {Ctx} */
-  const ctx = { targets: [], ini: "", cwd, home, ask: false };
-  ctx.targets = /** @type {Target[]} */ ([target("qBittorrent", cfg["qbittorrent.url"]), target("Prowlarr", cfg["prowlarr.url"])].filter(Boolean));
-  if (typeof cfg["qbittorrent.ini"] === "string" && cfg["qbittorrent.ini"]) ctx.ini = resolvePath(cfg["qbittorrent.ini"], ctx);
+  const ctx = { targets: [], files: new Map(), cwd, home, ask: false };
+  ctx.targets = /** @type {Target[]} */ (
+    [
+      target("qBittorrent", cfg["qbittorrent.url"]),
+      target("Prowlarr", cfg["prowlarr.url"]),
+      target("Radarr", cfg["radarr.url"]),
+      target("Sonarr", cfg["sonarr.url"]),
+      target("Jackett", cfg["jackett.url"]),
+    ].filter(Boolean)
+  );
+  /** @type {Array<[string, string]>} */
+  const protectedFiles = [
+    ["qbittorrent.ini", INI_REASON],
+    ["radarr.configPath", appConfigReason("Radarr's config.xml")],
+    ["sonarr.configPath", appConfigReason("Sonarr's config.xml")],
+    ["jackett.configPath", appConfigReason("Jackett's ServerConfig.json")],
+  ];
+  for (const [k, why] of protectedFiles) {
+    if (typeof cfg[k] === "string" && cfg[k]) ctx.files.set(resolvePath(cfg[k], ctx), why);
+  }
 
   if (/^(Write|Edit|MultiEdit)$/.test(tool)) {
     const p = typeof ti.file_path === "string" ? ti.file_path : "";
-    return isIni(p, ctx) ? { decision: "deny", reason: INI_REASON } : null;
+    const why = fileReason(p, ctx);
+    return why ? { decision: "deny", reason: why } : null;
   }
   if (tool !== "Bash" || typeof ti.command !== "string") return null;
   const reason = scan(ti.command, ctx, 0);

@@ -52,6 +52,63 @@
         }
       }
     },
+    "radarr": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Radarr (v3 API), read by `library`. Loopback only.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "http://127.0.0.1:7878",
+          "description": "Base URL of Radarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard.",
+          "x-env": "TORRENT_OPS_RADARR_URL"
+        },
+        "configPath": {
+          "type": "string",
+          "default": "~/.local/state/radarr/config.xml",
+          "description": "Radarr's config.xml: the API key is read in-process (never printed), and the guard refuses agent writes to it.",
+          "x-env": "TORRENT_OPS_RADARR_CONFIG"
+        }
+      }
+    },
+    "sonarr": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sonarr (v3 API), read by `library`. Loopback only.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8989",
+          "description": "Base URL of Sonarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard.",
+          "x-env": "TORRENT_OPS_SONARR_URL"
+        },
+        "configPath": {
+          "type": "string",
+          "default": "~/.local/state/sonarr/config.xml",
+          "description": "Sonarr's config.xml: the API key is read in-process (never printed), and the guard refuses agent writes to it.",
+          "x-env": "TORRENT_OPS_SONARR_CONFIG"
+        }
+      }
+    },
+    "jackett": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Jackett (the Torznab source behind Prowlarr). `library` only checks that it answers; it has no health API. Loopback only.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "http://127.0.0.1:9117",
+          "description": "Base URL of Jackett. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard.",
+          "x-env": "TORRENT_OPS_JACKETT_URL"
+        },
+        "configPath": {
+          "type": "string",
+          "default": "~/.local/state/jackett/ServerConfig.json",
+          "description": "Jackett's ServerConfig.json (it holds the API key and the proxy). The plugin never reads it; the guard refuses agent writes to it.",
+          "x-env": "TORRENT_OPS_JACKETT_CONFIG"
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,

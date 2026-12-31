@@ -1,15 +1,16 @@
 # torrent-ops
 
 Run the local torrent stack in sentences: fixed verbs over the loopback **qBittorrent** and
-**Prowlarr** APIs. Output is a table capped at `output.maxRows` (plus `--json`), control
-characters and ANSI escapes are stripped from every field, and the Prowlarr API key is read
+**Prowlarr** APIs, plus counts from the library apps (**Radarr**, **Sonarr**, and **Jackett**
+reachability). Output is a table capped at `output.maxRows` (plus `--json`), control
+characters and ANSI escapes are stripped from every field, and every API key is read
 in-process and never printed.
 
 ## What it ships
 
 | Piece | Invocation | What it does |
 |---|---|---|
-| `scripts/torrent-ops` → `lib/cli.mjs` | `${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops` | verbs `status list search add pause resume recheck reannounce remove policy doctor`; exit 0 ok / 1 error or could not measure / 2 usage or guard deny / 3 UNAVAILABLE |
+| `scripts/torrent-ops` → `lib/cli.mjs` | `${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops` | verbs `status list search add pause resume recheck reannounce remove library policy doctor`; exit 0 ok / 1 error or could not measure / 2 usage or guard deny / 3 UNAVAILABLE |
 | `config.schema.json` + `lib/config.js` | — | the ONE settings schema and its loader |
 | `hooks/hooks.json` → `scripts/guard.js` | PreToolUse on Bash, Write, Edit, MultiEdit | keeps agents on the CLI (see Guard) |
 | `torrent-ops:torrent-ops` skill | sentence → verb map | "download X", "what's seeding", "remove that torrent" |
@@ -37,8 +38,10 @@ both: `hash` (stable) and `id` (qBittorrent's current id).
 | `add "<query>" [--pick <id>]` | adds the top-ranked result, or the fresh result whose `id` (from `search`) matches; an unknown or malformed id exits 2 with nothing posted. Without `--pick` it needs a valid policy file (exit 3 otherwise) |
 | `pause`, `resume`, `recheck`, `reannounce <hash>...` | one action on those torrents; prints `<verb> sent N` |
 | `remove <hash>...` | drops the torrents and keeps their files (see Undo); the guard asks the human |
+| `library` | per app (Radarr, Sonarr): wanted (monitored and missing), queued, imported in the last 7 days, and health as error/warning counts with the check names; Jackett reachable or not. Counts only: no title, no health message. Then `CLEAN`, `FINDINGS` (an error-level health item; warnings never fail), `COULD_NOT_MEASURE` (an app with a key, or Jackett, did not answer properly) or `UNAVAILABLE` (exit 3: neither app has a readable API key). An app without a key shows as `unavailable` and does not fail the other |
+| `library sync` | runs nix-config's `torrent-library-sync` (Recyclarr against a pinned, local copy of the TRaSH guides); prints `library sync done` or `library sync failed: … exited N`, never the tool's output. Exit 3 when it is not on PATH |
 | `policy dry-run` | runs nix-config's `torrent-policy-run --dry-run` and prints counts only |
-| `doctor [--leak]` | relays `torrent-stack-check`; `--leak` runs `torrent-leak-proof` (interactive, needs sudo) |
+| `doctor [--leak]` | relays `torrent-stack-check`, every class as it comes (v2's `ARR-*`, `LIBRARY-INSIDE-SAVEPATH` and `JACKETT-*` included); without it, probes each configured URL (qBittorrent, Prowlarr, Radarr, Sonarr, Jackett). `--leak` runs `torrent-leak-proof` (interactive, needs sudo) |
 
 **Content rule:** an agent relays output and never judges or chooses by title. `add` without
 `--pick` uses the declared ranking (policy file: sort by seeders under `maxSizeBytes`).
@@ -58,8 +61,14 @@ If two results share an infoHash they share an id; the better-ranked one is adde
   versions use `pause` / `resume`; the CLI reads `/app/webapiVersion` and picks.
 - **Prowlarr** on loopback, for `search` and `add`. Its API key is read from `config.xml`
   in-process; if that file is unreadable, `search` and `add` exit 3 and the other verbs still work.
+- **Radarr and Sonarr** (v3 API) on loopback, for `library`. Each API key is read from the
+  app's `config.xml` in-process and sent only in the `X-Api-Key` header. **Jackett** is only
+  checked for an answer: it has no health API. A Jackett-backed indexer failing behind a
+  running Jackett surfaces in Prowlarr's indexer health, which nix-config's hourly heartbeat
+  reads; this plugin does not.
 - **Optional fleet helpers**, used only when on PATH: `torrent-stack-check` (doctor),
-  `torrent-policy-run` (policy dry-run), `torrent-leak-proof` (doctor --leak). Without them
+  `torrent-policy-run` (policy dry-run), `torrent-leak-proof` (doctor --leak),
+  `torrent-library-sync` (library sync). Without them
   the verb exits 3 `UNAVAILABLE`. The plugin is not `requires-fleet`.
 - A **policy file** (schema v1, owned by nix-config) at `policy.path`. The plugin reads only
   `ranking.sort` and `ranking.maxSizeBytes`.
@@ -86,6 +95,8 @@ every other verb prints its one text line and the exit code. The shapes:
 - `doctor`: `{"status","findings","vacuous"}` relaying the stack check; `{"status":"UNAVAILABLE","lines"}`
   without it; `{"status":"COULD_NOT_MEASURE","reason"}` when the check gave no usable status.
 - Action verbs: `{"verb","sent"}`.
+- `library`: `{"status","apps":{"radarr":{"status":"ok","wanted","queued","imported7d","health":{"error","warning","notice","sources":{"error":[],"warning":[]}}}|{"status":"unavailable|unreachable|odd","reason"},"sonarr":…,"jackett":{"status":"reachable"}|{"status":"unreachable","reason"}}}`, on every path.
+- `library sync`: `{"status":"DONE"}`, `{"status":"FAILED","exit"}`, `{"status":"UNAVAILABLE"|"COULD_NOT_MEASURE","reason"}`.
 
 ## Undo: where removed files go
 
@@ -134,6 +145,12 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 | `qbittorrent.addConfirmSeconds` | integer 1–120 | `15` | `TORRENT_OPS_ADD_CONFIRM_SECONDS` | How long `add` polls /api/v2/torrents/info for the new torrent before it exits 1 `add failed: not in qBittorrent after <n>s`. `added <hash>` is printed only once the torrent is listed. |
 | `prowlarr.url` | string | `"http://127.0.0.1:9696"` | `TORRENT_OPS_PROWLARR_URL` | Base URL of Prowlarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
 | `prowlarr.configPath` | string | `"~/.local/state/prowlarr/config.xml"` | `TORRENT_OPS_PROWLARR_CONFIG` | Prowlarr's config.xml, where the API key is read in-process. The key is never printed, logged or put on argv. |
+| `radarr.url` | string | `"http://127.0.0.1:7878"` | `TORRENT_OPS_RADARR_URL` | Base URL of Radarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard. |
+| `radarr.configPath` | string | `"~/.local/state/radarr/config.xml"` | `TORRENT_OPS_RADARR_CONFIG` | Radarr's config.xml: the API key is read in-process (never printed), and the guard refuses agent writes to it. |
+| `sonarr.url` | string | `"http://127.0.0.1:8989"` | `TORRENT_OPS_SONARR_URL` | Base URL of Sonarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard. |
+| `sonarr.configPath` | string | `"~/.local/state/sonarr/config.xml"` | `TORRENT_OPS_SONARR_CONFIG` | Sonarr's config.xml: the API key is read in-process (never printed), and the guard refuses agent writes to it. |
+| `jackett.url` | string | `"http://127.0.0.1:9117"` | `TORRENT_OPS_JACKETT_URL` | Base URL of Jackett. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. Its port is also blocked for raw HTTP by the guard. |
+| `jackett.configPath` | string | `"~/.local/state/jackett/ServerConfig.json"` | `TORRENT_OPS_JACKETT_CONFIG` | Jackett's ServerConfig.json (it holds the API key and the proxy). The plugin never reads it; the guard refuses agent writes to it. |
 | `policy.path` | string | `""` | `TORRENT_OPS_POLICY` | Policy file (schema v1). Only ranking.sort and ranking.maxSizeBytes are read. Empty, missing or invalid = `add` without --pick exits 3 (UNAVAILABLE). |
 | `output.maxRows` | integer 1–1000 | `20` | `TORRENT_OPS_MAX_ROWS` | Cap on table rows for list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected. |
 <!-- settings:end -->
@@ -148,8 +165,10 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 ## Guard
 
 Denies (exit 2): raw HTTP (curl, wget, httpie, nc and the like, `/dev/tcp`) to the configured
-qBittorrent or Prowlarr host and port; `initialize.json` and `setPreferences` inside a network
-client or a URL; a Prowlarr `config/host` write; any write onto `qBittorrent.ini`. Asks the
+qBittorrent, Prowlarr, Radarr, Sonarr or Jackett host and port; `initialize.json` and
+`setPreferences` inside a network client or a URL; a Prowlarr `config/host` write; any write
+onto `qBittorrent.ini`, Radarr's or Sonarr's `config.xml`, or Jackett's `ServerConfig.json`
+(each holds the app's API key and the posture nix-config's setup owns). Asks the
 human before `torrent-ops remove`. Every other verb is allowed. Reasons never echo the command.
 
 **Known over-block:** a line that feeds a shell on stdin (`… | sh`, `bash <<< …`, a heredoc

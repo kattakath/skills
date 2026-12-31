@@ -1,5 +1,5 @@
-// torrent-ops: the torrent stack in sentences. Fixed verbs over the loopback qBittorrent and
-// Prowlarr APIs. Exit codes: 0 ok, 1 error or could not measure, 2 usage / guard deny,
+// torrent-ops: the torrent stack in sentences. Fixed verbs over the loopback qBittorrent,
+// Prowlarr, Radarr and Sonarr APIs. Exit codes: 0 ok, 1 error or could not measure, 2 usage / guard deny,
 // 3 UNAVAILABLE (a fleet-only input is absent).
 
 // Runtime check first (R3): older Node exits 1 with one line, before anything else loads.
@@ -9,7 +9,7 @@ if (Number(found.split(".")[0]) < 22) {
   process.exit(1);
 }
 
-const VERBS = ["status", "list", "search", "add", "pause", "resume", "recheck", "reannounce", "remove", "policy", "doctor"];
+const VERBS = ["status", "list", "search", "add", "pause", "resume", "recheck", "reannounce", "remove", "library", "policy", "doctor"];
 
 const USAGE = `usage: torrent-ops <verb> [args] [--json]
 
@@ -23,6 +23,8 @@ verbs:
   recheck     recheck torrents
   reannounce  reannounce torrents
   remove      remove torrents
+  library     Radarr/Sonarr counts (wanted, queued, imported in 7 days) and health; Jackett
+              reachability. Counts only. \`library sync\` runs torrent-library-sync (Recyclarr)
   policy      policy dry-run: counts only (the watcher runs the live policy)
   doctor      check the stack (fleet torrent-stack-check); --leak runs torrent-leak-proof
 
@@ -59,8 +61,82 @@ async function main(argv) {
   }
   if (verb === "search" || verb === "add") return searchAdd(verb, rest);
   if (verb === "policy") return policyVerb(rest);
+  if (verb === "library") return libraryVerb(rest);
   if (verb === "doctor") return doctorVerb(rest);
   return actionVerb(verb, rest);
+}
+
+/** Recyclarr syncs against several apps; a timeout is could not measure. */
+const SYNC_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * library [--json]: counts and health per library app, never a title or a health message.
+ * library sync [--json]: runs nix-config's torrent-library-sync (Recyclarr against a pinned,
+ * local copy of the TRaSH guides); both of its streams are captured and never relayed.
+ */
+async function libraryVerb(args) {
+  const sync = args[0] === "sync";
+  const rest = sync ? args.slice(1) : args;
+  const bad = rest.find((a) => a !== "--json");
+  if (bad !== undefined) return usage(`library: unknown argument '${bad.slice(0, 40)}'`);
+  const json = rest.includes("--json");
+  const { sanitize, sanitizeDeep, renderTable } = await import("./table.mjs");
+  const out = (s) => process.stdout.write(s);
+
+  if (sync) {
+    const { which, runCapture } = await import("./fleet.mjs");
+    const tool = which("torrent-library-sync");
+    if (!tool) {
+      out(json ? JSON.stringify({ status: "UNAVAILABLE", reason: "torrent-library-sync is not on PATH" }) + "\n" : "UNAVAILABLE: torrent-library-sync is not on PATH\n");
+      return 3;
+    }
+    const r = runCapture(tool, [], SYNC_TIMEOUT_MS);
+    if (r.timedOut || r.failed || typeof r.status !== "number") {
+      const reason = `torrent-library-sync ${r.timedOut ? "timed out" : "did not run"}`;
+      out(json ? JSON.stringify({ status: "COULD_NOT_MEASURE", reason }) + "\n" : `could not measure: ${reason}\n`);
+      return 1;
+    }
+    if (r.status === 0) {
+      out(json ? JSON.stringify({ status: "DONE" }) + "\n" : "library sync done\n");
+      return 0;
+    }
+    out(json ? JSON.stringify({ status: "FAILED", exit: r.status }) + "\n" : `library sync failed: torrent-library-sync exited ${r.status}\n`);
+    return 1;
+  }
+
+  const { loadSettings } = await import("./settings.mjs");
+  const { arrCounts, jackettReach, overall } = await import("./library.mjs");
+  const { values } = loadSettings();
+  let apps;
+  try {
+    const [radarr, sonarr, jackett] = await Promise.all([
+      arrCounts("radarr", values["radarr.url"], values["radarr.configPath"]),
+      arrCounts("sonarr", values["sonarr.url"], values["sonarr.configPath"]),
+      jackettReach(values["jackett.url"]),
+    ]);
+    apps = { radarr, sonarr, jackett };
+  } catch (e) {
+    process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
+    return 2;
+  }
+  const { status, exit } = overall(apps);
+  if (json) {
+    out(JSON.stringify(sanitizeDeep({ status, apps })) + "\n");
+    return exit;
+  }
+  const healthText = (h) => {
+    const part = (t) => `${h[t]} ${t}${h.sources[t].length ? ` (${h.sources[t].join(", ")})` : ""}`;
+    return `${part("error")}, ${part("warning")}`;
+  };
+  const rows = ["radarr", "sonarr"].map((name) => {
+    const a = apps[name];
+    if (a.status !== "ok") return { app: name, wanted: "-", queued: "-", imported: "-", health: `${a.status}: ${a.reason}` };
+    return { app: name, wanted: String(a.wanted), queued: String(a.queued), imported: String(a.imported7d), health: healthText(a.health) };
+  });
+  rows.push({ app: "jackett", wanted: "-", queued: "-", imported: "-", health: apps.jackett.status === "reachable" ? "reachable" : `unreachable: ${apps.jackett.reason}` });
+  const cols = [["app", "APP"], ["wanted", "WANTED"], ["queued", "QUEUED"], ["imported", "IMPORTED_7D"], ["health", "HEALTH"]];
+  out(renderTable(rows, cols.map(([key, title]) => ({ key, title })), 10) + status + "\n");
+  return exit;
 }
 
 /** The policy runs qbit_manage can take minutes; a timeout is could not measure. */
@@ -195,6 +271,10 @@ async function doctorVerb(args) {
     "UNAVAILABLE",
     await probe("qbittorrent", values["qbittorrent.url"], "/api/v2/app/version"),
     await probe("prowlarr", values["prowlarr.url"], "/ping"),
+    // v2 library apps: /ping answers without a key on Radarr and Sonarr; Jackett on any path.
+    await probe("radarr", values["radarr.url"], "/ping"),
+    await probe("sonarr", values["sonarr.url"], "/ping"),
+    await probe("jackett", values["jackett.url"], "/"),
     ...errors.map((e) => `settings: ${sanitize(e)}`),
   ];
   if (json) {

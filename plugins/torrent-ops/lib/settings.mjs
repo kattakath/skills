@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const config = require("./config.js");
 
 /** Path settings whose value may start with `~/`. */
-const PATH_KEYS = ["qbittorrent.ini", "prowlarr.configPath", "policy.path"];
+const PATH_KEYS = ["qbittorrent.ini", "prowlarr.configPath", "radarr.configPath", "sonarr.configPath", "jackett.configPath", "policy.path"];
 
 /** `~` or `~/x` becomes the home directory (one copy in ./home.js, shared with the guard). */
 export const expandHome = require("./home.js").expandHome;

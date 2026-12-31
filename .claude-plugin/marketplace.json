@@ -942,7 +942,7 @@
     },
     {
       "name": "torrent-ops",
-      "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor), output capped and sanitised, the Prowlarr key never printed. Ships the CLI under scripts/, a PreToolUse guard that keeps agents on the CLI (remove asks first and keeps files), the torrent-ops and doctor skills, and one settings schema external packagers can derive options from.",
+      "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor) plus library counts from Radarr and Sonarr, output capped and sanitised, API keys never printed. Ships the CLI under scripts/, a PreToolUse guard that keeps agents on the CLI (remove asks first and keeps files), the torrent-ops and doctor skills, and one settings schema external packagers can derive options from.",
       "author": {
         "name": "Ismail Kattakath"
       },

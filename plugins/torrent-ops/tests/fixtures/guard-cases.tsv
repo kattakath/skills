@@ -157,3 +157,17 @@ deny	host: decimal 2130706433	Bash	{"command":"curl 2130706433:8080/api/v2/app/v
 deny	host: hex 0x7f000001	Bash	{"command":"curl http://0x7f000001:8080/api/v2/app/version"}
 deny	host: short 0	Bash	{"command":"curl http://0:8080/api/v2/app/version"}
 deny	host: expanded IPv6 loopback	Bash	{"command":"curl http://[0:0:0:0:0:0:0:1]:8080/api/v2/app/version"}
+deny	v2: curl Radarr API	Bash	{"command":"curl -s http://127.0.0.1:7878/api/v3/movie"}
+deny	v2: wget Sonarr API	Bash	{"command":"wget -qO- localhost:8989/api/v3/series"}
+deny	v2: httpie Jackett	Bash	{"command":"http GET 127.0.0.1:9117/api/v2.0/indexers"}
+deny	v2: nc Radarr port	Bash	{"command":"nc 127.0.0.1 7878"}
+deny	v2: bash -c curl Sonarr	Bash	{"command":"bash -c 'curl [::1]:8989/api/v3/queue'"}
+deny	v2: redirect onto Radarr config.xml	Bash	{"command":"echo x > ~/.local/state/radarr/config.xml"}
+deny	v2: sed -i on Sonarr config.xml	Bash	{"command":"sed -i '' s/a/b/ @HOME@/.local/state/sonarr/config.xml"}
+deny	v2: Write Jackett ServerConfig.json	Write	{"file_path":"@HOME@/.local/state/jackett/ServerConfig.json","content":"{}"}
+deny	v2: Edit Radarr config.xml	Edit	{"file_path":"~/.local/state/radarr/config.xml","old_string":"a","new_string":"b"}
+deny	v2: tee onto Jackett config	Bash	{"command":"echo {} | tee ~/.local/state/jackett/ServerConfig.json"}
+allow	v2: reading Radarr config.xml is not a write	Bash	{"command":"cat ~/.local/state/radarr/config.xml | wc -l"}
+allow	v2: other loopback port	Bash	{"command":"curl -s http://127.0.0.1:3000/health"}
+allow	v2: torrent-ops library	Bash	{"command":"torrent-ops library --json"}
+allow	v2: Write a sibling of the Radarr config	Write	{"file_path":"@HOME@/.local/state/radarr/notes.txt","content":"x"}

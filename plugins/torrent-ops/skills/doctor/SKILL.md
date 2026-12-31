@@ -17,9 +17,9 @@ nix-config's `torrent-stack-check` and re-implements nothing.
 | Status | Exit | Meaning |
 |---|---|---|
 | `CLEAN` | 0 | the stack check found nothing |
-| `FINDINGS` | 1 | one line per finding: its class, then the detail |
+| `FINDINGS` | 1 | one line per finding: its class, then the detail. Library-app classes (`ARR-*`, `LIBRARY-INSIDE-SAVEPATH`, `JACKETT-*`) come through the same way |
 | `VACUOUS` | 1 | the check could not prove anything (an input unreadable); not a pass |
-| `UNAVAILABLE` | 3 | `torrent-stack-check` is not on PATH (not on the fleet); the output lists whether qBittorrent and Prowlarr answer on their loopback URLs, and any settings errors |
+| `UNAVAILABLE` | 3 | `torrent-stack-check` is not on PATH (not on the fleet); the output lists whether qBittorrent, Prowlarr, Radarr, Sonarr and Jackett answer on their loopback URLs, and any settings errors |
 | `could not measure` | 1 | the check crashed, timed out or printed no usable status |
 
 The verdict keys on the check's `status`, never its exit code.
