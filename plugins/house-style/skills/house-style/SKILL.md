@@ -16,7 +16,8 @@ description: >-
 # House style: native Google Docs and PDF from one Markdown source
 
 The style is data. `typst/local/house-style/1.0.0/style.json` holds the fonts (`font`,
-`text_font`, `mono`), the colour roles (`style.json` lists them) and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
+`text_font`, `mono`), the colour roles (`style.json` lists them), the type `scale` and `space`
+tokens in spec px, and `gdoc`, the Google Doc profile; `scripts/pdf.py` applies them to a PDF,
 `scripts/doc_md.py` prepares the Markdown a Google Doc is imported from, and
 `scripts/doc_style.py` styles the imported Doc to `gdoc`. Do not restate the style in a prompt and do not build a PDF another
 way.
@@ -340,7 +341,7 @@ set. Without a config no author is set.
 | Tables | Full grid in the border colour, tinted bold title row, full width, rows never split | the Typst package |
 | Diagrams | Monospace bold, no background, centred as a block, kept on one page | the Typst package |
 | Page numbers | "Page N of M" beside the footer text | the Typst package |
-| Type and spacing | Material 3 scale at 0.75pt per px, 1in side margins, a primary strip on the top edge | `base.typ`, `document.typ` |
+| Type and spacing | Material 3 scale at 0.75pt per px, 1in side margins, a primary strip on the top edge | `style.json` `scale` and `space` (values), `base.typ` (the 0.75pt), `document.typ` (layout) |
 
 ## Limits
 

@@ -25,7 +25,7 @@ All under `skills/house-style/`:
 | Path | Purpose |
 |---|---|
 | `SKILL.md` | When to use it, the steps for each output, what is fixed, the limits |
-| `typst/local/house-style/1.0.0/` | A Typst package. `style.json` is **the style**; `base.typ` turns it into tokens (colours, fonts, the Material 3 print scale, spacing); `document.typ` is the long-form layout |
+| `typst/local/house-style/1.0.0/` | A Typst package. `style.json` is **the style**: fonts, colours, the Material 3 type scale (`scale`) and spacing (`space`), in spec px so any renderer can read them; `base.typ` turns it into Typst tokens at 1px = 0.75pt; `document.typ` is the long-form layout |
 | `fonts/` | Google Sans and JetBrains Mono static files, each with its `OFL.txt` |
 | `scripts/common.py` | Loads the style and the identity config; Title Case |
 | `scripts/doc_md.py` | Markdown → Title-Cased Markdown, sent as `textContent` (`text/markdown`) to `drive_create_file`; `--check` says whether a text is ready to import |
