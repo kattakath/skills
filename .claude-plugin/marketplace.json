@@ -1023,25 +1023,6 @@
       "homepage": "https://github.com/kattakath/skills/tree/main/plugins/vercel-workflow",
       "license": "Apache-2.0",
       "source": "./plugins/vercel-workflow"
-    },
-    {
-      "name": "wordpress",
-      "description": "WordPress site administration over the REST API — posts, pages, media, taxonomies, comments, users and SEO — against a PRODUCTION site. Credentials come from the macOS login Keychain via a Nix-installed launcher, never from this repo.",
-      "author": {
-        "name": "Ismail Kattakath"
-      },
-      "category": "productivity",
-      "keywords": [
-        "wordpress",
-        "mcp",
-        "rest-api",
-        "cms",
-        "keychain",
-        "nix"
-      ],
-      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/wordpress",
-      "license": "MIT",
-      "source": "./plugins/wordpress"
     }
   ]
 }

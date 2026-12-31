@@ -1,8 +1,6 @@
 #!/bin/sh
 # Plugin MCP launcher: start the MCP server the operator NAMED, never a built-in default.
-# ONE FILE, SHARED BY COPY: rag and wordpress ship it byte-identical, and
-# scripts/check-shared-code.py (validate's `shared-code parity` step) pins the copies. The
-# per-plugin facts live next to it in launcher.env: NAME, KIND, SETTING_VAR (the variable
+# The per-plugin facts live next to it in launcher.env: NAME, KIND, SETTING_VAR (the variable
 # .mcp.json fills from the `launcher` setting), FALLBACK_VAR, and NEEDS (what the command must
 # start). The setting wins, the fallback env var is next, neither fails loud. This marketplace
 # ships no binary, so a default would only work on one fleet.

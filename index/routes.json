@@ -264,13 +264,6 @@
       "note": "The discipline is off the shelf — obra/superpowers' verification-before-completion skill, cherry-picked by subpath. This covers the instruments its 'check exit code' step assumes are truthful. ShellCheck catches none of them and refuses zsh outright."
     },
     {
-      "goal": "Administer a live WordPress site over its REST API",
-      "steps": [
-        "wordpress"
-      ],
-      "note": "~59 tools against PRODUCTION — update/delete/settings included, no staging behind it. Starts the launcher you name in its `launcher` setting (on the kattakath fleet, `nix-mcp-wordpress`, which reads the site URL, username and application password from the macOS Keychain at launch; a plugin .mcp.json cannot). NOT the WordPress MCP Adapter: that is a different endpoint (/wp-json/mcp/...) and it is dead — 404 rest_no_route. The core REST path (/wp-json/wp/v2) was verified live 2026-10-02."
-    },
-    {
       "goal": "Get the keyless utility MCP servers: knowledge graph, step-by-step reasoning",
       "steps": [
         "mcp-utilities"
