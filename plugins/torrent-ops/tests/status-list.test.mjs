@@ -81,18 +81,38 @@ test("status: no error tags is CLEAN; the issue tag alone is FINDINGS (R4)", asy
   });
 });
 
-test("list: 3 rows with hash(8) state size ratio age name", () =>
-  withStub(info(THREE), async (_s, env) => {
-    const r = await run(["list"], env);
-    assert.equal(r.status, 0, r.stderr);
-    const lines = r.stdout.trimEnd().split("\n");
-    assert.deepEqual(lines[0].split(/\s+/), ["HASH", "STATE", "SIZE", "RATIO", "AGE", "NAME"]);
-    const rows = lines.slice(1);
-    assert.equal(rows.length, 3);
-    const beta = rows.find((l) => l.includes("Beta")).split(/\s+/);
-    assert.deepEqual(beta, ["bbbbbbbb", "downloading", "1.5G", "1.23", "3d", "Beta"]);
-    assert.match(rows.find((l) => l.includes("Gamma")), /\b5h\b/);
-  }));
+test("list: 3 rows with hash(8) state progress down seeds eta size ratio age name", () =>
+  withStub(
+    info(THREE.map((x) => (x.name === "Beta" ? { ...x, progress: 0.4237, dlspeed: 2.5 * 1024 ** 2, num_seeds: 7, eta: 2 * 3600 + 5 * 60 } : { ...x, progress: 1, eta: 8640000 }))),
+    async (_s, env) => {
+      const r = await run(["list"], env);
+      assert.equal(r.status, 0, r.stderr);
+      const lines = r.stdout.trimEnd().split("\n");
+      assert.deepEqual(lines[0].split(/\s+/), ["HASH", "STATE", "PROGRESS", "DOWN", "SEEDS", "ETA", "SIZE", "RATIO", "AGE", "NAME"]);
+      const rows = lines.slice(1);
+      assert.equal(rows.length, 3);
+      const beta = rows.find((l) => l.includes("Beta")).split(/\s+/);
+      assert.deepEqual(beta, ["bbbbbbbb", "downloading", "42.4%", "2.5M/s", "7", "2h05m", "1.5G", "1.23", "3d", "Beta"]);
+      const alpha = rows.find((l) => l.includes("Alpha")).split(/\s+/);
+      assert.deepEqual(alpha.slice(2, 6), ["100.0%", "-", "0", "-"]);
+      assert.match(rows.find((l) => l.includes("Gamma")), /\b5h\b/);
+    },
+  ));
+
+test("list: a hybrid shows its stable v1 hash; --json carries progress/dlspeed/numSeeds/eta and the qBittorrent id", () =>
+  withStub(
+    info([t("df3a778b" + "5".repeat(32), "Hy", "downloading", "", { infohash_v1: "9a3f34eb" + "4".repeat(32), infohash_v2: "df3a778b" + "5".repeat(56), progress: 0.5, dlspeed: 1000, num_seeds: 3, eta: 90 })]),
+    async (_s, env) => {
+      const r = await run(["list"], env);
+      assert.match(r.stdout.split("\n")[1], /^9a3f34eb\s+downloading\s+50\.0%\s+1000B\/s\s+3\s+1m\s/);
+      const j = JSON.parse((await run(["list", "--json"], env)).stdout);
+      const x = j.torrents[0];
+      assert.equal(x.hash, "9a3f34eb" + "4".repeat(32));
+      assert.equal(x.id, "df3a778b" + "5".repeat(32));
+      assert.deepEqual([x.progress, x.dlspeed, x.numSeeds, x.eta], [50, 1000, 3, 90]);
+      assert.ok(!("v2" in x));
+    },
+  ));
 
 test("list: ANSI escapes and newlines in a name collapse to one row", () =>
   withStub(info([t("dddddddd44444444", "a\x1b[31mb\nc", "stalledUP", "")]), async (_s, env) => {

@@ -229,36 +229,41 @@ function usage(msg) {
 
 /**
  * pause | resume | recheck | reannounce | remove <hash|prefix>...: every argument is validated
- * (40-hex, or an 8+ hex prefix matching exactly one torrent) before anything is posted. There is
+ * (an 8-64 hex prefix of exactly one torrent's v1 hash, id or v2 hash; or a full 40-hex hash,
+ * which is sent as given when nothing answers to it) before anything is posted. There is
  * no flag: `remove` never deletes files. Output is a count only, never a name.
  */
 async function actionVerb(verb, rawArgs) {
   const json = rawArgs.includes("--json");
   const args = rawArgs.filter((a) => a !== "--json");
-  const bad = args.find((a) => !/^[0-9a-f]{8,40}$/i.test(a));
+  const bad = args.find((a) => !/^[0-9a-f]{8,64}$/i.test(a));
   if (bad !== undefined) {
     return usage(/^-/.test(bad) ? `${verb}: unknown argument '${bad.slice(0, 40)}'` : `${verb}: not a hash or 8+ hex prefix`);
   }
   if (!args.length) return usage(`${verb}: needs at least one <hash|prefix>`);
   const wanted = [...new Set(args.map((a) => a.toLowerCase()))];
   const { loadSettings } = await import("./settings.mjs");
-  const { qbtTorrents, qbtAction } = await import("./qbt.mjs");
+  const { qbtTorrents, qbtAction, keysOf } = await import("./qbt.mjs");
   const { values } = loadSettings();
   const base = values["qbittorrent.url"];
   const resolved = new Set();
   try {
-    let all;
+    // 1.0.2: every argument is mapped to qBittorrent's CURRENT id through the list, matching the
+    // stable hash (v1), the id or the v2 hash: the API's getTorrent() matches the exact id only,
+    // and a hybrid's id moves from v1 to the truncated v2 once its metadata arrives.
+    const all = await qbtTorrents(base);
     for (const w of wanted) {
-      if (w.length === 40) {
+      const hits = [...new Set(all.filter((t) => keysOf(t).some((k) => k.startsWith(w))).map((t) => t.id))];
+      if (hits.length === 1) {
+        resolved.add(hits[0]);
+        continue;
+      }
+      // A full 40-hex hash no torrent answers to is still sent as given (the line says `sent`).
+      if (!hits.length && w.length === 40) {
         resolved.add(w);
         continue;
       }
-      all ??= (await qbtTorrents(base)).map((t) => t.hash.toLowerCase());
-      const hits = all.filter((h) => h.startsWith(w));
-      if (hits.length !== 1) {
-        return usage(`${verb}: ${hits.length ? "ambiguous prefix" : "no torrent matches prefix"} ${w}`);
-      }
-      resolved.add(hits[0]);
+      return usage(`${verb}: ${hits.length ? "ambiguous prefix" : "no torrent matches prefix"} ${w.slice(0, 64)}`);
     }
     await qbtAction(base, verb, [...resolved]);
   } catch (e) {
@@ -298,7 +303,7 @@ async function searchAdd(verb, args) {
   const { rank, idOf } = await import("./rank.mjs");
   const { request, assertLoopback, mask } = await import("./http.mjs");
   const { resolveTarget } = await import("./grab.mjs");
-  const { qbtTorrents } = await import("./qbt.mjs");
+  const { qbtTorrents, keysOf } = await import("./qbt.mjs");
   const { renderTable, sanitize, sanitizeDeep, humanSize } = await import("./table.mjs");
   const { values } = loadSettings();
 
@@ -373,17 +378,28 @@ async function searchAdd(verb, args) {
   } catch (e) {
     return addFailed(e.code === "E_GRAB" ? sanitize(mask(e.message, key)) : "prowlarr download failed");
   }
+  // Every key the new torrent may be listed under: the target's own hash now, qBittorrent's
+  // added_torrent_ids[0] (>=5.2) after the post. A torrent matches when any of its keysOf() is in
+  // the set: a hybrid answers to v1, its id and v2, and its id moves from v1 to v2 on metadata.
+  const wanted = new Set(target.hash ? [target.hash] : []);
+  const match = (list) => list.find((t) => keysOf(t).some((k) => wanted.has(k)));
+  const already = (t) => {
+    process.stdout.write(json ? JSON.stringify({ added: false, already: true, hash: t.hash }) + "\n" : `already in qBittorrent: ${t.hash}\n`);
+    return 0;
+  };
   let before;
   try {
-    // The pre-add hash set: without a known hash, success is a hash that was not here before.
-    if (!target.hash) before = new Set((await qbtTorrents(base)).map((t) => t.hash));
+    // The pre-add snapshot: catches a torrent that is already there (exit 0, nothing posted) and,
+    // without a known hash, makes success "a torrent that was not here before".
+    const snap = await qbtTorrents(base);
+    const present = wanted.size ? match(snap) : undefined;
+    if (present) return already(present);
+    before = new Set(snap.map((t) => t.id));
     const opts =
       target.kind === "magnet"
         ? { method: "POST", form: { urls: target.magnet } }
         : { method: "POST", upload: { field: "torrents", filename: "add.torrent", contentType: "application/x-bittorrent", data: target.data } };
     const { status, body } = await request(`${base}/api/v2/torrents/add`, opts);
-    // R20: <5.2 answers 200 "Ok."/"Fails."; >=5.2 answers JSON counts, 200 (none pending) or 202 (pending).
-    if (status !== 200 && status !== 202) return addFailed(`qbittorrent answered HTTP ${status}`);
     // R28: do not rely on qBittorrent's content-type; a text body that is a JSON object is JSON.
     let parsed = body;
     if (typeof body === "string") {
@@ -394,14 +410,21 @@ async function searchAdd(verb, args) {
       }
     }
     const j = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
-    const ok = j
-      ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0
-      : status === 200 && String(body).trim() === "Ok.";
-    if (!ok) return addFailed("qbittorrent refused the torrent");
-    // qBittorrent's own id (>=5.2) wins: it is the listed hash even for a v2-only torrent, where
-    // sha1(info) is not, or when an indexer's infoHash is wrong.
-    if (j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
-      target.hash = String(j.added_torrent_ids[0]).toLowerCase();
+    if (j && Array.isArray(j.added_torrent_ids)) {
+      for (const id of j.added_torrent_ids) if (/^[0-9a-f]{40}$/i.test(String(id))) wanted.add(String(id).toLowerCase());
+    }
+    // R20: <5.2 answers 200 "Ok."/"Fails."; >=5.2 answers JSON counts, 200 (none pending),
+    // 202 (pending) or 409 (all failed, e.g. the torrent is already there from another indexer).
+    const ok =
+      (status === 200 || status === 202) &&
+      (j ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0 : status === 200 && String(body).trim() === "Ok.");
+    if (!ok) {
+      // A refusal is "already there" only when the list proves it; anything else stays a failure.
+      if (wanted.size) {
+        const dup = match(await qbtTorrents(base));
+        if (dup) return already(dup);
+      }
+      return addFailed(status === 200 || status === 202 ? "qbittorrent refused the torrent" : `qbittorrent answered HTTP ${status}`);
     }
   } catch (e) {
     return addFailed(e.code === "E_UNREACHABLE" ? "qbittorrent unreachable" : "qbittorrent request failed");
@@ -411,11 +434,11 @@ async function searchAdd(verb, args) {
   const deadline = Date.now() + secs * 1000;
   for (;;) {
     try {
-      const list = await qbtTorrents(base, target.hash ? { hashes: target.hash } : {});
-      const hit = target.hash ? list.find((t) => t.hash.toLowerCase() === target.hash) : list.find((t) => !before.has(t.hash));
+      const list = await qbtTorrents(base);
+      const hit = wanted.size ? match(list) : list.find((t) => !before.has(t.id));
       if (hit) {
-        const hash = hit.hash.toLowerCase();
-        process.stdout.write(json ? JSON.stringify({ added: true, hash }) + "\n" : `added ${hash}\n`);
+        // The stable hash (v1 when there is one): the one `list` shows and every verb accepts.
+        process.stdout.write(json ? JSON.stringify({ added: true, hash: hit.hash }) + "\n" : `added ${hit.hash}\n`);
         return 0;
       }
     } catch {
@@ -424,6 +447,15 @@ async function searchAdd(verb, args) {
     if (Date.now() >= deadline) return addFailed(`not in qBittorrent after ${secs}s`);
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/** ETA for the table: "-" when complete or none (qBittorrent's 8640000 s cap), else 45s / 12m / 3h20m / 2d. */
+function humanEta(eta, progress) {
+  if (progress >= 1 || !Number.isFinite(eta) || eta < 0 || eta >= 8640000) return "-";
+  if (eta < 60) return `${Math.floor(eta)}s`;
+  if (eta < 3600) return `${Math.floor(eta / 60)}m`;
+  if (eta < 86400) return `${Math.floor(eta / 3600)}h${String(Math.floor((eta % 3600) / 60)).padStart(2, "0")}m`;
+  return `${Math.floor(eta / 86400)}d`;
 }
 
 /** status and list: read qBittorrent, render. Failure to measure is one stdout line, exit 1. */
@@ -443,19 +475,30 @@ async function readVerb(verb, json) {
   if (verb === "list") {
     const max = values["output.maxRows"];
     const sorted = [...torrents].sort((a, b) => b.addedOn - a.addedOn);
+    // 1.0.2: progress (percent, 1 decimal), dlspeed (bytes/s), numSeeds (connected seeds) and eta
+    // (seconds; qBittorrent's 8640000 means none) answer "which one is healthy".
+    const pct = (p) => Math.round(p * 1000) / 10;
     if (json) {
-      print({ total: sorted.length, torrents: sorted.slice(0, max) });
+      const torrents = sorted.slice(0, max).map(({ v2, ...t }) => ({ ...t, progress: pct(t.progress) }));
+      print({ total: sorted.length, torrents });
       return 0;
     }
     const rows = sorted.map((t) => ({
       hash: t.hash.slice(0, 8),
       state: t.state,
+      progress: `${pct(t.progress).toFixed(1)}%`,
+      down: t.dlspeed > 0 ? `${humanSize(t.dlspeed)}/s` : "-",
+      seeds: String(t.numSeeds),
+      eta: humanEta(t.eta, t.progress),
       size: humanSize(t.size),
       ratio: (Number.isFinite(t.ratio) ? t.ratio : 0).toFixed(2),
       age: humanAge(t.addedOn),
       name: t.name,
     }));
-    const cols = [["hash", "HASH"], ["state", "STATE"], ["size", "SIZE"], ["ratio", "RATIO"], ["age", "AGE"], ["name", "NAME"]];
+    const cols = [
+      ["hash", "HASH"], ["state", "STATE"], ["progress", "PROGRESS"], ["down", "DOWN"], ["seeds", "SEEDS"], ["eta", "ETA"],
+      ["size", "SIZE"], ["ratio", "RATIO"], ["age", "AGE"], ["name", "NAME"],
+    ];
     process.stdout.write(rows.length ? renderTable(rows, cols.map(([key, title]) => ({ key, title })), max) : "no torrents\n");
     return 0;
   }

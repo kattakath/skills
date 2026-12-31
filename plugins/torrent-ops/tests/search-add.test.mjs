@@ -80,19 +80,33 @@ const TORRENT_HASH = createHash("sha1").update(INFO).digest("hex");
 // A stateful qBittorrent: an accepted add shows up in /torrents/info unless `drop` (the live bug:
 // "Ok." answered, torrent never listed). The listed hash is the magnet's btih or the uploaded
 // torrent's infohash, else `fallbackHash`.
-function qbtRoutes({ add, drop, fallbackHash, listAs, preexisting = [] }) {
-  const listed = preexisting.map((hash) => ({ hash, name: "x", state: "stalledUP", size: 1, ratio: 0, added_on: 1 }));
+function qbtRoutes({ add, drop, fallbackHash, listAs, preexisting = [], lateDup }) {
+  const row = (h) => (typeof h === "string" ? { hash: h } : h);
+  const listed = preexisting.map((h) => ({ name: "x", state: "stalledUP", size: 1, ratio: 0, added_on: 1, ...row(h) }));
   return {
     "POST /api/v2/torrents/add": (rec) => {
-      if (!drop) {
+      // lateDup: the same torrent lands from elsewhere between the snapshot and this post.
+      if (lateDup) listed.push({ name: "dup", state: "stalledDL", size: 1, ratio: 0, added_on: 1, ...row(lateDup) });
+      // qBittorrent lists only what it accepted: a refusal (non-2xx, "Fails.", or JSON failures) adds nothing.
+      const st = add?.status ?? 200;
+      const b = add?.body;
+      const accepted =
+        (st === 200 || st === 202) &&
+        b !== "Fails." &&
+        !(b && typeof b === "object" && (b.failure_count > 0 || Number(b.success_count) + Number(b.pending_count) === 0));
+      if (!drop && accepted) {
         let hash;
         if (rec.form?.urls) hash = btihOf(rec.form.urls);
         else {
           const at = rec.rawBuf.indexOf("\r\n\r\n");
           if (at >= 0) hash = infoHashOf(rec.rawBuf.subarray(at + 4));
         }
-        hash = listAs ?? hash ?? fallbackHash;
-        if (hash) listed.push({ hash, name: "new", state: "metaDL", size: 0, ratio: 0, added_on: 2 });
+        // listAs: a hash string, or a whole row (e.g. a hybrid whose id is not the magnet's btih).
+        if (listAs && typeof listAs === "object") listed.push({ name: "new", state: "metaDL", size: 0, ratio: 0, added_on: 2, ...listAs });
+        else {
+          hash = listAs ?? hash ?? fallbackHash;
+          if (hash) listed.push({ hash, name: "new", state: "metaDL", size: 0, ratio: 0, added_on: 2 });
+        }
       }
       return add;
     },
@@ -103,7 +117,7 @@ function qbtRoutes({ add, drop, fallbackHash, listAs, preexisting = [] }) {
 }
 
 async function withStack(opts, fn) {
-  const { results = RESULTS, add = { body: "Ok." }, search, download = magnetRedirect, drop = false, fallbackHash, listAs, preexisting } = opts;
+  const { results = RESULTS, add = { body: "Ok." }, search, download = magnetRedirect, drop = false, fallbackHash, listAs, preexisting, lateDup } = opts;
   let prow;
   const withBase = (rs) => JSON.parse(JSON.stringify(rs).split(PROXY_BASE).join(prow.url));
   prow = await startStub({
@@ -111,7 +125,7 @@ async function withStack(opts, fn) {
     "GET /1/download": download,
     "GET /2/download": download,
   });
-  const qbt = await startStub(qbtRoutes({ add, drop, fallbackHash, listAs, preexisting }));
+  const qbt = await startStub(qbtRoutes({ add, drop, fallbackHash, listAs, preexisting, lateDup }));
   try {
     const env = {
       TORRENT_OPS_PROWLARR_URL: prow.url,
@@ -374,8 +388,7 @@ test("add: qBittorrent answers Ok. but drops the torrent: exit 1 after the confi
     assert.equal(posts(qbt).length, 1);
     assert.ok(Date.now() - t0 >= 1000, "gave up before the confirm window");
     const polls = qbt.requests.filter((q) => q.path === "/api/v2/torrents/info");
-    assert.ok(polls.length >= 2, `polled ${polls.length} time(s)`);
-    assert.equal(polls[0].query.hashes, HASH_B);
+    assert.ok(polls.length >= 3, `snapshot + ${polls.length - 1} poll(s)`);
   }));
 
 test("add: no hash knowable (magnet without btih): success is a torrent new since the pre-add snapshot", () =>
@@ -526,12 +539,60 @@ test("add: with no hash of its own, qBittorrent's added_torrent_ids[0] is the po
       fallbackHash: "c".repeat(40),
       add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["C".repeat(40)] } },
     },
-    async ({ qbt, env }) => {
+    async ({ env }) => {
       const r = await run(["add", "q"], env);
       assert.equal(r.status, 0, r.stderr);
       assert.equal(r.stdout, `added ${"c".repeat(40)}\n`);
-      const polls = qbt.requests.filter((q) => q.path === "/api/v2/torrents/info" && q.query.hashes);
-      assert.equal(polls[0].query.hashes, "c".repeat(40));
+    },
+  ));
+
+// The live 1.0.1 bug: a hybrid added by v1 magnet is listed under a v2-derived id; `add` must print
+// the stable v1 hash that `list` shows and every verb accepts.
+const HY_V2 = "df3a778b" + "6".repeat(56);
+const HYBRID_ROW = { hash: HY_V2.slice(0, 40), infohash_v1: HASH_B, infohash_v2: HY_V2 };
+
+test("add: a hybrid listed under its v2 id is matched by infohash_v1 and printed as v1 (1.0.2)", () =>
+  withStack(
+    { listAs: HYBRID_ROW, add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: [HY_V2.slice(0, 40)] } } },
+    async ({ env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `added ${HASH_B}\n`);
+    },
+  ));
+
+test("add: a hybrid matched only by qBittorrent's added id (no v1 in the result) still prints v1", () =>
+  withStack(
+    {
+      results: [{ ...RESULTS[1], magnetUrl: "magnet:?dn=nohash" }],
+      listAs: HYBRID_ROW,
+      add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: [HY_V2.slice(0, 40)] } },
+    },
+    async ({ env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `added ${HASH_B}\n`);
+    },
+  ));
+
+test("add: already listed (under any of its hashes) prints already in qBittorrent, exit 0, nothing posted", () =>
+  withStack({ preexisting: [HYBRID_ROW] }, async ({ qbt, env }) => {
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `already in qBittorrent: ${HASH_B}\n`);
+    assert.equal(posts(qbt).length, 0);
+    const j = await run(["add", "q", "--json"], env);
+    assert.deepEqual(JSON.parse(j.stdout), { added: false, already: true, hash: HASH_B });
+  }));
+
+test("add: a 409 whose torrent is now listed (landed from another indexer) is already in qBittorrent, exit 0", () =>
+  withStack(
+    { lateDup: HYBRID_ROW, add: { status: 409, body: { success_count: 0, pending_count: 0, failure_count: 1, added_torrent_ids: [] } } },
+    async ({ qbt, env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `already in qBittorrent: ${HASH_B}\n`);
+      assert.equal(posts(qbt).length, 1);
     },
   ));
 

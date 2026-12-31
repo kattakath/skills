@@ -8,26 +8,49 @@ function unmeasured(reason) {
 }
 
 /**
- * Torrents from /api/v2/torrents/info, normalised (R17); `hashes` narrows the list server-side.
+ * Torrents from /api/v2/torrents/info, normalised (R17).
  * Throws E_UNREACHABLE / E_NONLOOPBACK from the client, or E_UNMEASURED for any non-2xx status
  * or a body that is not an array of objects. Callers must never print a table after a throw.
- * @returns {Promise<Array<{hash:string,name:string,state:string,size:number,ratio:number,addedOn:number,tags:string[]}>>}
+ * @returns {Promise<Array<{hash:string,id:string,v2:string,name:string,state:string,size:number,ratio:number,progress:number,dlspeed:number,numSeeds:number,eta:number,addedOn:number,tags:string[]}>>}
  */
-export async function qbtTorrents(base, { hashes } = {}) {
-  const q = hashes ? `?hashes=${encodeURIComponent(hashes)}` : "";
-  const { status, body } = await request(`${base.replace(/\/+$/, "")}/api/v2/torrents/info${q}`);
+export async function qbtTorrents(base) {
+  const { status, body } = await request(`${base.replace(/\/+$/, "")}/api/v2/torrents/info`);
   if (status < 200 || status > 299) throw unmeasured(`HTTP ${status}`);
   if (!Array.isArray(body) || body.some((t) => t === null || typeof t !== "object" || Array.isArray(t)))
     throw unmeasured("unexpected response shape");
-  return body.map((t) => ({
-    hash: String(t.hash ?? ""),
-    name: String(t.name ?? ""),
-    state: String(t.state ?? ""),
-    size: Number(t.size) || 0,
-    ratio: Number(t.ratio) || 0,
-    addedOn: Number(t.added_on) || 0,
-    tags: String(t.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean),
-  }));
+  return body.map((t) => {
+    const id = String(t.hash ?? "").toLowerCase();
+    const v1 = HEX40.test(String(t.infohash_v1 ?? "")) ? String(t.infohash_v1).toLowerCase() : "";
+    const v2 = /^[0-9a-f]{64}$/i.test(String(t.infohash_v2 ?? "")) ? String(t.infohash_v2).toLowerCase() : "";
+    const eta = Number(t.eta);
+    return {
+      // 1.0.2: `hash` is the STABLE identity: the v1 infohash when there is one, else qBittorrent's
+      // id. The id is libtorrent's get_best() (the truncated v2 hash for a hybrid), and a hybrid
+      // added by v1 magnet is re-keyed from v1 to v2 once its metadata arrives (qBittorrent
+      // SessionImpl::handleTorrentInfoHashChanged), so the id is not stable but v1 is.
+      hash: v1 || id,
+      id,
+      v2,
+      name: String(t.name ?? ""),
+      state: String(t.state ?? ""),
+      size: Number(t.size) || 0,
+      ratio: Number(t.ratio) || 0,
+      progress: Math.min(1, Math.max(0, Number(t.progress) || 0)),
+      dlspeed: Math.max(0, Number(t.dlspeed) || 0),
+      numSeeds: Math.max(0, Number(t.num_seeds) || 0),
+      // qBittorrent reports "no ETA" as 8640000 (100 days); kept as a number, rendered as ∞.
+      eta: Number.isFinite(eta) && eta >= 0 ? eta : 8640000,
+      addedOn: Number(t.added_on) || 0,
+      tags: String(t.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    };
+  });
+}
+
+const HEX40 = /^[0-9a-f]{40}$/i;
+
+/** Every lowercase hex key a torrent answers to: its stable hash, its id, its full v2 and v2's 40-hex truncation. */
+export function keysOf(t) {
+  return [...new Set([t.hash, t.id, t.v2, t.v2.slice(0, 40)].filter(Boolean))];
 }
 
 const ACTION_PATH = { recheck: "recheck", reannounce: "reannounce", remove: "delete" };

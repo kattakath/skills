@@ -17,13 +17,22 @@ in-process and never printed.
 
 ## Verbs
 
-Every verb takes `--json` (except `doctor --leak`). `<hash>` is a 40-hex hash, or an 8+ hex
-prefix that matches exactly one torrent. Titles appear only in `search` and `list`.
+Every verb takes `--json` (except `doctor --leak`). `<hash>` is an 8–64 hex prefix of exactly one
+torrent's hash as `list` shows it, its qBittorrent id or its v2 hash; a full 40-hex hash nothing
+answers to is sent as given. Titles appear only in `search` and `list`.
+
+**Hash identity (1.0.2):** `add` and `list` show a torrent's **v1 infohash** when it has one, else
+qBittorrent's id. The id is libtorrent's `get_best()`, the truncated v2 hash for a hybrid torrent,
+and a hybrid added by v1 magnet is re-keyed from v1 to v2 once its metadata arrives
+(qBittorrent `SessionImpl::handleTorrentInfoHashChanged`), so the id is not stable and the v1
+hash is. Every action verb reads the list and maps its argument to the current id before
+posting, because the Web API's `getTorrent()` matches the exact id only. `list --json` carries
+both: `hash` (stable) and `id` (qBittorrent's current id).
 
 | Verb | Does |
 |---|---|
 | `status` | counts by state and by tag (`issue`, `unregistered`), then `CLEAN` or `FINDINGS` |
-| `list` | hash, state, size, ratio, age, name; newest first, capped at `output.maxRows` |
+| `list` | hash, state, progress, down (speed), seeds, ETA, size, ratio, age, name; newest first, capped at `output.maxRows`. `--json` adds `progress` (percent), `dlspeed` (bytes/s), `numSeeds`, `eta` (seconds; 8640000 = none) and `id` |
 | `search "<query>"` | Prowlarr results, ranked, numbered, each with an 8-hex `id`; no URL is printed. Waits up to 120 s for the indexers (`could not measure: prowlarr timed out` after that) |
 | `add "<query>" [--pick <id>]` | adds the top-ranked result, or the fresh result whose `id` (from `search`) matches; an unknown or malformed id exits 2 with nothing posted. Without `--pick` it needs a valid policy file (exit 3 otherwise) |
 | `pause`, `resume`, `recheck`, `reannounce <hash>...` | one action on those torrents; prints `<verb> sent N` |
@@ -96,6 +105,10 @@ gone from qBittorrent, its files stay on disk until qbit_manage moves them.
 - Search output carries no magnet or download URL. `add` prints `added <hash>` only once
   qBittorrent lists the torrent (polled up to `qbittorrent.addConfirmSeconds`, default 15 s);
   otherwise it exits 1 with `add failed: <reason>`, e.g. `not in qBittorrent after 15s`.
+  A torrent that is already listed (under any of its hashes, checked before posting and again
+  after a refusal such as qBittorrent 5.2's 409) prints `already in qBittorrent: <hash>` with
+  **exit 0**: the requested end state holds (`--json`: `{"added":false,"already":true,"hash"}`).
+  A refusal with no listed torrent stays `add failed`.
 - Every HTTP request goes to a loopback host; anything else exits 2 with `E_NONLOOPBACK`.
   `add` fetches the chosen result's Prowlarr download link itself, on loopback, and never hands
   that link to qBittorrent: qBittorrent fetches `urls=` through its own proxy (on the stack, the

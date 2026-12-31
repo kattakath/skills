@@ -70,7 +70,31 @@ test("qBittorrent >= 2.11: pause/resume post stop/start; recheck/reannounce unch
       assert.equal(p[0].path, `/api/v2/torrents/${ep}`);
       assert.equal(p[0].form.hashes, `${H1}|${H2}`);
     }
-    assert.equal(s.requests.filter((q) => q.path === "/api/v2/torrents/info").length, 0, "full hashes never list");
+    // 1.0.2: even a full hash is mapped to the current id through the list (one read per call).
+    assert.equal(s.requests.filter((q) => q.path === "/api/v2/torrents/info").length, cases.length);
+  }));
+
+// A hybrid torrent added by v1 magnet: after metadata qBittorrent's id is the truncated v2 hash
+// (SessionImpl::handleTorrentInfoHashChanged), while `add` and `list` show the stable v1 hash.
+const V1 = "9a3f34eb" + "4".repeat(32);
+const V2 = "df3a778b" + "5".repeat(56);
+const HYBRID = { hash: V2.slice(0, 40), infohash_v1: V1, infohash_v2: V2, name: "hy", state: "downloading", size: 1, ratio: 0, added_on: 2, tags: "" };
+
+test("hybrid: the v1 hash, a v1 prefix, the full v2 and the id all resolve to the current id", () =>
+  withStub(routes("2.11.4", { "GET /api/v2/torrents/info": { body: [...LIST, HYBRID] } }), async (s, env) => {
+    for (const arg of [V1, V1.slice(0, 8), V2, V2.slice(0, 40), "df3a778b"]) {
+      const before = posts(s).length;
+      const r = await run(["recheck", arg], env);
+      assert.equal(r.status, 0, `${arg}: ${r.stderr}`);
+      assert.equal(posts(s).slice(before)[0].form.hashes, V2.slice(0, 40), arg);
+    }
+  }));
+
+test("a 41-64 hex argument that matches nothing exits 2; over 64 hex is usage", () =>
+  withStub(routes(), async (s, env) => {
+    assert.equal((await run(["pause", H1 + "0"], env)).status, 2);
+    assert.equal((await run(["pause", "a".repeat(65)], env)).status, 2);
+    assert.equal(posts(s).length, 0);
   }));
 
 test("qBittorrent < 2.11: pause/resume post pause/resume", () =>
@@ -137,7 +161,7 @@ test("no-match prefix exits 2 with 0 posts, even when another argument is valid"
 
 test("non-hex, short, or missing arguments exit 2 with 0 requests", () =>
   withStub(routes(), async (s, env) => {
-    for (const args of [["pause", "not-a-hash"], ["pause", "abcdef1"], ["pause", H1, "zz"], ["pause", "g".repeat(40)], ["remove", H1 + "0"], ["resume"]]) {
+    for (const args of [["pause", "not-a-hash"], ["pause", "abcdef1"], ["pause", H1, "zz"], ["pause", "g".repeat(40)], ["remove", "a".repeat(65)], ["resume"]]) {
       const r = await run(args, env);
       assert.equal(r.status, 2, args.join(" "));
     }

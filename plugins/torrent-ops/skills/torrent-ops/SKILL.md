@@ -33,22 +33,23 @@ size cap); `add --pick <id>` takes the result whose `id` the user named from `se
 | The user says | Run | Prints |
 |---|---|---|
 | "how are the torrents", "what's seeding" | `torrent-ops status` | counts by state and by tag, then `CLEAN` or `FINDINGS` |
-| "list my torrents", "what's downloading" | `torrent-ops list` | hash (8 chars), state, size, ratio, age, name |
+| "list my torrents", "what's downloading", "which one is healthy" | `torrent-ops list` | hash (8 chars), state, progress %, down speed, seeds, ETA, size, ratio, age, name |
 | "search for X" | `torrent-ops search "X"` | numbered rows: id (8 hex), seeders, size, indexer, title; waits up to 120 s for the indexers |
-| "download X" | `torrent-ops add "X"` | `added <hash>` once qBittorrent lists it (up to 15 s), else exit 1 `add failed: …`; ranks by the policy file, exit 3 without one |
+| "download X" | `torrent-ops add "X"` | `added <hash>` once qBittorrent lists it (up to 15 s), `already in qBittorrent: <hash>` (exit 0) if it was there, else exit 1 `add failed: …`; ranks by the policy file, exit 3 without one |
 | "download result 3" | `torrent-ops add "X" --pick <id>` | `added <hash>` (confirmed listed, as above); `<id>` is the `id` column of that row in the same `search`, not the row number (unknown or malformed id: exit 2, nothing added) |
 | "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` (`--json`: `{"verb","sent"}`) |
 | "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
 | "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
 | "what would the policy do" | `torrent-ops policy dry-run` | counts only, then `DRY-RUN`; never runs the live policy |
 
-- **`<hash>`** is a 40-hex hash, or an 8+ hex prefix that matches exactly one torrent (else
-  exit 2). Take it from `list`. There is no `all`.
+- **`<hash>`** is an 8+ hex prefix that matches exactly one torrent (else exit 2), or a full
+  hash. Take it from `list` or `add`'s output: both show the same stable hash (the v1 infohash
+  when there is one), and every verb maps it to qBittorrent's current id. There is no `all`.
 - **`remove` keeps the files.** qBittorrent drops the torrent and qbit_manage's orphan bin
   moves the leftover files aside, purged after 7 days. There is no flag to delete files and
   no restore verb. Say this when the user asks to remove something.
-- **`sent N`** means N hashes were posted and qBittorrent answered 2xx. A full hash is not
-  checked against the list first.
+- **`sent N`** means N hashes were posted and qBittorrent answered 2xx. A full hash no torrent
+  answers to is still sent as given, so `sent` never proves it matched.
 
 ## Exit codes and status words
 
