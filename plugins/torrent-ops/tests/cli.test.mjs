@@ -38,6 +38,7 @@ test("unknown verb: usage, exit 2", () => {
   assert.match(r.stderr, /unknown verb 'frobnicate'/);
 });
 
+// TEMPORARY: pins the Task 1 stub. Later tasks implement `status` and remove this test.
 test("a not-yet-built verb says so and exits 1", () => {
   const r = run(["status"]);
   assert.equal(r.status, 1);

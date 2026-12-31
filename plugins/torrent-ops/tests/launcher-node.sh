@@ -33,5 +33,9 @@ err=$(NODE_OPTIONS="--require $here/fake-node20.cjs" /bin/sh "$bin" --help 2>&1 
 rc=$?
 [ "$rc" = 1 ] || { echo "FAIL old node: exit $rc, want 1"; fail=1; }
 case "$err" in "torrent-ops: needs Node >= 22 (found 20.0.0)") ;; *) echo "FAIL old node message: $err"; fail=1 ;; esac
-[ "$fail" = 0 ] && echo "6/6 launcher node cases pass"
+# Executable bit: ${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops is run directly, not via sh.
+[ -x "$bin" ] || { echo "FAIL: $bin is not executable"; fail=1; }
+out=$(PATH="$S/path" "$bin" version)
+case "$out" in "path "*"/lib/cli.mjs version") ;; *) echo "FAIL direct exec: $out"; fail=1 ;; esac
+[ "$fail" = 0 ] && echo "7/7 launcher node cases pass"
 exit "$fail"
