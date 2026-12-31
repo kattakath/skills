@@ -28,3 +28,37 @@ export async function qbtTorrents(base) {
     tags: String(t.tags ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   }));
 }
+
+const ACTION_PATH = { recheck: "recheck", reannounce: "reannounce", remove: "delete" };
+
+/**
+ * Run one action over already-resolved 40-hex hashes. qBittorrent WebAPI 2.11 (qBittorrent 5.0)
+ * renamed pause/resume to stop/start, so pause/resume read /app/webapiVersion once per call
+ * (unreadable or non-2xx is E_UNMEASURED, with no action posted). `remove` ALWAYS sends
+ * deleteFiles=false: the files are left for qbit_manage's orphan bin.
+ * Throws E_ACTION_FAILED on a non-2xx action response.
+ * @param {string} base
+ * @param {"pause"|"resume"|"recheck"|"reannounce"|"remove"} action
+ * @param {string[]} hashes
+ */
+export async function qbtAction(base, action, hashes) {
+  const root = base.replace(/\/+$/, "");
+  let ep = ACTION_PATH[action];
+  if (action === "pause" || action === "resume") {
+    const { status, body } = await request(`${root}/api/v2/app/webapiVersion`);
+    if (status < 200 || status > 299) throw unmeasured(`webapiVersion HTTP ${status}`);
+    const m = /^\s*"?(\d+)\.(\d+)/.exec(String(body));
+    if (!m) throw unmeasured("unreadable webapiVersion");
+    const modern = Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 11);
+    ep = action === "pause" ? (modern ? "stop" : "pause") : modern ? "start" : "resume";
+  }
+  if (!ep) throw new Error(`unknown action ${action}`);
+  const form = { hashes: hashes.join("|") };
+  if (action === "remove") form.deleteFiles = "false";
+  const { status } = await request(`${root}/api/v2/torrents/${ep}`, { method: "POST", form });
+  if (status < 200 || status > 299) {
+    const e = new Error(`HTTP ${status}`);
+    e.code = "E_ACTION_FAILED";
+    throw e;
+  }
+}

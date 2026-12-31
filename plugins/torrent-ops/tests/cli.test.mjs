@@ -40,9 +40,9 @@ test("unknown verb: usage, exit 2", () => {
 
 // TEMPORARY: pins the Task 1 stub for a verb not built yet; retarget it as verbs land.
 test("a not-yet-built verb says so and exits 1", () => {
-  const r = run(["pause"]);
+  const r = run(["policy"]);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /pause: not implemented/);
+  assert.match(r.stderr, /policy: not implemented/);
 });
 
 test("expandHome expands ~/ only at the start, against HOME", async () => {

@@ -58,6 +58,7 @@ async function main(argv) {
     return readVerb(verb, rest.includes("--json"));
   }
   if (verb === "search" || verb === "add") return searchAdd(verb, rest);
+  if (ACTIONS[verb]) return actionVerb(verb, rest);
   process.stderr.write(`torrent-ops: ${verb}: not implemented\n`);
   return 1;
 }
@@ -84,6 +85,51 @@ async function measureFail(e, service, key) {
 function usage(msg) {
   process.stderr.write(`torrent-ops: ${msg}\n${USAGE}`);
   return 2;
+}
+
+const ACTIONS = { pause: "paused", resume: "resumed", recheck: "rechecked", reannounce: "reannounced", remove: "removed" };
+
+/**
+ * pause | resume | recheck | reannounce | remove <hash|prefix>...: every argument is validated
+ * (40-hex, or an 8+ hex prefix matching exactly one torrent) before anything is posted. There is
+ * no flag: `remove` never deletes files. Output is a count only, never a name.
+ */
+async function actionVerb(verb, args) {
+  const bad = args.find((a) => !/^[0-9a-f]{8,40}$/i.test(a));
+  if (bad !== undefined) {
+    return usage(/^-/.test(bad) ? `${verb}: unknown argument '${bad.slice(0, 40)}'` : `${verb}: not a hash or 8+ hex prefix`);
+  }
+  if (!args.length) return usage(`${verb}: needs at least one <hash|prefix>`);
+  const wanted = [...new Set(args.map((a) => a.toLowerCase()))];
+  const { loadSettings } = await import("./settings.mjs");
+  const { qbtTorrents, qbtAction } = await import("./qbt.mjs");
+  const { values } = loadSettings();
+  const base = values["qbittorrent.url"];
+  const resolved = new Set();
+  try {
+    let all;
+    for (const w of wanted) {
+      if (w.length === 40) {
+        resolved.add(w);
+        continue;
+      }
+      all ??= (await qbtTorrents(base)).map((t) => t.hash.toLowerCase());
+      const hits = all.filter((h) => h.startsWith(w));
+      if (hits.length !== 1) {
+        return usage(`${verb}: ${hits.length ? "ambiguous prefix" : "no torrent matches prefix"} ${w}`);
+      }
+      resolved.add(hits[0]);
+    }
+    await qbtAction(base, verb, [...resolved]);
+  } catch (e) {
+    if (e.code === "E_ACTION_FAILED") {
+      process.stdout.write(`${verb} failed: qbittorrent answered ${e.message}\n`);
+      return 1;
+    }
+    return measureFail(e, "qbittorrent");
+  }
+  process.stdout.write(`${ACTIONS[verb]} ${resolved.size}\n`);
+  return 0;
 }
 
 /** search "<query>" and add "<query>" [--pick N]: Prowlarr, rank, then (add) qBittorrent. */
