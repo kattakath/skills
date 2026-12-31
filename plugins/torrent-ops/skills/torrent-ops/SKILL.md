@@ -35,8 +35,8 @@ size cap); `add --pick <id>` takes the result whose `id` the user named from `se
 | "how are the torrents", "what's seeding" | `torrent-ops status` | counts by state and by tag, then `CLEAN` or `FINDINGS` |
 | "list my torrents", "what's downloading" | `torrent-ops list` | hash (8 chars), state, size, ratio, age, name |
 | "search for X" | `torrent-ops search "X"` | numbered rows: id (8 hex), seeders, size, indexer, title; waits up to 120 s for the indexers |
-| "download X" | `torrent-ops add "X"` | `added <hash>`; ranks by the policy file, exit 3 without one |
-| "download result 3" | `torrent-ops add "X" --pick <id>` | `added <hash>`; `<id>` is the `id` column of that row in the same `search`, not the row number (unknown or malformed id: exit 2, nothing added) |
+| "download X" | `torrent-ops add "X"` | `added <hash>` once qBittorrent lists it (up to 15 s), else exit 1 `add failed: …`; ranks by the policy file, exit 3 without one |
+| "download result 3" | `torrent-ops add "X" --pick <id>` | `added <hash>` (confirmed listed, as above); `<id>` is the `id` column of that row in the same `search`, not the row number (unknown or malformed id: exit 2, nothing added) |
 | "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` (`--json`: `{"verb","sent"}`) |
 | "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
 | "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
@@ -55,7 +55,7 @@ size cap); `add --pick <id>` takes the result whose `id` the user named from `se
 | Exit | Meaning | Do |
 |---|---|---|
 | 0 | ok | relay the output |
-| 1 | error, `could not measure` (a service is down or answered oddly), or `add` finding `no eligible result` (`search` prints that line too, with exit 0) | relay the one line; never describe an empty table as "nothing there" |
+| 1 | error, `could not measure` (a service is down or answered oddly), `add failed: …` (including `not in qBittorrent after 15s`: the add did NOT happen), or `add` finding `no eligible result` (`search` prints that line too, with exit 0) | relay the one line; never describe an empty table as "nothing there" |
 | 2 | usage, guard deny, or `E_NONLOOPBACK` (a configured URL is not loopback) | fix the arguments or the setting; do not route around the guard |
 | 3 | `UNAVAILABLE`: an input is absent (no policy file, no Prowlarr config, no fleet helper) | say which input, on the line printed |
 

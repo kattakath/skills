@@ -59,9 +59,49 @@ test("request parses JSON, returns text otherwise, and returns non-2xx as a resu
     "GET /forbidden": { status: 403, body: "Forbidden" },
   });
   try {
-    assert.deepEqual(await request(`${stub.url}/j`), { status: 200, body: { a: 1 } });
-    assert.deepEqual(await request(`${stub.url}/t`), { status: 200, body: "hello" });
-    assert.deepEqual(await request(`${stub.url}/forbidden`), { status: 403, body: "Forbidden" });
+    const sb = ({ status, body }) => ({ status, body });
+    assert.deepEqual(sb(await request(`${stub.url}/j`)), { status: 200, body: { a: 1 } });
+    assert.deepEqual(sb(await request(`${stub.url}/t`)), { status: 200, body: "hello" });
+    assert.deepEqual(sb(await request(`${stub.url}/forbidden`)), { status: 403, body: "Forbidden" });
+  } finally {
+    await stub.close();
+  }
+});
+
+test("request returns headers, never follows a redirect, and raw: true keeps binary bytes", async () => {
+  const bin = Buffer.from([0x64, 0xff, 0x00, 0xc3, 0x28, 0x65]);
+  const stub = await startStub({
+    "GET /r": { status: 301, headers: { location: "magnet:?xt=urn:btih:abc" } },
+    "GET /b": { body: bin, headers: { "content-type": "application/x-bittorrent" } },
+  });
+  try {
+    const r = await request(`${stub.url}/r`);
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.location, "magnet:?xt=urn:btih:abc");
+    assert.equal(stub.requests.length, 1);
+    const b = await request(`${stub.url}/b`, { raw: true });
+    assert.ok(Buffer.isBuffer(b.body));
+    assert.ok(b.body.equals(bin));
+    assert.equal(b.headers["content-type"], "application/x-bittorrent");
+  } finally {
+    await stub.close();
+  }
+});
+
+test("request upload sends one multipart file part, bytes intact", async () => {
+  const bin = Buffer.from([0x64, 0xff, 0xfe, 0x00, 0x65]);
+  const stub = await startStub({ "POST /api/v2/torrents/add": { body: "Ok." } });
+  try {
+    await request(`${stub.url}/api/v2/torrents/add`, {
+      method: "POST",
+      upload: { field: "torrents", filename: "a.torrent", contentType: "application/x-bittorrent", data: bin },
+    });
+    const rec = stub.requests[0];
+    const m = /^multipart\/form-data; boundary=(\S+)$/.exec(rec.headers["content-type"]);
+    assert.ok(m);
+    assert.ok(rec.rawBuf.includes(bin));
+    assert.match(rec.raw, /content-disposition: form-data; name="torrents"; filename="a\.torrent"/);
+    assert.ok(rec.raw.trimEnd().endsWith(`--${m[1]}--`));
   } finally {
     await stub.close();
   }

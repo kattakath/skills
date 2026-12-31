@@ -295,8 +295,10 @@ async function searchAdd(verb, args) {
   const { readProwlarrKey } = await import("./prowlarr-key.mjs");
   const { readRanking } = await import("./policy.mjs");
   const { prowlarrSearch } = await import("./prowlarr.mjs");
-  const { rank, link, idOf } = await import("./rank.mjs");
-  const { request } = await import("./http.mjs");
+  const { rank, idOf } = await import("./rank.mjs");
+  const { request, assertLoopback, mask } = await import("./http.mjs");
+  const { resolveTarget } = await import("./grab.mjs");
+  const { qbtTorrents } = await import("./qbt.mjs");
   const { renderTable, sanitize, sanitizeDeep, humanSize } = await import("./table.mjs");
   const { values } = loadSettings();
 
@@ -352,15 +354,34 @@ async function searchAdd(verb, args) {
   // --pick <id> picks from the FRESH ranking by id, so a re-rank cannot move the row (R27).
   const chosen = pick === undefined ? ranked[0] : ranked.find((r) => idOf(r) === pick);
   if (!chosen) return usage(`add: no eligible result has id ${pick}`);
-  const target = link(chosen);
   const addFailed = (why) => {
     process.stdout.write(`add failed: ${why}\n`);
     return 1;
   };
-  let qbtId;
+  const base = values["qbittorrent.url"].replace(/\/+$/, "");
   try {
-    const base = values["qbittorrent.url"].replace(/\/+$/, "");
-    const { status, body } = await request(`${base}/api/v2/torrents/add`, { method: "POST", form: { urls: target } });
+    assertLoopback(base);
+  } catch (e) {
+    process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
+    return 2;
+  }
+  // 1.0.1: never hand qBittorrent a Prowlarr loopback link (it fetches urls= through its proxy and
+  // drops the add silently). The CLI fetches it and posts a magnet or the .torrent bytes.
+  let target;
+  try {
+    target = await resolveTarget(chosen, key);
+  } catch (e) {
+    return addFailed(e.code === "E_GRAB" ? sanitize(mask(e.message, key)) : "prowlarr download failed");
+  }
+  let before;
+  try {
+    // The pre-add hash set: without a known hash, success is a hash that was not here before.
+    if (!target.hash) before = new Set((await qbtTorrents(base)).map((t) => t.hash));
+    const opts =
+      target.kind === "magnet"
+        ? { method: "POST", form: { urls: target.magnet } }
+        : { method: "POST", upload: { field: "torrents", filename: "add.torrent", contentType: "application/x-bittorrent", data: target.data } };
+    const { status, body } = await request(`${base}/api/v2/torrents/add`, opts);
     // R20: <5.2 answers 200 "Ok."/"Fails."; >=5.2 answers JSON counts, 200 (none pending) or 202 (pending).
     if (status !== 200 && status !== 202) return addFailed(`qbittorrent answered HTTP ${status}`);
     // R28: do not rely on qBittorrent's content-type; a text body that is a JSON object is JSON.
@@ -377,29 +398,30 @@ async function searchAdd(verb, args) {
       ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0
       : status === 200 && String(body).trim() === "Ok.";
     if (!ok) return addFailed("qbittorrent refused the torrent");
-    if (j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
-      qbtId = String(j.added_torrent_ids[0]).toLowerCase();
+    if (!target.hash && j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
+      target.hash = String(j.added_torrent_ids[0]).toLowerCase();
     }
   } catch (e) {
-    if (e.code === "E_NONLOOPBACK") {
-      process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
-      return 2;
-    }
     return addFailed(e.code === "E_UNREACHABLE" ? "qbittorrent unreachable" : "qbittorrent request failed");
   }
-  const hash = qbtId ?? hashOf(chosen, target);
-  process.stdout.write(json ? JSON.stringify({ added: true, hash }) + "\n" : `added ${hash}\n`);
-  return 0;
-}
-
-/** The torrent's hash for display (R15): infoHash if 40-hex, else btih of a magnet: URI, else `queued`. Never a URL. */
-function hashOf(result, target) {
-  if (/^[0-9a-f]{40}$/i.test(result.infoHash ?? "")) return result.infoHash.toLowerCase();
-  if (/^magnet:/i.test(target)) {
-    const m = /[?&]xt=urn:btih:([0-9a-z]{32,40})(?=&|$)/i.exec(target);
-    if (m) return /^[0-9a-f]{40}$/i.test(m[1]) ? m[1].toLowerCase() : m[1];
+  // "Ok." only means accepted for processing: confirm the torrent is listed before saying added.
+  const secs = values["qbittorrent.addConfirmSeconds"];
+  const deadline = Date.now() + secs * 1000;
+  for (;;) {
+    try {
+      const list = await qbtTorrents(base, target.hash ? { hashes: target.hash } : {});
+      const hit = target.hash ? list.find((t) => t.hash.toLowerCase() === target.hash) : list.find((t) => !before.has(t.hash));
+      if (hit) {
+        const hash = hit.hash.toLowerCase();
+        process.stdout.write(json ? JSON.stringify({ added: true, hash }) + "\n" : `added ${hash}\n`);
+        return 0;
+      }
+    } catch {
+      // a transient read failure is retried until the deadline
+    }
+    if (Date.now() >= deadline) return addFailed(`not in qBittorrent after ${secs}s`);
+    await new Promise((r) => setTimeout(r, 500));
   }
-  return "queued";
 }
 
 /** status and list: read qBittorrent, render. Failure to measure is one stdout line, exit 1. */

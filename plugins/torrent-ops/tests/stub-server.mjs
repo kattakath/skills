@@ -9,7 +9,8 @@ export function startStub(routes = {}) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const u = new URL(req.url, "http://stub");
-      const raw = Buffer.concat(chunks).toString("utf8");
+      const rawBuf = Buffer.concat(chunks);
+      const raw = rawBuf.toString("utf8");
       const ct = req.headers["content-type"] || "";
       const form = /x-www-form-urlencoded/.test(ct) ? Object.fromEntries(new URLSearchParams(raw)) : undefined;
       const rec = {
@@ -19,12 +20,17 @@ export function startStub(routes = {}) {
         headers: req.headers,
         form,
         raw,
+        rawBuf,
       };
       requests.push(rec);
       const route = routes[`${req.method} ${u.pathname}`];
       let out = typeof route === "function" ? route(rec) : route;
       if (out === undefined) out = { status: 404, body: "not found" };
       const { status = 200, body = "", headers = {} } = out;
+      if (Buffer.isBuffer(body)) {
+        res.writeHead(status, { "content-type": "application/octet-stream", ...headers });
+        return res.end(body);
+      }
       const isObj = body !== null && typeof body === "object";
       res.writeHead(status, { "content-type": isObj ? "application/json" : "text/plain", ...headers });
       res.end(isObj ? JSON.stringify(body) : String(body));

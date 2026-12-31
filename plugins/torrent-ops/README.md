@@ -93,9 +93,17 @@ gone from qBittorrent, its files stay on disk until qbit_manage moves them.
 
 - Control characters and ANSI escapes are stripped from every field, so one torrent is one row.
 - The Prowlarr key is never printed, logged or put on argv, and is masked as `***` in errors.
-- Search output carries no magnet or download URL; `add` prints a hash or `queued`.
+- Search output carries no magnet or download URL. `add` prints `added <hash>` only once
+  qBittorrent lists the torrent (polled up to `qbittorrent.addConfirmSeconds`, default 15 s);
+  otherwise it exits 1 with `add failed: <reason>`, e.g. `not in qBittorrent after 15s`.
 - Every HTTP request goes to a loopback host; anything else exits 2 with `E_NONLOOPBACK`.
-  Indexer download URLs go to qBittorrent's `urls=` and are never fetched by the CLI.
+  `add` fetches the chosen result's Prowlarr download link itself, on loopback, and never hands
+  that link to qBittorrent: qBittorrent fetches `urls=` through its own proxy (on the stack, the
+  VPN's SOCKS5), where `127.0.0.1:9696` is unreachable and the add is dropped silently (1.0.0's
+  `added queued` with nothing listed). Per Prowlarr's `GetDownload`, a 301 to a `magnet:` is posted
+  as `urls=`, a `.torrent` body is uploaded as multipart `torrents`, and a 301 to the indexer's own
+  host (an indexer with **Redirect** on) is refused: `add failed: indexer redirect not loopback`.
+  A raw `magnet:` in the search result is posted as is.
 - **qbit_manage logs are never relayed.** They carry torrent titles. `policy dry-run` captures
   both streams of the run (qbit_manage 5.0.0 logs its summary to stderr), parses only the
   whitelisted `Total <label>: N` lines after the last `Finished Run` marker, and prints counts.
@@ -110,6 +118,7 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 |---|---|---|---|---|
 | `qbittorrent.url` | string | `"http://127.0.0.1:8080"` | `TORRENT_OPS_QBT_URL` | Base URL of the qBittorrent Web UI. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
 | `qbittorrent.ini` | string | `"~/.config/qBittorrent/qBittorrent.ini"` | `TORRENT_OPS_QBT_INI` | The qBittorrent ini the guard refuses to let an agent write (Write, Edit or a shell redirect); the plugin itself never reads it. |
+| `qbittorrent.addConfirmSeconds` | integer 1–120 | `15` | `TORRENT_OPS_ADD_CONFIRM_SECONDS` | How long `add` polls /api/v2/torrents/info for the new torrent before it exits 1 `add failed: not in qBittorrent after <n>s`. `added <hash>` is printed only once the torrent is listed. |
 | `prowlarr.url` | string | `"http://127.0.0.1:9696"` | `TORRENT_OPS_PROWLARR_URL` | Base URL of Prowlarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
 | `prowlarr.configPath` | string | `"~/.local/state/prowlarr/config.xml"` | `TORRENT_OPS_PROWLARR_CONFIG` | Prowlarr's config.xml, where the API key is read in-process. The key is never printed, logged or put on argv. |
 | `policy.path` | string | `""` | `TORRENT_OPS_POLICY` | Policy file (schema v1). Only ranking.sort and ranking.maxSizeBytes are read. Empty, missing or invalid = `add` without --pick exits 3 (UNAVAILABLE). |

@@ -17,8 +17,8 @@ const str = (v) => (typeof v === "string" && v !== "" ? v : undefined);
 /**
  * GET /api/v1/search?query=&type=search, normalised. Throws E_UNREACHABLE (timedOut: true after
  * `timeoutMs`, default 120 s) / E_NONLOOPBACK from the client, or E_UNMEASURED for a non-2xx status or a body that is not an array of objects.
- * magnetUrl and downloadUrl are Prowlarr proxy links that carry the apikey (R15): they are handed
- * to qBittorrent and never printed.
+ * magnetUrl and downloadUrl are Prowlarr proxy links that carry the apikey (R15): never printed,
+ * and never handed to qBittorrent (1.0.1): `add` resolves them on loopback in ./grab.mjs.
  * @returns {Promise<Array<{id:any,guid:string,title:string,size:number|undefined,seeders:number,protocol?:string,indexer:string,infoHash?:string,magnetUrl?:string,downloadUrl?:string}>>}
  */
 export async function prowlarrSearch(base, key, query, { timeoutMs = SEARCH_TIMEOUT_MS } = {}) {

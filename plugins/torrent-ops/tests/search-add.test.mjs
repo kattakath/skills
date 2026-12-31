@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { rank } from "../lib/rank.mjs";
 import { prowlarrSearch } from "../lib/prowlarr.mjs";
 import { failureWord } from "../lib/http.mjs";
+import { btihOf, infoHashOf } from "../lib/grab.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, "..", "scripts", "torrent-ops");
@@ -49,7 +50,12 @@ function run(args, extra = {}) {
   );
 }
 
-const PROXY = (n) => `http://127.0.0.1:9696/1/download?apikey=${KEY}&link=${n}`;
+// Prowlarr rewrites every link to its own loopback proxy (R15). In tests the proxy is the stub
+// itself: PROXY_BASE is swapped for the stub's URL when the search route answers, so no case ever
+// dials a live Prowlarr on 127.0.0.1:9696.
+const PROXY_BASE = "http://prowlarr.invalid";
+const PROXY = (n) => `${PROXY_BASE}/1/download?apikey=${KEY}&link=${n}`;
+const HASH_5 = "5".repeat(40);
 const RESULTS = [
   { guid: "g1", id: 1, title: "Low seeds", size: 2 * GB, seeders: 10, protocol: "torrent", indexer: "idxA", infoHash: HASH_A, magnetUrl: PROXY("one"), downloadUrl: PROXY("one") },
   { guid: "g2", id: 2, title: "Top seeds", size: 3 * GB, seeders: 99, protocol: "torrent", indexer: "idxB", magnetUrl: `magnet:?xt=urn:btih:${HASH_B}&apikey=${KEY}` },
@@ -58,17 +64,61 @@ const RESULTS = [
   { guid: "g5", id: 5, title: "Oversize", size: 50 * GB, seeders: 300, protocol: "torrent", indexer: "idxE", magnetUrl: PROXY("five") },
   { guid: "g6", id: 6, title: "Usenet", size: GB, seeders: 200, protocol: "usenet", indexer: "idxF", downloadUrl: PROXY("six") },
 ];
+// Prowlarr's GetDownload for a magnet release: 301 to the magnet (NewznabController.cs).
+const LINK_HASH = { one: HASH_A, five: HASH_5 };
+const magnetRedirect = (rec) => {
+  const h = LINK_HASH[rec.query.link];
+  return h ? { status: 301, headers: { location: `magnet:?xt=urn:btih:${h}&tr=udp%3A%2F%2Ft.example%3A1` } } : { status: 404 };
+};
+
+// A real-shaped .torrent with non-UTF-8 bytes in `pieces`, so a UTF-8 round trip would corrupt it.
+const PIECES = Buffer.from([0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0xa0, 0xa1, 0xf0, 0x28, 0x8c, 0xbc, 0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]);
+const INFO = Buffer.concat([Buffer.from("d6:lengthi1024e4:name5:a.bin12:piece lengthi16384e6:pieces20:"), PIECES, Buffer.from("e")]);
+const TORRENT = Buffer.concat([Buffer.from("d8:announce19:udp://t.example:1/a4:info"), INFO, Buffer.from("e")]);
+const TORRENT_HASH = createHash("sha1").update(INFO).digest("hex");
+
+// A stateful qBittorrent: an accepted add shows up in /torrents/info unless `drop` (the live bug:
+// "Ok." answered, torrent never listed). The listed hash is the magnet's btih or the uploaded
+// torrent's infohash, else `fallbackHash`.
+function qbtRoutes({ add, drop, fallbackHash, preexisting = [] }) {
+  const listed = preexisting.map((hash) => ({ hash, name: "x", state: "stalledUP", size: 1, ratio: 0, added_on: 1 }));
+  return {
+    "POST /api/v2/torrents/add": (rec) => {
+      if (!drop) {
+        let hash;
+        if (rec.form?.urls) hash = btihOf(rec.form.urls);
+        else {
+          const at = rec.rawBuf.indexOf("\r\n\r\n");
+          if (at >= 0) hash = infoHashOf(rec.rawBuf.subarray(at + 4));
+        }
+        hash = hash ?? fallbackHash;
+        if (hash) listed.push({ hash, name: "new", state: "metaDL", size: 0, ratio: 0, added_on: 2 });
+      }
+      return add;
+    },
+    "GET /api/v2/torrents/info": (rec) => ({
+      body: rec.query.hashes ? listed.filter((t) => rec.query.hashes.split("|").includes(t.hash)) : listed,
+    }),
+  };
+}
 
 async function withStack(opts, fn) {
-  const { results = RESULTS, add = { body: "Ok." }, search } = opts;
-  const prow = await startStub({ "GET /api/v1/search": search ?? { body: results } });
-  const qbt = await startStub({ "POST /api/v2/torrents/add": add });
+  const { results = RESULTS, add = { body: "Ok." }, search, download = magnetRedirect, drop = false, fallbackHash, preexisting } = opts;
+  let prow;
+  const withBase = (rs) => JSON.parse(JSON.stringify(rs).split(PROXY_BASE).join(prow.url));
+  prow = await startStub({
+    "GET /api/v1/search": search ?? (() => ({ body: withBase(results) })),
+    "GET /1/download": download,
+    "GET /2/download": download,
+  });
+  const qbt = await startStub(qbtRoutes({ add, drop, fallbackHash, preexisting }));
   try {
     const env = {
       TORRENT_OPS_PROWLARR_URL: prow.url,
       TORRENT_OPS_PROWLARR_CONFIG: configXml(),
       TORRENT_OPS_QBT_URL: qbt.url,
       TORRENT_OPS_POLICY: fx("policy.valid.json"),
+      TORRENT_OPS_ADD_CONFIRM_SECONDS: "1",
       ...(opts.env ?? {}),
     };
     return await fn({ prow, qbt, env });
@@ -218,23 +268,146 @@ test("add: valid policy posts the top magnet exactly once and prints its hash", 
     assert.doesNotMatch(r.stdout, /magnet|http/i);
   }));
 
-test("add --pick <id> posts that result and prints its infoHash (R15, R27)", () =>
-  withStack({}, async ({ qbt, env }) => {
+test("add --pick <id>: fetches the Prowlarr link, posts the magnet it redirects to, never the proxy link (1.0.1)", () =>
+  withStack({}, async ({ qbt, prow, env }) => {
     const r = await run(["add", "q", "--pick", ID_A.toUpperCase()], env);
     assert.equal(r.status, 0, r.stderr);
+    const dl = prow.requests.filter((q) => q.path === "/1/download");
+    assert.equal(dl.length, 1);
+    assert.equal(dl[0].query.link, "one");
     const p = posts(qbt);
     assert.equal(p.length, 1);
-    assert.equal(p[0].form.urls, PROXY("one"));
-    assert.match(r.stdout, new RegExp(HASH_A));
+    assert.match(p[0].form.urls, new RegExp(`^magnet:\\?xt=urn:btih:${HASH_A}&`));
+    assert.doesNotMatch(p[0].form.urls, /download|apikey/);
+    assert.equal(r.stdout, `added ${HASH_A}\n`);
   }));
 
 test("add --pick works without a policy (non-fleet); ranks with no size cap", () =>
   withStack({ env: { TORRENT_OPS_POLICY: "" } }, async ({ qbt, env }) => {
     const r = await run(["add", "q", "--pick", ID_G5], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(posts(qbt)[0].form.urls, PROXY("five"));
-    assert.match(r.stdout, /queued/);
+    assert.match(posts(qbt)[0].form.urls, new RegExp(HASH_5));
+    assert.equal(r.stdout, `added ${HASH_5}\n`);
   }));
+
+test("add: a .torrent body is uploaded byte-for-byte as multipart `torrents`; prints its infohash", () =>
+  withStack(
+    { download: () => ({ body: TORRENT, headers: { "content-type": "application/x-bittorrent" } }) },
+    async ({ qbt, env }) => {
+      const r = await run(["add", "q", "--pick", ID_A], env);
+      assert.equal(r.status, 0, r.stderr);
+      const p = posts(qbt);
+      assert.equal(p.length, 1);
+      assert.equal(p[0].form, undefined);
+      assert.match(p[0].headers["content-type"], /^multipart\/form-data; boundary=/);
+      assert.match(p[0].raw, /name="torrents"; filename="add\.torrent"/);
+      assert.ok(p[0].rawBuf.includes(TORRENT), "uploaded bytes differ from the .torrent");
+      assert.equal(r.stdout, `added ${TORRENT_HASH}\n`);
+    },
+  ));
+
+test("add: a bencoded body without the x-bittorrent type is still a torrent", () =>
+  withStack({ download: () => ({ body: TORRENT }) }, async ({ env }) => {
+    const r = await run(["add", "q", "--pick", ID_A], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `added ${TORRENT_HASH}\n`);
+  }));
+
+test("add: an off-loopback redirect (indexer Redirect on) is refused, 0 posts, key never printed", () =>
+  withStack(
+    { download: () => ({ status: 301, headers: { location: `https://tracker.example/get.torrent?apikey=${KEY}` } }) },
+    async ({ qbt, env }) => {
+      const r = await run(["add", "q", "--pick", ID_A], env);
+      assert.equal(r.status, 1);
+      assert.equal(r.stdout, "add failed: indexer redirect not loopback\n");
+      assert.equal(posts(qbt).length, 0);
+    },
+  ));
+
+test("add: a loopback redirect is followed to the magnet", () =>
+  withStack(
+    {
+      download: (rec) =>
+        rec.path === "/1/download"
+          ? { status: 302, headers: { location: `/2/download?apikey=${KEY}&link=one` } }
+          : magnetRedirect(rec),
+    },
+    async ({ qbt, prow, env }) => {
+      const r = await run(["add", "q", "--pick", ID_A], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(prow.requests.filter((q) => q.path === "/2/download").length, 1);
+      assert.match(posts(qbt)[0].form.urls, new RegExp(HASH_A));
+    },
+  ));
+
+test("add: a Prowlarr download error (429, XML body) prints the status only, 0 posts", () =>
+  withStack({ download: () => ({ status: 429, body: `<error code="429" description="limit for ${KEY}"/>` }) }, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_A], env);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "add failed: prowlarr download answered HTTP 429\n");
+    assert.equal(posts(qbt).length, 0);
+  }));
+
+test("add: a 200 that is neither a torrent nor a magnet fails, 0 posts", () =>
+  withStack({ download: () => ({ body: "<html>login</html>" }) }, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_A], env);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "add failed: prowlarr download returned no torrent\n");
+    assert.equal(posts(qbt).length, 0);
+  }));
+
+test("add: a non-loopback indexer link is refused before any fetch", () =>
+  withStack({ results: [{ ...RESULTS[0], magnetUrl: `http://indexer.example/dl?apikey=${KEY}`, downloadUrl: undefined }] }, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_A], env);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "add failed: indexer link not loopback\n");
+    assert.equal(posts(qbt).length, 0);
+  }));
+
+test("add: qBittorrent answers Ok. but drops the torrent: exit 1 after the confirm window, never `added` (1.0.1)", () =>
+  withStack({ drop: true }, async ({ qbt, env }) => {
+    const t0 = Date.now();
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "add failed: not in qBittorrent after 1s\n");
+    assert.doesNotMatch(r.stdout, /added|queued/);
+    assert.equal(posts(qbt).length, 1);
+    assert.ok(Date.now() - t0 >= 1000, "gave up before the confirm window");
+    const polls = qbt.requests.filter((q) => q.path === "/api/v2/torrents/info");
+    assert.ok(polls.length >= 2, `polled ${polls.length} time(s)`);
+    assert.equal(polls[0].query.hashes, HASH_B);
+  }));
+
+test("add: no hash knowable (magnet without btih): success is a torrent new since the pre-add snapshot", () =>
+  withStack(
+    {
+      results: [{ ...RESULTS[1], magnetUrl: "magnet:?dn=nohash" }],
+      fallbackHash: "e".repeat(40),
+      preexisting: ["f".repeat(40)],
+    },
+    async ({ qbt, env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `added ${"e".repeat(40)}\n`);
+      const info = qbt.requests.filter((q) => q.path === "/api/v2/torrents/info");
+      assert.ok(info[0].query.hashes === undefined);
+      assert.ok(qbt.requests.indexOf(info[0]) < qbt.requests.indexOf(posts(qbt)[0]), "snapshot was not taken before the post");
+    },
+  ));
+
+test("btihOf: hex is lowercased, base32 converts to hex, junk is undefined", () => {
+  assert.equal(btihOf(`magnet:?xt=urn:btih:${"A".repeat(40)}`), "a".repeat(40));
+  // base32 of 20 zero bytes is 32 'A's; of 20 0xff bytes is 32 '7's
+  assert.equal(btihOf(`magnet:?xt=urn:btih:${"A".repeat(32)}&dn=x`), "0".repeat(40));
+  assert.equal(btihOf(`magnet:?xt=urn:btih:${"7".repeat(32)}`), "f".repeat(40));
+  assert.equal(btihOf("magnet:?dn=x"), undefined);
+});
+
+test("infoHashOf: sha1 of the bencoded info dict; malformed input is undefined", () => {
+  assert.equal(infoHashOf(TORRENT), TORRENT_HASH);
+  assert.equal(infoHashOf(Buffer.from("d4:infod")), undefined);
+  assert.equal(infoHashOf(Buffer.from("not bencode")), undefined);
+});
 
 test("add --pick with an unknown id exits 2 with 0 posts", () =>
   withStack({}, async ({ qbt, env }) => {
@@ -318,12 +491,28 @@ test("add: qBittorrent 415 and unreachable exit 1 add failed", async () => {
   });
 });
 
-test("add: qBittorrent >=5.2 JSON, 200 success prints added_torrent_ids[0] (R20)", () =>
-  withStack({ add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["c".repeat(40)] } } }, async ({ env }) => {
+test("add: qBittorrent >=5.2 JSON, 200 success is confirmed by the magnet's btih (R20)", () =>
+  withStack({ add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: [HASH_B] } } }, async ({ env }) => {
     const r = await run(["add", "q"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, new RegExp(`added ${"c".repeat(40)}`));
+    assert.equal(r.stdout, `added ${HASH_B}\n`);
   }));
+
+test("add: with no hash of its own, qBittorrent's added_torrent_ids[0] is the poll key (R20)", () =>
+  withStack(
+    {
+      results: [{ ...RESULTS[1], magnetUrl: "magnet:?dn=nohash" }],
+      fallbackHash: "c".repeat(40),
+      add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["C".repeat(40)] } },
+    },
+    async ({ qbt, env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `added ${"c".repeat(40)}\n`);
+      const polls = qbt.requests.filter((q) => q.path === "/api/v2/torrents/info" && q.query.hashes);
+      assert.equal(polls[0].query.hashes, "c".repeat(40));
+    },
+  ));
 
 test("add: qBittorrent >=5.2 JSON, 202 pending is success; falls back to the btih", () =>
   withStack({ add: { status: 202, body: { success_count: 0, pending_count: 1, failure_count: 0, added_torrent_ids: [] } } }, async ({ env }) => {
@@ -370,10 +559,10 @@ test("search: a title with ANSI/newline cannot fake rows", () =>
   }));
 
 test("add: a text/plain body that parses as a JSON object is treated as JSON (R28)", () =>
-  withStack({ add: { body: JSON.stringify({ success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["d".repeat(40)] }) } }, async ({ env }) => {
+  withStack({ add: { body: JSON.stringify({ success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: [HASH_B] }) } }, async ({ env }) => {
     const r = await run(["add", "q"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, new RegExp(`added ${"d".repeat(40)}`));
+    assert.equal(r.stdout, `added ${HASH_B}\n`);
   }));
 
 test("prowlarrSearch: a slow answer past the injected timeout throws a timed-out E_UNREACHABLE (R28)", async () => {

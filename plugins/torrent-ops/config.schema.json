@@ -22,6 +22,14 @@
           "default": "~/.config/qBittorrent/qBittorrent.ini",
           "description": "The qBittorrent ini the guard refuses to let an agent write (Write, Edit or a shell redirect); the plugin itself never reads it.",
           "x-env": "TORRENT_OPS_QBT_INI"
+        },
+        "addConfirmSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 15,
+          "description": "How long `add` polls /api/v2/torrents/info for the new torrent before it exits 1 `add failed: not in qBittorrent after <n>s`. `added <hash>` is printed only once the torrent is listed.",
+          "x-env": "TORRENT_OPS_ADD_CONFIRM_SECONDS"
         }
       }
     },

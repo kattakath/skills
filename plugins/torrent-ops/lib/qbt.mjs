@@ -8,13 +8,14 @@ function unmeasured(reason) {
 }
 
 /**
- * Torrents from /api/v2/torrents/info, normalised (R17).
+ * Torrents from /api/v2/torrents/info, normalised (R17); `hashes` narrows the list server-side.
  * Throws E_UNREACHABLE / E_NONLOOPBACK from the client, or E_UNMEASURED for any non-2xx status
  * or a body that is not an array of objects. Callers must never print a table after a throw.
  * @returns {Promise<Array<{hash:string,name:string,state:string,size:number,ratio:number,addedOn:number,tags:string[]}>>}
  */
-export async function qbtTorrents(base) {
-  const { status, body } = await request(`${base.replace(/\/+$/, "")}/api/v2/torrents/info`);
+export async function qbtTorrents(base, { hashes } = {}) {
+  const q = hashes ? `?hashes=${encodeURIComponent(hashes)}` : "";
+  const { status, body } = await request(`${base.replace(/\/+$/, "")}/api/v2/torrents/info${q}`);
   if (status < 200 || status > 299) throw unmeasured(`HTTP ${status}`);
   if (!Array.isArray(body) || body.some((t) => t === null || typeof t !== "object" || Array.isArray(t)))
     throw unmeasured("unexpected response shape");
