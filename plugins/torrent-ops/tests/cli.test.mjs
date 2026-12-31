@@ -38,13 +38,6 @@ test("unknown verb: usage, exit 2", () => {
   assert.match(r.stderr, /unknown verb 'frobnicate'/);
 });
 
-// TEMPORARY: pins the Task 1 stub for a verb not built yet; retarget it as verbs land.
-test("a not-yet-built verb says so and exits 1", () => {
-  const r = run(["policy"]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /policy: not implemented/);
-});
-
 test("expandHome expands ~/ only at the start, against HOME", async () => {
   const { expandHome } = await import("../lib/settings.mjs");
   assert.equal(expandHome("~/a/b", "/h"), "/h/a/b");

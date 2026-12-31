@@ -23,8 +23,8 @@ verbs:
   recheck     recheck torrents
   reannounce  reannounce torrents
   remove      remove torrents
-  policy      run the policy tooling (dry-run)
-  doctor      check the stack and this plugin's settings
+  policy      policy dry-run: counts only (the watcher runs the live policy)
+  doctor      check the stack (fleet torrent-stack-check); --leak runs torrent-leak-proof
 
 exit: 0 ok, 1 error or could not measure, 2 usage, 3 UNAVAILABLE
 `;
@@ -58,9 +58,146 @@ async function main(argv) {
     return readVerb(verb, rest.includes("--json"));
   }
   if (verb === "search" || verb === "add") return searchAdd(verb, rest);
-  if (ACTIONS[verb]) return actionVerb(verb, rest);
-  process.stderr.write(`torrent-ops: ${verb}: not implemented\n`);
-  return 1;
+  if (verb === "policy") return policyVerb(rest);
+  if (verb === "doctor") return doctorVerb(rest);
+  return actionVerb(verb, rest);
+}
+
+/** The policy runs qbit_manage can take minutes; a timeout is could not measure. */
+const POLICY_TIMEOUT_MS = 15 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 2 * 60 * 1000;
+
+/**
+ * policy dry-run [--json]: asks nix-config's torrent-policy-run (the one starter of qbit_manage;
+ * this plugin never runs qbit_manage and only ever passes --dry-run). Both streams are captured
+ * and never relayed (qbit_manage logs carry titles): only whitelisted counts are parsed (R22).
+ */
+async function policyVerb(args) {
+  if (args[0] !== "dry-run") return usage(`policy: needs the subcommand dry-run`);
+  const bad = args.slice(1).find((a) => a !== "--json");
+  if (bad !== undefined) return usage(`policy dry-run: unknown argument '${bad.slice(0, 40)}'`);
+  const json = args.includes("--json");
+  const { loadSettings } = await import("./settings.mjs");
+  const { which, runCapture, parseSummary } = await import("./fleet.mjs");
+  const { sanitize } = await import("./table.mjs");
+  const { existsSync, statSync } = await import("node:fs");
+  const { values } = loadSettings();
+
+  const tool = which("torrent-policy-run");
+  const file = values["policy.path"];
+  const isFile = (p) => {
+    try {
+      return existsSync(p) && statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (!tool || !file || !isFile(file)) {
+    const why = !tool ? "torrent-policy-run is not on PATH" : "the policy file (policy.path) does not exist";
+    process.stdout.write(`UNAVAILABLE: ${why}\n`);
+    return 3;
+  }
+
+  const r = runCapture(tool, ["--dry-run"], POLICY_TIMEOUT_MS);
+  const out = (s) => process.stdout.write(s);
+  const couldNot = (why) => {
+    out(`could not measure: policy dry-run ${why}\n`);
+    return 1;
+  };
+  if (r.timedOut) return couldNot("timed out");
+  if (r.failed || r.status === null) return couldNot("failed to run");
+  if (r.status === 78) {
+    const line = r.stderr.split("\n").map((l) => l.trim()).find((l) => l.startsWith("torrent-policy-run: refused:"));
+    out(`REFUSED\n${line ? sanitize(line).slice(0, 300) + "\n" : ""}`);
+    return 1;
+  }
+  if (r.status === 0 && r.stdout.trim() === "" && r.stderr.trim() === "torrent-policy-run: policy disabled; skipped") {
+    out("SKIPPED\n");
+    return 0;
+  }
+  if (r.status !== 0) return couldNot(`exited ${r.status}`);
+  const counts = parseSummary(`${r.stderr}\n${r.stdout}`);
+  if (!counts) return couldNot("printed no summary");
+  const result = { status: "DRY-RUN", ...counts };
+  out(json ? JSON.stringify(result) + "\n" : Object.entries(counts).map(([k, n]) => `${k} ${n}`).concat("DRY-RUN").join("\n") + "\n");
+  return 0;
+}
+
+/**
+ * doctor: relays nix-config's torrent-stack-check (E15 and friends, never re-implemented here);
+ * without it, UNAVAILABLE plus a reachability line per configured URL. doctor --leak runs
+ * torrent-leak-proof (interactive, needs sudo) with inherited stdio.
+ */
+async function doctorVerb(args) {
+  const bad = args.find((a) => a !== "--json" && a !== "--leak");
+  if (bad !== undefined) return usage(`doctor: unknown argument '${bad.slice(0, 40)}'`);
+  const json = args.includes("--json");
+  const { which, runCapture } = await import("./fleet.mjs");
+  const { sanitize, sanitizeDeep } = await import("./table.mjs");
+  const out = (s) => process.stdout.write(s);
+
+  if (args.includes("--leak")) {
+    if (json) return usage("doctor: --leak takes no --json");
+    const tool = which("torrent-leak-proof");
+    if (!tool) {
+      out("UNAVAILABLE: torrent-leak-proof is not on PATH\n");
+      return 3;
+    }
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(tool, [], { stdio: "inherit" });
+    return typeof r.status === "number" ? r.status : 1;
+  }
+
+  const check = which("torrent-stack-check");
+  if (check) {
+    const r = runCapture(check, ["--json"], CHECK_TIMEOUT_MS);
+    let doc = null;
+    try {
+      doc = JSON.parse(r.stdout);
+    } catch {
+      // handled below
+    }
+    const STATUSES = ["CLEAN", "FINDINGS", "VACUOUS"];
+    // Key on `status`, never the exit code: an uncaught exception exits 1, the same as FINDINGS.
+    if (r.timedOut || r.failed || !doc || typeof doc !== "object" || !STATUSES.includes(doc.status)) {
+      out(`could not measure: torrent-stack-check ${r.timedOut ? "timed out" : "gave no usable status"}\n`);
+      return 1;
+    }
+    const findings = (Array.isArray(doc.findings) ? doc.findings : []).map((f) => ({
+      class: sanitize(f?.class),
+      detail: sanitize(f?.detail),
+    }));
+    const vacuous = (Array.isArray(doc.vacuous) ? doc.vacuous : []).map((v) => sanitize(v));
+    if (json) out(JSON.stringify(sanitizeDeep({ status: doc.status, findings, vacuous })) + "\n");
+    else {
+      const lines = [doc.status, ...findings.map((f) => `${f.class} ${f.detail}`.trim()), ...vacuous];
+      out(lines.join("\n") + "\n");
+    }
+    return doc.status === "CLEAN" ? 0 : 1;
+  }
+
+  // No fleet check: report what this plugin can see on its own.
+  const { loadSettings } = await import("./settings.mjs");
+  const { request } = await import("./http.mjs");
+  const { values, errors } = loadSettings();
+  const probe = async (name, base, path) => {
+    try {
+      await request(`${base.replace(/\/+$/, "")}${path}`);
+      return `${name} reachable`;
+    } catch (e) {
+      return e.code === "E_NONLOOPBACK" ? `${name} refused (non-loopback)` : `${name} unreachable`;
+    }
+  };
+  const lines = [
+    "UNAVAILABLE",
+    await probe("qbittorrent", values["qbittorrent.url"], "/api/v2/app/version"),
+    await probe("prowlarr", values["prowlarr.url"], "/ping"),
+    ...errors.map((e) => `settings: ${sanitize(e)}`),
+  ];
+  if (json) {
+    out(JSON.stringify({ status: "UNAVAILABLE", lines: lines.slice(1) }) + "\n");
+  } else out(lines.join("\n") + "\n");
+  return 3;
 }
 
 /**
