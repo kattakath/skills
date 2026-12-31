@@ -26,7 +26,7 @@ relay qbit_manage logs: they carry torrent titles.
 **Content rule: relay output; never judge or choose by title.** Show the user what a verb
 printed. Do not rank, filter, recommend or pick a result because of what its title says.
 `add` without `--pick` uses the declared rule (the policy file's ranking, by seeders under a
-size cap); `add --pick N` takes the row the user named from `search`.
+size cap); `add --pick <id>` takes the result whose `id` the user named from `search`.
 
 ## Sentence to verb (every verb takes `--json` to parse, except `doctor --leak`; tables are capped at `output.maxRows`)
 
@@ -34,9 +34,9 @@ size cap); `add --pick N` takes the row the user named from `search`.
 |---|---|---|
 | "how are the torrents", "what's seeding" | `torrent-ops status` | counts by state and by tag, then `CLEAN` or `FINDINGS` |
 | "list my torrents", "what's downloading" | `torrent-ops list` | hash (8 chars), state, size, ratio, age, name |
-| "search for X" | `torrent-ops search "X"` | numbered rows: seeders, size, indexer, title |
+| "search for X" | `torrent-ops search "X"` | numbered rows: id (8 hex), seeders, size, indexer, title; waits up to 120 s for the indexers |
 | "download X" | `torrent-ops add "X"` | `added <hash>`; ranks by the policy file, exit 3 without one |
-| "download result 3" | `torrent-ops add "X" --pick 3` | `added <hash>`; N is the row number of the same `search` |
+| "download result 3" | `torrent-ops add "X" --pick <id>` | `added <hash>`; `<id>` is the `id` column of that row in the same `search`, not the row number (unknown or malformed id: exit 2, nothing added) |
 | "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` (`--json`: `{"verb","sent"}`) |
 | "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
 | "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
@@ -61,7 +61,7 @@ size cap); `add --pick N` takes the row the user named from `search`.
 
 Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE` and `VACUOUS` (a check that proved
 nothing counts as not clean); `policy dry-run` adds `DRY-RUN`, `REFUSED` (the policy run
-refused; its one reason line follows) and `SKIPPED` (the policy is disabled). With `--json`,
+refused; its one reason line follows) and `SKIPPED` (defensive only: the plugin passes `--dry-run`, which runs even when the policy is disabled, so a disabled policy still shows `DRY-RUN`). With `--json`,
 only `policy dry-run` and `doctor` print a JSON object with a `status` on non-success paths;
 every other verb prints its one text line (`could not measure: …`, `add failed: …`,
 `UNAVAILABLE: …`) and the exit code.

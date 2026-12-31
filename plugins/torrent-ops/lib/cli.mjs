@@ -17,7 +17,7 @@ verbs:
   status      one-line health of the stack: counts by state, findings
   list        torrents, capped at output.maxRows
   search      query Prowlarr
-  add         add a torrent (by --pick, or ranked by the policy file)
+  add         add a torrent (--pick <id> from search, or top-ranked under the policy)
   pause       pause torrents
   resume      resume torrents
   recheck     recheck torrents
@@ -209,7 +209,7 @@ async function doctorVerb(args) {
  */
 async function measureFail(e, service, key) {
   const { sanitize: clean } = await import("./table.mjs");
-  const { mask } = await import("./http.mjs");
+  const { mask, failureWord } = await import("./http.mjs");
   const sanitize = (t) => clean(mask(t, key));
   if (e.code === "E_NONLOOPBACK") {
     process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
@@ -217,7 +217,7 @@ async function measureFail(e, service, key) {
   }
   const coded = e.code === "E_UNREACHABLE" || e.code === "E_UNMEASURED";
   if (!coded) process.stderr.write(`torrent-ops: ${sanitize(e?.message ?? e)}\n`);
-  const why = e.code === "E_UNREACHABLE" ? "unreachable" : e.code === "E_UNMEASURED" ? sanitize(e.message) : "failed";
+  const why = e.code === "E_UNREACHABLE" ? failureWord(e) : e.code === "E_UNMEASURED" ? sanitize(e.message) : "failed";
   process.stdout.write(`could not measure: ${service} ${why}\n`);
   return 1;
 }
@@ -273,7 +273,7 @@ async function actionVerb(verb, rawArgs) {
   return 0;
 }
 
-/** search "<query>" and add "<query>" [--pick N]: Prowlarr, rank, then (add) qBittorrent. */
+/** search "<query>" and add "<query>" [--pick <id>]: Prowlarr, rank, then (add) qBittorrent. */
 async function searchAdd(verb, args) {
   let json = false;
   let pick;
@@ -283,8 +283,8 @@ async function searchAdd(verb, args) {
     if (a === "--json") json = true;
     else if (a === "--pick" && verb === "add") {
       const v = args[++i] ?? "";
-      if (!/^[1-9][0-9]*$/.test(v)) return usage(`${verb}: --pick needs a positive integer`);
-      pick = Number(v);
+      if (!/^[0-9a-f]{8}$/i.test(v)) return usage(`${verb}: --pick needs an 8-hex id from the search table`);
+      pick = v.toLowerCase();
     } else if (a.startsWith("-") && a.length > 1) return usage(`${verb}: unknown argument '${a}'`);
     else words.push(a);
   }
@@ -295,7 +295,7 @@ async function searchAdd(verb, args) {
   const { readProwlarrKey } = await import("./prowlarr-key.mjs");
   const { readRanking } = await import("./policy.mjs");
   const { prowlarrSearch } = await import("./prowlarr.mjs");
-  const { rank, link } = await import("./rank.mjs");
+  const { rank, link, idOf } = await import("./rank.mjs");
   const { request } = await import("./http.mjs");
   const { renderTable, sanitize, sanitizeDeep, humanSize } = await import("./table.mjs");
   const { values } = loadSettings();
@@ -333,12 +333,12 @@ async function searchAdd(verb, args) {
       return 0;
     }
     // Rows carry no URL and no guid (R6): only what a person needs to pick.
-    const rows = ranked.map((r, i) => ({ n: i + 1, seeders: r.seeders, size: r.size, indexer: r.indexer, title: r.title }));
+    const rows = ranked.map((r, i) => ({ n: i + 1, id: idOf(r), seeders: r.seeders, size: r.size, indexer: r.indexer, title: r.title }));
     if (json) {
       process.stdout.write(JSON.stringify(sanitizeDeep({ total: rows.length, results: rows.slice(0, max) })) + "\n");
       return 0;
     }
-    const cols = [["n", "#"], ["seeders", "SEEDERS"], ["size", "SIZE"], ["indexer", "INDEXER"], ["title", "TITLE"]];
+    const cols = [["n", "#"], ["id", "ID"], ["seeders", "SEEDERS"], ["size", "SIZE"], ["indexer", "INDEXER"], ["title", "TITLE"]];
     const shown = rows.map((r) => ({ ...r, size: humanSize(r.size) }));
     process.stdout.write(renderTable(shown, cols.map(([k, title]) => ({ key: k, title })), max));
     return 0;
@@ -349,8 +349,9 @@ async function searchAdd(verb, args) {
     process.stdout.write("no eligible result\n");
     return 1;
   }
-  const chosen = ranked[(pick ?? 1) - 1];
-  if (!chosen) return usage(`add: --pick ${pick} is out of range (1..${ranked.length})`);
+  // --pick <id> picks from the FRESH ranking by id, so a re-rank cannot move the row (R27).
+  const chosen = pick === undefined ? ranked[0] : ranked.find((r) => idOf(r) === pick);
+  if (!chosen) return usage(`add: no eligible result has id ${pick}`);
   const target = link(chosen);
   const addFailed = (why) => {
     process.stdout.write(`add failed: ${why}\n`);
@@ -362,7 +363,16 @@ async function searchAdd(verb, args) {
     const { status, body } = await request(`${base}/api/v2/torrents/add`, { method: "POST", form: { urls: target } });
     // R20: <5.2 answers 200 "Ok."/"Fails."; >=5.2 answers JSON counts, 200 (none pending) or 202 (pending).
     if (status !== 200 && status !== 202) return addFailed(`qbittorrent answered HTTP ${status}`);
-    const j = body !== null && typeof body === "object" && !Array.isArray(body) ? body : null;
+    // R28: do not rely on qBittorrent's content-type; a text body that is a JSON object is JSON.
+    let parsed = body;
+    if (typeof body === "string") {
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        parsed = body;
+      }
+    }
+    const j = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
     const ok = j
       ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0
       : status === 200 && String(body).trim() === "Ok.";

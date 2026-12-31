@@ -24,8 +24,8 @@ prefix that matches exactly one torrent. Titles appear only in `search` and `lis
 |---|---|
 | `status` | counts by state and by tag (`issue`, `unregistered`), then `CLEAN` or `FINDINGS` |
 | `list` | hash, state, size, ratio, age, name; newest first, capped at `output.maxRows` |
-| `search "<query>"` | Prowlarr results, ranked, numbered; no URL is printed |
-| `add "<query>" [--pick N]` | adds the top-ranked result, or row N of the same `search`; without `--pick` it needs a valid policy file (exit 3 otherwise) |
+| `search "<query>"` | Prowlarr results, ranked, numbered, each with an 8-hex `id`; no URL is printed. Waits up to 120 s for the indexers (`could not measure: prowlarr timed out` after that) |
+| `add "<query>" [--pick <id>]` | adds the top-ranked result, or the fresh result whose `id` (from `search`) matches; an unknown or malformed id exits 2 with nothing posted. Without `--pick` it needs a valid policy file (exit 3 otherwise) |
 | `pause`, `resume`, `recheck`, `reannounce <hash>...` | one action on those torrents; prints `<verb> sent N` |
 | `remove <hash>...` | drops the torrents and keeps their files (see Undo); the guard asks the human |
 | `policy dry-run` | runs nix-config's `torrent-policy-run --dry-run` and prints counts only |
@@ -33,13 +33,17 @@ prefix that matches exactly one torrent. Titles appear only in `search` and `lis
 
 **Content rule:** an agent relays output and never judges or chooses by title. `add` without
 `--pick` uses the declared ranking (policy file: sort by seeders under `maxSizeBytes`).
+`--pick <id>` re-searches and selects by `id` (the first 8 hex of the infoHash, else of
+`sha1(guid)`), not by row number, so a re-rank between `search` and `add` cannot move the
+choice. The `maxSizeBytes` cap still applies when the policy is valid, so an over-cap id exits 2.
+If two results share an infoHash they share an id; the better-ranked one is added.
 
 ## Requirements
 
 - **Node 22+**, no npm dependencies. A version manager's older `node` first on PATH makes the
   CLI exit 1 with `needs Node >= 22`; set `TORRENT_OPS_NODE` to pin one.
 - **qBittorrent** with its Web UI on loopback and `LocalHostAuth` off (there is no login
-  flow; a 403 is `could not measure`). Measured: qBittorrent 5.2 and later answers `add` with
+  flow; a 403 is `could not measure`). Per the qBittorrent WebAPI changelog (2.14.0), qBittorrent 5.2 and later answers `add` with
   JSON counts and HTTP 200, 202 (pending) or 409 (all failed); older versions answer
   `Ok.` / `Fails.`. WebAPI 2.11 and later (qBittorrent 5.0+) uses `stop` / `start` where older
   versions use `pause` / `resume`; the CLI reads `/app/webapiVersion` and picks.
@@ -61,7 +65,9 @@ prefix that matches exactly one torrent. Titles appear only in `search` and `lis
 | 3 | `UNAVAILABLE`: a fleet-only or optional input is absent |
 
 Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE`, `VACUOUS` (a check that proved nothing is
-not clean), plus `DRY-RUN`, `REFUSED` and `SKIPPED` from `policy dry-run`.
+not clean), plus `DRY-RUN`, `REFUSED` and `SKIPPED` from `policy dry-run`. The plugin only ever passes
+`--dry-run`, which runs even when the policy is disabled, so a disabled policy still prints
+`DRY-RUN`; `SKIPPED` is defensive and appears only if the wrapper ever skips.
 
 With `--json`, only `policy dry-run` and `doctor` print a JSON object on non-success paths;
 every other verb prints its one text line and the exit code. The shapes:
@@ -103,11 +109,11 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 | Setting | Type | Default | Env | What it does |
 |---|---|---|---|---|
 | `qbittorrent.url` | string | `"http://127.0.0.1:8080"` | `TORRENT_OPS_QBT_URL` | Base URL of the qBittorrent Web UI. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
-| `qbittorrent.ini` | string | `"~/.config/qBittorrent/qBittorrent.ini"` | `TORRENT_OPS_QBT_INI` | qBittorrent.ini, which doctor reads to check the Web UI binding and authentication settings. |
+| `qbittorrent.ini` | string | `"~/.config/qBittorrent/qBittorrent.ini"` | `TORRENT_OPS_QBT_INI` | The qBittorrent ini the guard refuses to let an agent write (Write, Edit or a shell redirect); the plugin itself never reads it. |
 | `prowlarr.url` | string | `"http://127.0.0.1:9696"` | `TORRENT_OPS_PROWLARR_URL` | Base URL of Prowlarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
 | `prowlarr.configPath` | string | `"~/.local/state/prowlarr/config.xml"` | `TORRENT_OPS_PROWLARR_CONFIG` | Prowlarr's config.xml, where the API key is read in-process. The key is never printed, logged or put on argv. |
 | `policy.path` | string | `""` | `TORRENT_OPS_POLICY` | Policy file (schema v1). Only ranking.sort and ranking.maxSizeBytes are read. Empty, missing or invalid = `add` without --pick exits 3 (UNAVAILABLE). |
-| `output.maxRows` | integer 1–1000 | `20` | `TORRENT_OPS_MAX_ROWS` | Cap on table rows for status, list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected. |
+| `output.maxRows` | integer 1–1000 | `20` | `TORRENT_OPS_MAX_ROWS` | Cap on table rows for list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected. |
 <!-- settings:end -->
 
 - **One schema:** `config.schema.json` is the only place a knob, type, default or env name is
@@ -127,6 +133,9 @@ human before `torrent-ops remove`. Every other verb is allowed. Reasons never ec
 **Known over-block:** a line that feeds a shell on stdin (`… | sh`, `bash <<< …`, a heredoc
 into a shell) denies when any segment of that line holds a bare posture term or a configured
 `host:port`, because the script text cannot be seen. Run the pieces as separate commands.
+Single-quoted text is scanned too: backticks and `$(` inside single quotes count as
+substitutions, so a `git commit -m` whose text contains a backticked `curl localhost:8080`
+denies. Reword the message or put it in a file.
 
 ## Guard gaps
 
@@ -147,5 +156,9 @@ it cannot parse, and denies nesting deeper than 8 levels. It does not see:
   lines count) and `curl -K file`.
 - **MCP shell tools:** a shell or HTTP tool served over MCP. The hook matches only Bash,
   Write, Edit and MultiEdit.
+- **Remapped or aliased hosts:** curl `--resolve` and `--connect-to` (a different name routed
+  to loopback) and DNS names that resolve to loopback (`localtest.me`). The guard matches the
+  literal host; it does canonicalise numeric spellings (`0`, `2130706433`, `0x7f000001`,
+  `[0:0:0:0:0:0:0:1]`).
 - **Obfuscated or generated commands:** base64, `printf` escapes, variables that build the URL
   at run time (`x=127.0.0.1:8080; curl $x`), and `eval "$(echo …)"` running generated text.

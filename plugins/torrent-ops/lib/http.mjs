@@ -10,6 +10,11 @@ function fail(code, message) {
   return e;
 }
 
+/** The one word `could not measure: <service> <word>` uses for a failed request (R28). */
+export function failureWord(e) {
+  return e?.timedOut ? "timed out" : "unreachable";
+}
+
 export function assertLoopback(url) {
   let u;
   try {
@@ -26,7 +31,7 @@ export function assertLoopback(url) {
 }
 
 // Resolves {status, body} for ANY HTTP response (callers judge non-2xx);
-// rejects E_UNREACHABLE on connection failure or timeout.
+// rejects E_UNREACHABLE on connection failure or timeout (a timeout also carries timedOut: true).
 export function request(url, { method = "GET", form, headers = {}, timeoutMs = TIMEOUT_MS } = {}) {
   try {
     assertLoopback(url);
@@ -68,7 +73,11 @@ export function request(url, { method = "GET", form, headers = {}, timeoutMs = T
         });
       },
     );
-    req.setTimeout(timeoutMs, () => req.destroy(fail("E_UNREACHABLE", "request timed out")));
+    req.setTimeout(timeoutMs, () => {
+      const e = fail("E_UNREACHABLE", "request timed out");
+      e.timedOut = true;
+      req.destroy(e);
+    });
     req.on("error", (e) =>
       reject(e.code === "E_UNREACHABLE" ? e : fail("E_UNREACHABLE", `cannot reach ${u.host}`)),
     );

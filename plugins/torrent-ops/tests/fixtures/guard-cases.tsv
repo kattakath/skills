@@ -153,3 +153,7 @@ allow	smoke: ls	Bash	{"command":"ls -la"}
 allow	smoke: git status	Bash	{"command":"git status"}
 allow	smoke: npm test	Bash	{"command":"npm test"}
 allow	smoke: python -c	Bash	{"command":"python3 -c 'print(1)'"}
+deny	host: decimal 2130706433	Bash	{"command":"curl 2130706433:8080/api/v2/app/version"}
+deny	host: hex 0x7f000001	Bash	{"command":"curl http://0x7f000001:8080/api/v2/app/version"}
+deny	host: short 0	Bash	{"command":"curl http://0:8080/api/v2/app/version"}
+deny	host: expanded IPv6 loopback	Bash	{"command":"curl http://[0:0:0:0:0:0:0:1]:8080/api/v2/app/version"}

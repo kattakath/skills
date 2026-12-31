@@ -20,7 +20,7 @@
         "ini": {
           "type": "string",
           "default": "~/.config/qBittorrent/qBittorrent.ini",
-          "description": "qBittorrent.ini, which doctor reads to check the Web UI binding and authentication settings.",
+          "description": "The qBittorrent ini the guard refuses to let an agent write (Write, Edit or a shell redirect); the plugin itself never reads it.",
           "x-env": "TORRENT_OPS_QBT_INI"
         }
       }
@@ -67,7 +67,7 @@
           "minimum": 1,
           "maximum": 1000,
           "default": 20,
-          "description": "Cap on table rows for status, list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected.",
+          "description": "Cap on table rows for list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected.",
           "x-env": "TORRENT_OPS_MAX_ROWS"
         }
       }

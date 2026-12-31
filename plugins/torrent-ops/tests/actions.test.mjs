@@ -153,7 +153,7 @@ test("duplicate arguments collapse (case-insensitively)", () =>
   }));
 
 test("action non-2xx: exit 1, one failed line", () =>
-  withStub(routes("2.11.4", { "POST /api/v2/torrents/delete": { status: 403, body: "Forbidden" } }), async (s, env) => {
+  withStub(routes("2.11.4", { "POST /api/v2/torrents/delete": { status: 403, body: "Forbidden" } }), async (_s, env) => {
     const r = await run(["remove", H1], env);
     assert.equal(r.status, 1);
     assert.match(r.stdout, /remove failed/);

@@ -9,7 +9,11 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStub } from "./stub-server.mjs";
+import http from "node:http";
+import { createHash } from "node:crypto";
 import { rank } from "../lib/rank.mjs";
+import { prowlarrSearch } from "../lib/prowlarr.mjs";
+import { failureWord } from "../lib/http.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bin = join(here, "..", "scripts", "torrent-ops");
@@ -18,6 +22,9 @@ const KEY = "abc123";
 const GB = 1024 ** 3;
 const HASH_A = "a".repeat(40);
 const HASH_B = "b".repeat(40);
+const ID_A = "aaaaaaaa"; // g1 has infoHash HASH_A
+const ID_G2 = createHash("sha1").update("g2").digest("hex").slice(0, 8); // g2 has no infoHash
+const ID_G5 = createHash("sha1").update("g5").digest("hex").slice(0, 8);
 
 function tmp() {
   return mkdtempSync(join(tmpdir(), "to-sa-"));
@@ -92,14 +99,14 @@ test("rank: protocol absent is kept; non-torrent protocol is dropped", () => {
   assert.deepEqual(out.map((r) => r.guid), ["x"]);
 });
 
-test("search: numbered table in rank order, no URLs, key only in the header", () =>
+test("search: numbered table with an id column, rank order, no URLs, key only in the header", () =>
   withStack({}, async ({ prow, env }) => {
     const r = await run(["search", "some query"], env);
     assert.equal(r.status, 0, r.stderr);
     const lines = r.stdout.trim().split("\n");
-    assert.match(lines[0], /^#\s+SEEDERS\s+SIZE\s+INDEXER\s+TITLE$/);
-    assert.match(lines[1], /^1\s+99\s+3\.0G\s+idxB\s+Top seeds$/);
-    assert.match(lines[2], /^2\s+10\s+2\.0G\s+idxA\s+Low seeds$/);
+    assert.match(lines[0], /^#\s+ID\s+SEEDERS\s+SIZE\s+INDEXER\s+TITLE$/);
+    assert.match(lines[1], new RegExp(`^1\\s+${ID_G2}\\s+99\\s+3\\.0G\\s+idxB\\s+Top seeds$`));
+    assert.match(lines[2], new RegExp(`^2\\s+${ID_A}\\s+10\\s+2\\.0G\\s+idxA\\s+Low seeds$`));
     assert.equal(lines.length, 3);
     assert.doesNotMatch(r.stdout, /magnet|apikey|http/i);
     const req = prow.requests[0];
@@ -118,6 +125,8 @@ test("search --json: no magnetUrl/downloadUrl anywhere", () =>
     assert.equal(rows.length, 2);
     assert.equal(rows[0].n, 1);
     assert.equal(rows[0].title, "Top seeds");
+    assert.equal(rows[0].id, ID_G2);
+    assert.equal(rows[1].id, ID_A);
     assert.doesNotMatch(r.stdout, /magnet|download|apikey|http/i);
   }));
 
@@ -125,7 +134,7 @@ test("search: no policy configured still ranks (no size cap)", () =>
   withStack({ env: { TORRENT_OPS_POLICY: "" } }, async ({ env }) => {
     const r = await run(["search", "q"], env);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout.split("\n")[1], /^1\s+300\s+50\.0G\s+idxE\s+Oversize$/);
+    assert.match(r.stdout.split("\n")[1], new RegExp(`^1\\s+${ID_G5}\\s+300\\s+50\\.0G\\s+idxE\\s+Oversize$`));
   }));
 
 test("search: query with specials is percent-encoded in the URL", () =>
@@ -192,7 +201,7 @@ test("search: nothing eligible prints a one-line note, exit 0", () =>
   }));
 
 test("usage: search/add need exactly one query; bad --pick exits 2", async () => {
-  for (const args of [["search"], ["add"], ["search", "a", "b"], ["add", "a", "--pick"], ["add", "a", "--pick", "0"], ["add", "a", "--pick", "x"], ["add", "a", "--bogus"]]) {
+  for (const args of [["search"], ["add"], ["search", "a", "b"], ["add", "a", "--pick"], ["add", "a", "--pick", "0"], ["add", "a", "--pick", "1"], ["add", "a", "--pick", "x"], ["add", "a", "--pick", "abc"], ["add", "a", "--pick", "aaaaaaaaa"], ["add", "a", "--pick", "gggggggg"], ["add", "a", "--bogus"]]) {
     const r = await run(args);
     assert.equal(r.status, 2, args.join(" "));
   }
@@ -209,9 +218,9 @@ test("add: valid policy posts the top magnet exactly once and prints its hash", 
     assert.doesNotMatch(r.stdout, /magnet|http/i);
   }));
 
-test("add --pick 2 posts result 2 and prints its infoHash (R15)", () =>
+test("add --pick <id> posts that result and prints its infoHash (R15, R27)", () =>
   withStack({}, async ({ qbt, env }) => {
-    const r = await run(["add", "q", "--pick", "2"], env);
+    const r = await run(["add", "q", "--pick", ID_A.toUpperCase()], env);
     assert.equal(r.status, 0, r.stderr);
     const p = posts(qbt);
     assert.equal(p.length, 1);
@@ -221,17 +230,31 @@ test("add --pick 2 posts result 2 and prints its infoHash (R15)", () =>
 
 test("add --pick works without a policy (non-fleet); ranks with no size cap", () =>
   withStack({ env: { TORRENT_OPS_POLICY: "" } }, async ({ qbt, env }) => {
-    const r = await run(["add", "q", "--pick", "1"], env);
+    const r = await run(["add", "q", "--pick", ID_G5], env);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(posts(qbt)[0].form.urls, PROXY("five"));
     assert.match(r.stdout, /queued/);
   }));
 
-test("add --pick out of range exits 2 with 0 posts", () =>
+test("add --pick with an unknown id exits 2 with 0 posts", () =>
   withStack({}, async ({ qbt, env }) => {
-    const r = await run(["add", "q", "--pick", "3"], env);
+    const r = await run(["add", "q", "--pick", "deadbeef"], env);
     assert.equal(r.status, 2);
     assert.equal(posts(qbt).length, 0);
+  }));
+
+test("add --pick: the size cap still applies when the policy is valid (R19)", () =>
+  withStack({}, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_G5], env); // the 50G result is over the cap
+    assert.equal(r.status, 2);
+    assert.equal(posts(qbt).length, 0);
+  }));
+
+test("add --pick: the id survives a re-rank (seeders drift between search and add)", () =>
+  withStack({ results: RESULTS.map((r) => (r.guid === "g1" ? { ...r, seeders: 1000 } : r)) }, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_G2], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(posts(qbt)[0].form.urls, new RegExp(HASH_B));
   }));
 
 test("add without --pick and TORRENT_OPS_POLICY empty exits 3 UNAVAILABLE, 0 posts", () =>
@@ -345,3 +368,33 @@ test("search: a title with ANSI/newline cannot fake rows", () =>
     assert.equal(r.stdout.trim().split("\n").length, 2);
     assert.doesNotMatch(r.stdout, /\u001b/);
   }));
+
+test("add: a text/plain body that parses as a JSON object is treated as JSON (R28)", () =>
+  withStack({ add: { body: JSON.stringify({ success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["d".repeat(40)] }) } }, async ({ env }) => {
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`added ${"d".repeat(40)}`));
+  }));
+
+test("prowlarrSearch: a slow answer past the injected timeout throws a timed-out E_UNREACHABLE (R28)", async () => {
+  const server = http.createServer(() => {}); // accepts, never answers
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    await assert.rejects(prowlarrSearch(url, KEY, "q", { timeoutMs: 100 }), (e) => e.code === "E_UNREACHABLE" && e.timedOut === true);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("failureWord: a timeout reads timed out, a connection error reads unreachable (R28)", () => {
+  assert.equal(failureWord(Object.assign(new Error("x"), { code: "E_UNREACHABLE", timedOut: true })), "timed out");
+  assert.equal(failureWord(Object.assign(new Error("x"), { code: "E_UNREACHABLE" })), "unreachable");
+});
+
+test("search: a refused connection stays could not measure: prowlarr unreachable", async () => {
+  const r = await run(["search", "q"], { TORRENT_OPS_PROWLARR_URL: "http://127.0.0.1:1", TORRENT_OPS_PROWLARR_CONFIG: configXml() });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /could not measure: prowlarr unreachable/);
+});

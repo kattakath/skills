@@ -104,8 +104,20 @@ const DEPTH_REASON = `the command nests shells, evals or substitutions more than
 /** Per-scan facts a command passes up: a shell reading its script from stdin. */
 /** @typedef {{ stdinShell: boolean }} Info */
 
-/** @param {string} h */
-const normHost = (h) => h.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+/**
+ * Canonical host: the URL parser's own form, so decimal (2130706433), hex (0x7f000001), short (0)
+ * and expanded-IPv6 ([0:0:0:0:0:0:0:1]) spellings of loopback all reach isLoopback as the dotted
+ * or compressed form. A string the parser rejects falls back to lowercase.
+ * @param {string} h
+ */
+const normHost = (h) => {
+  const bare = h.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  try {
+    return new URL("http://" + h).hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  } catch {
+    return bare;
+  }
+};
 /** @param {string} h normalised host */
 const isLoopback = (h) => h === "localhost" || h === "localhost." || h === "::1" || h === "0.0.0.0" || /^127\./.test(h) || /^::ffff:(127\.|7f[0-9a-f]{2}:)/.test(h);
 
