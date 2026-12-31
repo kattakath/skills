@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "enabled": true,
+  "shareLimits": [],
+  "orphanMinAgeMinutes": 1440,
+  "ranking": { "sort": "age", "maxSizeBytes": -5 }
+}

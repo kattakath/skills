@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "enabled": true,
+  "shareLimits": [
+    { "name": "default", "maxRatio": 2.0, "maxSeedingMinutes": 10080 }
+  ],
+  "orphanMinAgeMinutes": 1440,
+  "ranking": { "sort": "seeders", "maxSizeBytes": 10737418240 }
+}

@@ -57,8 +57,141 @@ async function main(argv) {
     }
     return readVerb(verb, rest.includes("--json"));
   }
+  if (verb === "search" || verb === "add") return searchAdd(verb, rest);
   process.stderr.write(`torrent-ops: ${verb}: not implemented\n`);
   return 1;
+}
+
+/**
+ * Failure to reach or read a service, one place for every verb: E_NONLOOPBACK is a usage-class
+ * exit 2 on stderr; anything else is `could not measure` (exit 1, one stdout line).
+ */
+async function measureFail(e, service) {
+  const { sanitize } = await import("./table.mjs");
+  if (e.code === "E_NONLOOPBACK") {
+    process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
+    return 2;
+  }
+  const coded = e.code === "E_UNREACHABLE" || e.code === "E_UNMEASURED";
+  if (!coded) process.stderr.write(`torrent-ops: ${sanitize(e?.message ?? e)}\n`);
+  const why = e.code === "E_UNREACHABLE" ? "unreachable" : e.code === "E_UNMEASURED" ? sanitize(e.message) : "failed";
+  process.stdout.write(`could not measure: ${service} ${why}\n`);
+  return 1;
+}
+
+function usage(msg) {
+  process.stderr.write(`torrent-ops: ${msg}\n${USAGE}`);
+  return 2;
+}
+
+/** search "<query>" and add "<query>" [--pick N]: Prowlarr, rank, then (add) qBittorrent. */
+async function searchAdd(verb, args) {
+  let json = false;
+  let pick;
+  const words = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--json") json = true;
+    else if (a === "--pick" && verb === "add") {
+      const v = args[++i] ?? "";
+      if (!/^[1-9][0-9]*$/.test(v)) return usage(`${verb}: --pick needs a positive integer`);
+      pick = Number(v);
+    } else if (a.startsWith("-") && a.length > 1) return usage(`${verb}: unknown argument '${a}'`);
+    else words.push(a);
+  }
+  if (words.length !== 1 || words[0].trim() === "") return usage(`${verb}: needs exactly one "<query>"`);
+  const query = words[0];
+
+  const { loadSettings } = await import("./settings.mjs");
+  const { readProwlarrKey } = await import("./prowlarr-key.mjs");
+  const { readRanking } = await import("./policy.mjs");
+  const { prowlarrSearch } = await import("./prowlarr.mjs");
+  const { rank, link } = await import("./rank.mjs");
+  const { request } = await import("./http.mjs");
+  const { renderTable, sanitize, sanitizeDeep, humanSize } = await import("./table.mjs");
+  const { values } = loadSettings();
+
+  // search ranks with the policy cap when the file is valid, no cap otherwise. add without --pick
+  // needs a valid policy (exit 3); add --pick works without one (non-fleet).
+  let ranking = null;
+  try {
+    ranking = readRanking(values["policy.path"]);
+  } catch (e) {
+    if (verb === "add" && pick === undefined) {
+      process.stdout.write(`UNAVAILABLE: ${sanitize(e.message)}\n`);
+      return 3;
+    }
+  }
+
+  let key;
+  try {
+    key = readProwlarrKey(values["prowlarr.configPath"]);
+  } catch (e) {
+    process.stdout.write(`UNAVAILABLE: ${sanitize(e.message)}\n`);
+    return 3;
+  }
+  let ranked;
+  try {
+    ranked = rank(await prowlarrSearch(values["prowlarr.url"], key, query), ranking);
+  } catch (e) {
+    return measureFail(e, "prowlarr");
+  }
+
+  if (verb === "search") {
+    const max = values["output.maxRows"];
+    if (!ranked.length) {
+      process.stdout.write(json ? JSON.stringify({ total: 0, results: [] }) + "\n" : "no eligible result\n");
+      return 0;
+    }
+    // Rows carry no URL and no guid (R6): only what a person needs to pick.
+    const rows = ranked.map((r, i) => ({ n: i + 1, seeders: r.seeders, size: r.size, indexer: r.indexer, title: r.title }));
+    if (json) {
+      process.stdout.write(JSON.stringify(sanitizeDeep({ total: rows.length, results: rows.slice(0, max) })) + "\n");
+      return 0;
+    }
+    const cols = [["n", "#"], ["seeders", "SEEDERS"], ["size", "SIZE"], ["indexer", "INDEXER"], ["title", "TITLE"]];
+    const shown = rows.map((r) => ({ ...r, size: humanSize(r.size) }));
+    process.stdout.write(renderTable(shown, cols.map(([k, title]) => ({ key: k, title })), max));
+    return 0;
+  }
+
+  // add
+  if (!ranked.length) {
+    process.stdout.write("no eligible result\n");
+    return 1;
+  }
+  const chosen = ranked[(pick ?? 1) - 1];
+  if (!chosen) return usage(`add: --pick ${pick} is out of range (1..${ranked.length})`);
+  const target = link(chosen);
+  const addFailed = (why) => {
+    process.stdout.write(`add failed: ${why}\n`);
+    return 1;
+  };
+  try {
+    const base = values["qbittorrent.url"].replace(/\/+$/, "");
+    const { status, body } = await request(`${base}/api/v2/torrents/add`, { method: "POST", form: { urls: target } });
+    if (status !== 200) return addFailed(`qbittorrent answered HTTP ${status}`);
+    if (String(body).trim() !== "Ok.") return addFailed("qbittorrent refused the torrent");
+  } catch (e) {
+    if (e.code === "E_NONLOOPBACK") {
+      process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
+      return 2;
+    }
+    return addFailed(e.code === "E_UNREACHABLE" ? "qbittorrent unreachable" : "qbittorrent request failed");
+  }
+  const hash = hashOf(chosen, target);
+  process.stdout.write(json ? JSON.stringify({ added: true, hash }) + "\n" : `added ${hash}\n`);
+  return 0;
+}
+
+/** The torrent's hash for display (R15): infoHash if 40-hex, else btih of a magnet: URI, else `queued`. Never a URL. */
+function hashOf(result, target) {
+  if (/^[0-9a-f]{40}$/i.test(result.infoHash ?? "")) return result.infoHash.toLowerCase();
+  if (/^magnet:/i.test(target)) {
+    const m = /[?&]xt=urn:btih:([0-9a-z]{32,40})(?=&|$)/i.exec(target);
+    if (m) return /^[0-9a-f]{40}$/i.test(m[1]) ? m[1].toLowerCase() : m[1];
+  }
+  return "queued";
 }
 
 /** status and list: read qBittorrent, render. Failure to measure is one stdout line, exit 1. */
@@ -71,15 +204,7 @@ async function readVerb(verb, json) {
   try {
     torrents = await qbtTorrents(values["qbittorrent.url"]);
   } catch (e) {
-    if (e.code === "E_NONLOOPBACK") {
-      process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
-      return 2;
-    }
-    const coded = e.code === "E_UNREACHABLE" || e.code === "E_UNMEASURED";
-    if (!coded) process.stderr.write(`torrent-ops: ${sanitize(e?.message ?? e)}\n`);
-    const why = e.code === "E_UNREACHABLE" ? "unreachable" : e.code === "E_UNMEASURED" ? sanitize(e.message) : "failed";
-    process.stdout.write(`could not measure: qbittorrent ${why}\n`);
-    return 1;
+    return measureFail(e, "qbittorrent");
   }
   const print = (v) => process.stdout.write(JSON.stringify(sanitizeDeep(v)) + "\n");
 
