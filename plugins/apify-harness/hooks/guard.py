@@ -31,8 +31,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The ONE segmenter, shellseg.py, ships byte-identical in both harness plugins (validate's
-# `shared-code parity` step). Imported from this file's own directory; if it is missing the
+# The ONE segmenter, shellseg.py, ships byte-identical in both harness plugins, vendored from
+# kattakath/plugin-lib (skills' `plugin-lib-parity` check). Imported from this file's own directory; if it is missing the
 # guard FAILS CLOSED (exit 2), because a guard that crashes with exit 1 lets the tool call through.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:

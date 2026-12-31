@@ -5,8 +5,8 @@
  * bodies unwrapped. Stdlib only, no I/O: a pure function of the command text.
  *
  * ONE SOURCE, COPIES: byte-identical in opera-bookmarks/scripts/ and opera-pinboards/scripts/
- * (each plugin installs alone, so neither can require the other's file); the repo's
- * scripts/check-shared-code.py (validate's `shared-code parity` step) fails CI if they differ. Edit both, or neither. Outside this repo,
+ * (each plugin installs alone, so neither can require the other's file); kattakath/skills'
+ * `plugin-lib-parity` check (source: kattakath/plugin-lib) fails CI if they differ. Edit both, or neither. Outside this repo,
  * kattakath/nix-config's Bash guard requires this file from its pinned kattakath-skills input
  * (plugins/opera-bookmarks/scripts/shell-split.js), so a change here reaches it on its next
  * lock bump.

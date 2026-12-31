@@ -191,6 +191,13 @@ versioned model).
   seeing those paths (now `NIX_HOME_PATH_EXEMPT_USERS`, empty by default); canon-review's
   `inputs.sh` hardcoded its canon and report repos (now `CANON_REPO` / `CANON_REF` /
   `CANON_REPORT_REPO`, defaulting to today's values).
+- **Shared code is vendored from `kattakath/plugin-lib`, never edited here.** The files each
+  plugin carries are listed once in `flake.nix` (`VENDORED`); `checks.plugin-lib-parity`
+  fails on any drift from the locked rev. To change one, land it in plugin-lib, then
+  `nix flake update plugin-lib && nix run .#sync-plugin-lib` here (it copies the files and
+  patch-bumps each changed plugin). The weekly lock bump runs the same sync with
+  `--unattended`, which refuses a parser change (`shellseg.py`, `shell-split.js`) so a human
+  reviews it.
 - **Hook exit codes follow what the hook IS.** A hook that *blocks* (PreToolUse guard) exits
   `2` with the reason on stderr. A hook that *advises* — every PostToolUse lint — exits `0`
   and prints stdout JSON `{"hookSpecificOutput":{"hookEventName":"PostToolUse",

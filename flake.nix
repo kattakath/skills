@@ -6,10 +6,13 @@
 #   nix flake check       → treefmt + toolchain-complete + the generated-file drift checks
 #   nix run .#write-files → regenerate LICENSE, .envrc, .editorconfig, devcontainer.json,
 #                           .github/dependabot.yml
+#   nix run .#sync-plugin-lib → copy the files vendored from kattakath/plugin-lib (VENDORED
+#                           below) into each plugin and bump each changed plugin's patch version
 #
-# A lean flake on purpose: its only job is the generated files. The plugins' `.nix` assets are
-# TEMPLATES (validate.yml parses them, it cannot evaluate them), so the formatter must not
-# touch them — and anything under plugins/ ships to every install through `stable`.
+# A lean flake on purpose: its jobs are the generated files and the plugin-lib vendoring. The
+# plugins' `.nix` assets are TEMPLATES (validate.yml parses them, it cannot evaluate them), so
+# the formatter must not touch them — and anything under plugins/ ships to every install
+# through `stable`.
 {
   description = "kattakath/skills — the kattakath Claude Code plugin marketplace";
 
@@ -17,6 +20,13 @@
     repo-kit.url = "github:ismailkattakath/repo-kit";
     nixpkgs.follows = "repo-kit/nixpkgs";
     flake-parts.follows = "repo-kit/flake-parts";
+    # Shared code a plugin cannot import from a sibling (each installs as its own subtree), so
+    # it ships vendored. Unpinned on purpose: update-flake-lock moves it weekly, and its
+    # pre-land-run re-syncs the copies (or refuses a parser change; see sync-plugin-lib).
+    plugin-lib = {
+      url = "github:kattakath/plugin-lib";
+      inputs.repo-kit.follows = "repo-kit";
+    };
   };
 
   outputs =
@@ -71,7 +81,46 @@
       };
 
       perSystem =
-        { pkgs, ... }:
+        {
+          pkgs,
+          lib,
+          inputs',
+          ...
+        }:
+        let
+          # VENDORED: plugin → the plugin-lib files it carries, at the same relative path
+          # (settings-doc.js requires ../lib/config.js, so the layout is part of the interface).
+          js3 = [
+            "lib/config.js"
+            "scripts/shell-split.js"
+            "scripts/settings-doc.js"
+          ];
+          VENDORED = {
+            opera-bookmarks = js3;
+            opera-pinboards = js3;
+            torrent-ops = js3;
+            apify-harness = [ "hooks/shellseg.py" ];
+            scrape-harness = [ "hooks/shellseg.py" ];
+          };
+          # A change to a parser is a guard change: the unattended weekly bump refuses it.
+          parsers = [
+            "hooks/shellseg.py"
+            "scripts/shell-split.js"
+          ];
+          pairs = lib.concatLists (
+            lib.mapAttrsToList (
+              p:
+              map (f: {
+                inherit p f;
+              })
+            ) VENDORED
+          );
+          pluginLib = inputs'.plugin-lib.packages.default;
+          vendoredSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions (map (x: ./. + "/plugins/${x.p}/${x.f}") pairs);
+          };
+        in
         {
           repoKit = {
             devPackages = [ pkgs.git ];
@@ -79,6 +128,91 @@
           };
 
           treefmt.settings.global.excludes = [ "plugins/**" ];
+
+          # Every vendored copy equals plugin-lib's file at the locked rev; every drift is listed.
+          checks.plugin-lib-parity = pkgs.runCommand "plugin-lib-parity" { } ''
+            fail=0
+            ${lib.concatMapStrings (x: ''
+              if ! cmp -s ${vendoredSrc}/plugins/${x.p}/${x.f} ${pluginLib}/${x.f}; then
+                echo "plugin-lib drift: plugins/${x.p}/${x.f} — run: nix run .#sync-plugin-lib" >&2
+                fail=1
+              fi
+            '') pairs}
+            [ "$fail" = 0 ] || exit 1
+            echo "plugin-lib-parity: ${toString (builtins.length pairs)} vendored file(s) equal"
+            touch $out
+          '';
+
+          # Run from the repo root. Copies each drifted file and bumps each changed plugin's patch
+          # version once (a re-run with nothing drifted changes nothing). --unattended (the weekly
+          # update-flake-lock pre-land-run) refuses, before writing anything, when a parser file
+          # would change: a guard change goes to a human, never self-lands.
+          apps.sync-plugin-lib = {
+            type = "app";
+            meta.description = "Sync the files vendored from kattakath/plugin-lib";
+            program = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "sync-plugin-lib";
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.diffutils
+                  pkgs.gnused
+                  pkgs.gnugrep
+                ];
+                text = ''
+                  unattended=0
+                  case "''${1:-}" in
+                    "") ;;
+                    --unattended) unattended=1 ;;
+                    *) echo "usage: sync-plugin-lib [--unattended]" >&2; exit 64 ;;
+                  esac
+                  [ -f .claude-plugin/marketplace.json ] && [ -d plugins ] \
+                    || { echo "sync-plugin-lib: run from the kattakath/skills root" >&2; exit 1; }
+                  src=${pluginLib}
+                  pairs=(${lib.concatMapStringsSep " " (x: "${x.p}:${x.f}") pairs})
+                  parsers=" ${lib.concatStringsSep " " parsers} "
+                  drift=()
+                  for pf in "''${pairs[@]}"; do
+                    p=''${pf%%:*} f=''${pf#*:}
+                    cmp -s "$src/$f" "plugins/$p/$f" || drift+=("$pf")
+                  done
+                  if [ "''${#drift[@]}" = 0 ]; then echo "sync-plugin-lib: in sync, nothing to do"; exit 0; fi
+                  if [ "$unattended" = 1 ]; then
+                    held=()
+                    for pf in "''${drift[@]}"; do
+                      case "$parsers" in *" ''${pf#*:} "*) held+=("plugins/''${pf%%:*}/''${pf#*:}") ;; esac
+                    done
+                    if [ "''${#held[@]}" -gt 0 ]; then
+                      echo "parser change in plugin-lib: needs human review (''${held[*]})." >&2
+                      echo "Nothing was written. Review the plugin-lib diff, then on this branch run: nix run .#sync-plugin-lib" >&2
+                      exit 1
+                    fi
+                  fi
+                  re='^  "version": "([0-9]+)\.([0-9]+)\.([0-9]+)",$'
+                  # Every manifest to bump is checked before the first write, so a bad one can
+                  # never leave a file synced without its bump.
+                  for pf in "''${drift[@]}"; do
+                    pj=plugins/''${pf%%:*}/.claude-plugin/plugin.json
+                    [ "$(grep -cE "$re" "$pj")" = 1 ] \
+                      || { echo "sync-plugin-lib: $pj has no single top-level \"version\" line; nothing written" >&2; exit 1; }
+                  done
+                  bumped=" "
+                  for pf in "''${drift[@]}"; do
+                    p=''${pf%%:*} f=''${pf#*:}
+                    install -m 0644 "$src/$f" "plugins/$p/$f"
+                    echo "synced plugins/$p/$f"
+                    case "$bumped" in *" $p "*) continue ;; esac
+                    pj=plugins/$p/.claude-plugin/plugin.json
+                    old=$(sed -nE "s/$re/\1.\2.\3/p" "$pj")
+                    new=''${old%.*}.$((''${old##*.} + 1))
+                    sed -E -i "s/$re/  \"version\": \"$new\",/" "$pj"
+                    echo "bumped $p $old -> $new"
+                    bumped="$bumped$p "
+                  done
+                '';
+              }
+            );
+          };
         };
     };
 }

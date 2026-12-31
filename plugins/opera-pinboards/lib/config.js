@@ -5,8 +5,8 @@
  * doctor. The knobs, their types, defaults and env names live ONLY in ../config.schema.json.
  *
  * ONE FILE, SHARED BY COPY: opera-bookmarks and opera-pinboards ship it byte-identical (a plugin
- * installs as its own subtree, so it cannot import a sibling's file); scripts/check-shared-code.py
- * (validate's `shared-code parity` step) pins the copies. Nothing plugin-specific is written here:
+ * installs as its own subtree, so it cannot import a sibling's file); kattakath/plugin-lib
+ * (skills' `plugin-lib-parity` check) pins the copies. Nothing plugin-specific is written here:
  * the plugin's name comes from ../.claude-plugin/plugin.json, its knobs from its schema, and a
  * computed path default (PATH_DEFAULTS) applies only to a key that plugin's schema declares.
  *

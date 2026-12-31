@@ -139,8 +139,9 @@ parallel (one skipped as OPEN_TAB, read as FAIL by 1.8.1, hence SKIP).
 - Golden cases: `tests/fixtures/guard-cases.tsv` plus settings cases in `tests/guard-cases.js`,
   through the real hook entry.
 - The shell splitter is `scripts/shell-split.js`, a byte-identical copy of opera-bookmarks'
-  (a plugin installs as its own subtree and cannot require a sibling's file). The repo's
-  `scripts/check-shared-code.py` (validate's `shared-code parity` step) fails on drift.
+  (a plugin installs as its own subtree and cannot require a sibling's file). Both are
+  vendored from `kattakath/plugin-lib`; the repo's `plugin-lib-parity` flake check fails on
+  drift, and `nix run .#sync-plugin-lib` re-syncs them.
 
 ## The service, and how each fact is known
 

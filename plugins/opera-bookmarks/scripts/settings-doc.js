@@ -7,8 +7,8 @@
  * does for the root README's plugin table.
  *
  * ONE SOURCE, TWO COPIES: byte-identical in opera-bookmarks and opera-pinboards (each plugin
- * installs alone); the plugin name comes from its own plugin.json. validate's
- * `shared-code parity` step (scripts/check-shared-code.py) fails if the copies differ. Edit both, or neither.
+ * installs alone); the plugin name comes from its own plugin.json. skills'
+ * `plugin-lib-parity` check (source: kattakath/plugin-lib) fails if the copies differ. Edit both, or neither.
  */
 "use strict";
 

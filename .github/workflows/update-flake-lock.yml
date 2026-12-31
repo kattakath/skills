@@ -23,9 +23,14 @@ jobs:
     uses: kattakath/.github/.github/workflows/update-flake-lock.yml@5c5b7368944b39c33eca0ef16773f1cb453f3927 # v1.5.0
     with:
       client-id: ${{ vars.CI_BOT_CLIENT_ID }}
-      # Re-render the kit's generated files on the bump branch, so a repo-kit release that
-      # changes one (dependabot.yml, say) lands in the same PR instead of failing its drift check.
-      pre-land-run: nix run .#write-files
-      pre-land-commit-msg: "write-files: follow the bumped repo-kit"
+      # On the bump branch, before `land` arms it: re-sync the files vendored from plugin-lib
+      # (patch-bumping each changed plugin, so plugin-lib-parity and "Plugin version bumped"
+      # stay green), then re-render the kit's generated files, so a repo-kit release that changes
+      # one (dependabot.yml, say) lands in the same PR instead of failing its drift check.
+      # --unattended refuses a plugin-lib change to a parser (shellseg.py, shell-split.js): the
+      # step fails, `land` is skipped, and the PR stays open, unarmed, for a human to review,
+      # run `nix run .#sync-plugin-lib` on its branch, and merge.
+      pre-land-run: nix run .#sync-plugin-lib -- --unattended && nix run .#write-files
+      pre-land-commit-msg: "sync-plugin-lib + write-files: follow the bumped inputs"
     secrets:
       app-private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
