@@ -26,7 +26,7 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 | `prowlarr.url` | string | `"http://127.0.0.1:9696"` | `TORRENT_OPS_PROWLARR_URL` | Base URL of Prowlarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2. |
 | `prowlarr.configPath` | string | `"~/.local/state/prowlarr/config.xml"` | `TORRENT_OPS_PROWLARR_CONFIG` | Prowlarr's config.xml, where the API key is read in-process. The key is never printed, logged or put on argv. |
 | `policy.path` | string | `""` | `TORRENT_OPS_POLICY` | Policy file (schema v1). Only ranking.sort and ranking.maxSizeBytes are read. Empty, missing or invalid = `add` without --pick exits 3 (UNAVAILABLE). |
-| `output.maxRows` | integer 1–1000 | `20` | `TORRENT_OPS_MAX_ROWS` | Cap on table rows for status, list and search; the rest is summarised as a count. --json is not capped by this. |
+| `output.maxRows` | integer 1–1000 | `20` | `TORRENT_OPS_MAX_ROWS` | Cap on table rows for status, list and search; the rest is summarised as a count. `list --json` is capped at maxRows and carries `total`; `status --json` is unaffected. |
 <!-- settings:end -->
 
 - **One schema:** `config.schema.json` is the only place a knob, type, default or env name is

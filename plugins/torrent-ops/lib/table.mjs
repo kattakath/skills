@@ -6,7 +6,8 @@
 // ANSI/VT sequences first (CSI, OSC to BEL or ST, other two-byte ESC forms), then every C0/C1
 // control character, newline and tab included, so one field is always one line.
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]/g;
-const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
+// Also bidi overrides/isolates (U+202A-202E, U+2066-2069) and line/paragraph separators (U+2028/9).
+const CONTROL = new RegExp(["[\\x00-\\x1f\\x7f-\\x9f", "\\u202a-\\u202e", "\\u2066-\\u2069", "\\u2028\\u2029]"].join(""), "g");
 
 export function sanitize(value) {
   return String(value ?? "").replace(ANSI, "").replace(CONTROL, "");

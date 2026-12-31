@@ -75,6 +75,8 @@ async function readVerb(verb, json) {
       process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
       return 2;
     }
+    const coded = e.code === "E_UNREACHABLE" || e.code === "E_UNMEASURED";
+    if (!coded) process.stderr.write(`torrent-ops: ${sanitize(e?.message ?? e)}\n`);
     const why = e.code === "E_UNREACHABLE" ? "unreachable" : e.code === "E_UNMEASURED" ? sanitize(e.message) : "failed";
     process.stdout.write(`could not measure: qbittorrent ${why}\n`);
     return 1;

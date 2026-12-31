@@ -181,6 +181,7 @@ test("usage: unknown flag exits 2; <verb> --help prints usage, exit 0", async ()
 
 test("table helpers: sanitize, sizes, ages, renderTable cap", () => {
   assert.equal(sanitize("a\x1b[31mb\nc\x1b]0;title\x07d\u009be\x00"), "abcde");
+  assert.equal(sanitize("a‮b⁦c⁩d e f‪g"), "abcdefg");
   assert.equal(humanSize(1.5 * 1024 ** 3), "1.5G");
   assert.equal(humanSize(0), "0B");
   assert.equal(humanSize(2048), "2.0K");
