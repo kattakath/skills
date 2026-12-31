@@ -27,7 +27,6 @@ this repo only keeps the combinations and hard-won routes nobody else has charte
 | ● Render a PDF that ATS parsers, copy-paste and screen readers read in the right order | [`ats-safe-pdf`](plugins/ats-safe-pdf) | Typst + PDF/UA-1, one column, measured text-layer rules; verify with pdftotext, pdftotext -raw and veraPDF, not by eye. |
 | ● Review the fleet's recent commits against the canon, daily or by hand | [`canon-review`](plugins/canon-review) |  |
 | ● Send a formatted message with attachments from a native macOS app | [`mac-app-send`](plugins/mac-app-send) |  |
-| ● Send email over SMTP without exposing the sending machine's IP | [`mail-cloak`](plugins/mail-cloak) | Needs msmtp and a SOCKS5 proxy (wireproxy or any other); a human approves every send in the permission prompt. |
 | ● Unlock an Android Emulator AVD or enroll its fingerprint | [`android-phone`](plugins/android-phone) |  |
 | ● Work on a Nix flake repo with Claude Code | [`nix-dev-toolkit`](plugins/nix-dev-toolkit) → [`nix-flake-kit`](plugins/nix-flake-kit) → [`nixd`](plugins/nixd) |  |
 | ● Write up a discovery as one fact-checked document other agents can derive posts, articles and slides from | [`brag-dossier`](plugins/brag-dossier) | LinkedIn: its linkedin-nugget skill (traced post as a Google Doc, posted by hand). Other channels: search the map and indexes for a repurposing skill. |

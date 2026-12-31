@@ -505,28 +505,6 @@
       "source": "./plugins/mac-app-send"
     },
     {
-      "name": "mail-cloak",
-      "description": "Send plain-text email over authenticated SMTP (STARTTLS) through a local SOCKS5 proxy, so the sending machine's own IP never reaches the Received: headers — an egress check that refuses unless the proxied exit differs from the direct v4 /24 and v6 /48, a send script that runs it first and logs every send without the body, a header check that proves the result on a delivered probe, a doctor, and a PreToolUse guard that asks a human before every send and before any raw SMTP bypass, plus read-only IMAP through the same proxy via himalaya (never marks mail \\Seen). Renamed from smtp-egress in 1.2.0.",
-      "author": {
-        "name": "Ismail Kattakath"
-      },
-      "category": "productivity",
-      "keywords": [
-        "smtp",
-        "email",
-        "socks5",
-        "proxy",
-        "privacy",
-        "msmtp",
-        "wireproxy",
-        "imap",
-        "himalaya"
-      ],
-      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/mail-cloak",
-      "license": "MIT",
-      "source": "./plugins/mail-cloak"
-    },
-    {
       "name": "markup-lsp",
       "description": "Language intelligence for Claude Code in config and markup files: YAML, TOML, JSON, HTML, CSS, XML and Markdown, through yaml-language-server, taplo, vscode-langservers-extracted, lemminx and marksman. Hook-free: it installs nothing and expects the servers on PATH; its servers.nix is the package list a Nix config imports to put them there.",
       "author": {
