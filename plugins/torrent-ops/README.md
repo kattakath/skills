@@ -17,7 +17,7 @@ in-process and never printed.
 
 ## Verbs
 
-Append `--json` to read a verb's output as JSON. `<hash>` is a 40-hex hash, or an 8+ hex
+Every verb takes `--json` (except `doctor --leak`). `<hash>` is a 40-hex hash, or an 8+ hex
 prefix that matches exactly one torrent. Titles appear only in `search` and `list`.
 
 | Verb | Does |
@@ -61,9 +61,16 @@ prefix that matches exactly one torrent. Titles appear only in `search` and `lis
 | 3 | `UNAVAILABLE`: a fleet-only or optional input is absent |
 
 Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE`, `VACUOUS` (a check that proved nothing is
-not clean), plus `DRY-RUN`, `REFUSED` and `SKIPPED` from `policy dry-run`. With `--json` the
-non-success paths of `policy dry-run` and `doctor` print `{"status": "...", "reason": "..."}`
-(`COULD_NOT_MEASURE` is the status word for the could-not-measure line).
+not clean), plus `DRY-RUN`, `REFUSED` and `SKIPPED` from `policy dry-run`.
+
+With `--json`, only `policy dry-run` and `doctor` print a JSON object on non-success paths;
+every other verb prints its one text line and the exit code. The shapes:
+
+- `policy dry-run`: `{"status","reason"}` for `UNAVAILABLE`, `REFUSED` and `COULD_NOT_MEASURE`;
+  `{"status":"SKIPPED"}`; `{"status":"DRY-RUN", …counts}` on success.
+- `doctor`: `{"status","findings","vacuous"}` relaying the stack check; `{"status":"UNAVAILABLE","lines"}`
+  without it; `{"status":"COULD_NOT_MEASURE","reason"}` when the check gave no usable status.
+- Action verbs: `{"verb","sent"}`.
 
 ## Undo: where removed files go
 

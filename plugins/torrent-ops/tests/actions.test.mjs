@@ -180,6 +180,16 @@ test("a full 40-hex hash absent from the list is still sent, and the line says s
     assert.equal(posts(s)[0].form.hashes, ghost);
   }));
 
+test("action verbs take --json: {verb, sent}; --json alone is still usage (exit 2)", () =>
+  withStub(routes(), async (s, env) => {
+    const r = await run(["pause", H1, "--json"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { verb: "pause", sent: 1 });
+    const bare = await run(["remove", "--json"], env);
+    assert.equal(bare.status, 2);
+    assert.equal(posts(s).length, 1);
+  }));
+
 test("qbtAction itself refuses an empty list, `all` and any non-40-hex item before any request", async () => {
   const { qbtAction } = await import("../lib/qbt.mjs");
   await withStub(routes(), async (s) => {

@@ -1,6 +1,6 @@
 // torrent-ops: the torrent stack in sentences. Fixed verbs over the loopback qBittorrent and
 // Prowlarr APIs. Exit codes: 0 ok, 1 error or could not measure, 2 usage / guard deny,
-// 3 UNAVAILABLE (a fleet-only input is absent). Later tasks replace the stubs below.
+// 3 UNAVAILABLE (a fleet-only input is absent).
 
 // Runtime check first (R3): older Node exits 1 with one line, before anything else loads.
 const found = process.versions.node;
@@ -232,7 +232,9 @@ function usage(msg) {
  * (40-hex, or an 8+ hex prefix matching exactly one torrent) before anything is posted. There is
  * no flag: `remove` never deletes files. Output is a count only, never a name.
  */
-async function actionVerb(verb, args) {
+async function actionVerb(verb, rawArgs) {
+  const json = rawArgs.includes("--json");
+  const args = rawArgs.filter((a) => a !== "--json");
   const bad = args.find((a) => !/^[0-9a-f]{8,40}$/i.test(a));
   if (bad !== undefined) {
     return usage(/^-/.test(bad) ? `${verb}: unknown argument '${bad.slice(0, 40)}'` : `${verb}: not a hash or 8+ hex prefix`);
@@ -267,7 +269,7 @@ async function actionVerb(verb, args) {
     return measureFail(e, "qbittorrent");
   }
   // `sent`, not a past tense: a full hash is posted without being checked against the list.
-  process.stdout.write(`${verb} sent ${resolved.size}\n`);
+  process.stdout.write(json ? JSON.stringify({ verb, sent: resolved.size }) + "\n" : `${verb} sent ${resolved.size}\n`);
   return 0;
 }
 

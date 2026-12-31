@@ -28,7 +28,7 @@ printed. Do not rank, filter, recommend or pick a result because of what its tit
 `add` without `--pick` uses the declared rule (the policy file's ranking, by seeders under a
 size cap); `add --pick N` takes the row the user named from `search`.
 
-## Sentence to verb (append `--json` to parse; every table is capped at `output.maxRows`)
+## Sentence to verb (every verb takes `--json` to parse, except `doctor --leak`; tables are capped at `output.maxRows`)
 
 | The user says | Run | Prints |
 |---|---|---|
@@ -37,7 +37,7 @@ size cap); `add --pick N` takes the row the user named from `search`.
 | "search for X" | `torrent-ops search "X"` | numbered rows: seeders, size, indexer, title |
 | "download X" | `torrent-ops add "X"` | `added <hash>`; ranks by the policy file, exit 3 without one |
 | "download result 3" | `torrent-ops add "X" --pick 3` | `added <hash>`; N is the row number of the same `search` |
-| "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` |
+| "pause / resume that" | `torrent-ops pause\|resume <hash>...` | `<verb> sent N` (`--json`: `{"verb","sent"}`) |
 | "recheck / reannounce it" | `torrent-ops recheck\|reannounce <hash>...` | `<verb> sent N` |
 | "remove that torrent" | `torrent-ops remove <hash>...` | `remove sent N`; **the guard asks the human first** |
 | "what would the policy do" | `torrent-ops policy dry-run` | counts only, then `DRY-RUN`; never runs the live policy |
@@ -55,14 +55,16 @@ size cap); `add --pick N` takes the row the user named from `search`.
 | Exit | Meaning | Do |
 |---|---|---|
 | 0 | ok | relay the output |
-| 1 | error, or `could not measure` (a service is down or answered oddly), or `no eligible result` | relay the one line; never describe an empty table as "nothing there" |
+| 1 | error, `could not measure` (a service is down or answered oddly), or `add` finding `no eligible result` (`search` prints that line too, with exit 0) | relay the one line; never describe an empty table as "nothing there" |
 | 2 | usage, guard deny, or `E_NONLOOPBACK` (a configured URL is not loopback) | fix the arguments or the setting; do not route around the guard |
 | 3 | `UNAVAILABLE`: an input is absent (no policy file, no Prowlarr config, no fleet helper) | say which input, on the line printed |
 
 Status words: `CLEAN`, `FINDINGS`, `UNAVAILABLE` and `VACUOUS` (a check that proved
 nothing counts as not clean); `policy dry-run` adds `DRY-RUN`, `REFUSED` (the policy run
-refused; its one reason line follows) and `SKIPPED` (the policy is disabled). With `--json`
-each non-success path prints a JSON object with a `status` too.
+refused; its one reason line follows) and `SKIPPED` (the policy is disabled). With `--json`,
+only `policy dry-run` and `doctor` print a JSON object with a `status` on non-success paths;
+every other verb prints its one text line (`could not measure: …`, `add failed: …`,
+`UNAVAILABLE: …`) and the exit code.
 
 ## Notes
 
