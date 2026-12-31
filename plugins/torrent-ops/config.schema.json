@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kattakath/skills/tree/main/plugins/torrent-ops/config.schema.json",
+  "title": "torrent-ops settings",
+  "description": "The ONE schema for every torrent-ops knob. Read by lib/config.js (CLI) and rendered into the README settings table by scripts/settings-doc.js. Stable path for external packagers (e.g. builtins.fromJSON to derive module options): every leaf has type, default, description and x-env. Precedence: the x-env variable, then $XDG_CONFIG_HOME/torrent-ops/config.json, then this default. A leading ~/ in a path setting is expanded by the CLI.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "qbittorrent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The qBittorrent Web API. Loopback only; the stack runs with LocalHostAuth off, so there is no login.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8080",
+          "description": "Base URL of the qBittorrent Web UI. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2.",
+          "x-env": "TORRENT_OPS_QBT_URL"
+        },
+        "ini": {
+          "type": "string",
+          "default": "~/.config/qBittorrent/qBittorrent.ini",
+          "description": "qBittorrent.ini, which doctor reads to check the Web UI binding and authentication settings.",
+          "x-env": "TORRENT_OPS_QBT_INI"
+        }
+      }
+    },
+    "prowlarr": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Prowlarr API, used by search. Loopback only.",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "http://127.0.0.1:9696",
+          "description": "Base URL of Prowlarr. The host must be loopback (127.0.0.1, ::1, localhost); anything else exits 2.",
+          "x-env": "TORRENT_OPS_PROWLARR_URL"
+        },
+        "configPath": {
+          "type": "string",
+          "default": "~/.local/state/prowlarr/config.xml",
+          "description": "Prowlarr's config.xml, where the API key is read in-process. The key is never printed, logged or put on argv.",
+          "x-env": "TORRENT_OPS_PROWLARR_CONFIG"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The torrent policy file, owned by nix-config.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "default": "",
+          "description": "Policy file (schema v1). Only ranking.sort and ranking.maxSizeBytes are read. Empty, missing or invalid = `add` without --pick exits 3 (UNAVAILABLE).",
+          "x-env": "TORRENT_OPS_POLICY"
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How much a verb prints.",
+      "properties": {
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 20,
+          "description": "Cap on table rows for status, list and search; the rest is summarised as a count. --json is not capped by this.",
+          "x-env": "TORRENT_OPS_MAX_ROWS"
+        }
+      }
+    }
+  }
+}

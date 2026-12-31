@@ -118,6 +118,13 @@
       "note": "One CLI over the undocumented Pinboards API; board ids and tokens come only from the pinboard bookmarks (via opera-bookmarks) and are never printed. Every write backs the board up first. Offline stub-API suite in CI; the live suite is opt-in and uses one throwaway board."
     },
     {
+      "goal": "Run the local qBittorrent and Prowlarr stack: status, search, add, pause and remove torrents",
+      "steps": [
+        "torrent-ops"
+      ],
+      "note": "One CLI of fixed verbs over the loopback qBittorrent and Prowlarr APIs; output capped and sanitised, the Prowlarr key never printed. Scaffold only so far; verbs land task by task."
+    },
+    {
       "goal": "Drive the operator's real Chrome from an agent other than Claude, or debug a page in a throwaway Chrome",
       "steps": [
         "page-tools"

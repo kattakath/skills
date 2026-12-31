@@ -20,6 +20,9 @@ COPIES = [
     ("plugins/opera-bookmarks/scripts/settings-doc.js", "plugins/opera-pinboards/scripts/settings-doc.js"),
     ("plugins/opera-bookmarks/scripts/shell-split.js", "plugins/opera-pinboards/scripts/shell-split.js"),
     ("plugins/opera-bookmarks/lib/config.js", "plugins/opera-pinboards/lib/config.js"),
+    ("plugins/opera-bookmarks/scripts/settings-doc.js", "plugins/torrent-ops/scripts/settings-doc.js"),
+    ("plugins/opera-bookmarks/scripts/shell-split.js", "plugins/torrent-ops/scripts/shell-split.js"),
+    ("plugins/opera-bookmarks/lib/config.js", "plugins/torrent-ops/lib/config.js"),
     ("plugins/rag/scripts/launch.sh", "plugins/wordpress/scripts/launch.sh"),
 ]
 

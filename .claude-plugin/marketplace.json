@@ -941,6 +941,24 @@
       "source": "./plugins/tool-habits"
     },
     {
+      "name": "torrent-ops",
+      "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor), output capped and sanitised, the Prowlarr key never printed. Ships the CLI under scripts/ and one settings schema external packagers can derive options from.",
+      "author": {
+        "name": "Ismail Kattakath"
+      },
+      "category": "productivity",
+      "keywords": [
+        "torrent",
+        "qbittorrent",
+        "prowlarr",
+        "cli",
+        "homelab"
+      ],
+      "homepage": "https://github.com/kattakath/skills/tree/main/plugins/torrent-ops",
+      "license": "MIT",
+      "source": "./plugins/torrent-ops"
+    },
+    {
       "name": "totp",
       "description": "Enroll and use TOTP 2FA codes from macOS Keychain through the fleet totp CLI, and hand any Keychain credential to a program with secret exec, without printing either. A PreToolUse guard reads its rules from the store-path contract.json shipped with secret, fails closed without it, and denies human-only flags, keyed adds, fenced secret verbs on reserved items, raw oathtool, and printing any name bound by totp exec or secret exec.",
       "author": {

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "torrent-ops",
+  "version": "1.0.0",
+  "description": "Run the local torrent stack in sentences: fixed verbs over the loopback qBittorrent and Prowlarr APIs (status, list, search, add, pause, resume, recheck, reannounce, remove, policy, doctor), output capped and sanitised, the Prowlarr key never printed. Ships the CLI under scripts/ and one settings schema external packagers can derive options from.",
+  "author": {
+    "name": "Ismail Kattakath"
+  },
+  "homepage": "https://github.com/kattakath/skills/tree/main/plugins/torrent-ops",
+  "repository": "https://github.com/kattakath/skills",
+  "license": "MIT",
+  "keywords": [
+    "torrent",
+    "qbittorrent",
+    "prowlarr",
+    "cli",
+    "homelab"
+  ]
+}
