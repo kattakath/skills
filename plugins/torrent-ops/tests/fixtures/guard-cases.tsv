@@ -45,6 +45,16 @@ deny	wrap: nix run -- args	Bash	{"command":"nix run nixpkgs#curl -- 127.0.0.1:80
 deny	wrap: nix-shell --run	Bash	{"command":"nix-shell -p curl --run 'curl 127.0.0.1:9696/api/v1/search'"}
 deny	wrap: command substitution	Bash	{"command":"echo $(curl -s 127.0.0.1:8080/api/v2/app/version)"}
 deny	wrap: VAR= prefix	Bash	{"command":"NO_PROXY=* curl 127.0.0.1:8080/api/v2/app/version"}
+deny	wrap: quoted substitution	Bash	{"command":"echo \"$(curl -s 127.0.0.1:8080/api/v2/app/version)\""}
+deny	wrap: quoted substitution in an assignment	Bash	{"command":"V=\"$(curl -s localhost:9696/api/v1/search)\"; echo \"$V\""}
+deny	wrap: backticks	Bash	{"command":"echo `curl 127.0.0.1:8080/x`"}
+deny	wrap: quoted backticks	Bash	{"command":"echo \"`curl 127.0.0.1:8080/x`\""}
+deny	wrap: redirect onto the ini inside a quoted substitution	Bash	{"command":"echo \"$(echo x > ~/.config/qBittorrent/qBittorrent.ini)\""}
+ask	wrap: remove inside a quoted substitution	Bash	{"command":"echo \"$(torrent-ops remove abcd1234)\""}
+allow	wrap: harmless quoted substitution	Bash	{"command":"echo \"$(date) 127.0.0.1:8080\""}
+deny	wrap: heredoc into bash	Bash	{"command":"bash <<'EOF'\ncurl 127.0.0.1:8080/api/v2/app/version\nEOF"}
+deny	wrap: heredoc into sudo sh	Bash	{"command":"sudo sh <<EOF\nwget -qO- localhost:9696/api/v1/search\nEOF"}
+allow	wrap: heredoc into cat is data	Bash	{"command":"cat > /tmp/notes.txt <<'EOF'\ncurl 127.0.0.1:8080/api/v2/app/version\nEOF"}
 # --- segment-by-segment exemption, deny beats ask
 deny	seg: torrent-ops then curl (;)	Bash	{"command":"torrent-ops status; curl 127.0.0.1:8080/api/v2/app/version"}
 deny	seg: torrent-ops then curl (&&)	Bash	{"command":"torrent-ops status && curl 127.0.0.1:8080/api/v2/app/version"}

@@ -17,7 +17,8 @@
  *
  * Seen through: VAR=x prefixes, sudo/doas/env/timeout/nice/nohup/time/command/exec/xargs/stdbuf
  * (value-taking flags included), sh/bash/zsh -c strings, eval, env -S, nix … -c, nix run --,
- * nix-shell --run, and $( … ) substitutions. Rules 2, 3 (setPreferences) and /dev/tcp scan the
+ * nix-shell --run, $( … ) and backtick substitutions (quoted or not; a single-quoted one is
+ * scanned too, which errs toward deny), and a heredoc fed to a shell. Rules 2, 3 (setPreferences) and /dev/tcp scan the
  * whole command text, so they see through anything that leaves the word in it.
  *
  * Fails OPEN, silently: unparseable or unexpected hook input, an unreadable config, or a
@@ -177,9 +178,11 @@ function check(w, ctx) {
 
 /**
  * Strip VAR=x and wrappers, follow shells / eval / nix, then check what runs.
- * @param {string[]} words @param {Ctx} ctx @param {number} depth @returns {string | null}
+ * @param {string[]} words @param {Ctx} ctx @param {number} depth
+ * @param {string} [body] the heredoc this command reads (a shell runs it)
+ * @returns {string | null}
  */
-function analyse(words, ctx, depth) {
+function analyse(words, ctx, depth, body = "") {
   if (depth > MAX_DEPTH) return null;
   const w = words.slice();
   for (;;) {
@@ -211,6 +214,7 @@ function analyse(words, ctx, depth) {
   if (ALL_SHELLS.has(name)) {
     const ci = rest.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
     if (ci >= 0) return rest[ci + 1] === undefined ? null : scan(rest[ci + 1], ctx, depth + 1);
+    if (body) return scan(body, ctx, depth + 1); // `bash <<EOF`: the heredoc is the script
   }
   if (name === "eval") return scan(rest.join(" "), ctx, depth + 1);
   if (name === "nix") {
@@ -242,7 +246,17 @@ function scan(cmd, ctx, depth) {
   if (depth > MAX_DEPTH) return null;
   for (const s of parse(cmd)) {
     if (s.redirects.some((t) => isIni(t, ctx))) return INI_REASON;
-    const hit = analyse(s.words, ctx, depth);
+    // parse() keeps a quoted "$( … )" or a backtick span inside one word: re-scan any word that
+    // holds one, with backticks turned into separators, so the command inside is seen too.
+    // An unquoted backtick span is split across words, so the joined segment is re-scanned too.
+    const all = [...s.words, ...s.redirects];
+    const subs = all.filter((w) => w.includes("$(") || w.includes("`"));
+    if (all.some((w) => w.includes("`"))) subs.push(all.join(" "));
+    for (const w of subs) {
+      const hit = scan(w.replace(/`/g, ";"), ctx, depth + 1);
+      if (hit) return hit;
+    }
+    const hit = analyse(s.words, ctx, depth, s.body);
     if (hit) return hit;
   }
   return null;
