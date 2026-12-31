@@ -38,6 +38,7 @@
     "plugins/torrent-ops/scripts/guard.js",
     "plugins/torrent-ops/scripts/shell-split.js",
     "plugins/torrent-ops/lib/config.js",
+    "plugins/torrent-ops/lib/home.js",
     "plugins/ci-watch/tests/fixtures/gh-stub.js",
     "plugins/project-sessions/hooks/task-list.js",
     "plugins/project-sessions/hooks/launch-guard.js",

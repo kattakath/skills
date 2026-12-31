@@ -39,14 +39,21 @@ File: `$XDG_CONFIG_HOME/torrent-ops/config.json` (JSON, nested by the dots in th
 ## Guard gaps
 
 `hooks/hooks.json` runs `scripts/guard.js` before Bash, Write, Edit and MultiEdit. It is a
-lane-keeper for agents, not a sandbox: it reads the command text, and it fails open on input
-it cannot parse. It does not see:
+lane-keeper for agents, not a sandbox: it reads the command text. It fails open on hook input
+it cannot parse, and denies nesting deeper than 8 levels. It does not see:
 
 - **Scripts run by path:** `./probe.sh` whose file holds the `curl` call.
-- **Interpreter-indirect calls:** `python -c`, `node -e`, `perl -e` reaching the API through a
-  library. Only `initialize.json` and `setPreferences` are caught there, because those rules
-  scan the whole command text.
+- **Interpreter-indirect calls:** `python -c`, `python -m http.client`, `node -e` and
+  `perl -e` reaching the API through a library. `initialize.json` and `setPreferences` are
+  still caught when they sit in a URL (`scheme://…`), including in a heredoc body.
+- **Wrappers it does not model:** anything beyond sudo, doas, env, timeout, nice, nohup,
+  time, command, exec, xargs, stdbuf, arch, caffeinate, busybox, watch and nix's known global
+  value flags. An unknown value-taking flag on a known wrapper can hide the command word.
+- **Working directory changes:** `cd ~/.config/qBittorrent && echo x > qBittorrent.ini`. A
+  relative path resolves against the hook's `cwd`, not a `cd` earlier on the line.
+- **Input redirects and config files:** `cat </dev/tcp/…` (only output redirects and `exec`
+  lines count) and `curl -K file`.
 - **MCP shell tools:** a shell or HTTP tool served over MCP. The hook matches only Bash,
   Write, Edit and MultiEdit.
-- **Obfuscated commands:** base64, `printf` escapes, or variables that build the URL at run
-  time.
+- **Obfuscated or generated commands:** base64, `printf` escapes, variables that build the URL
+  at run time (`x=127.0.0.1:8080; curl $x`), and `eval "$(echo …)"` running generated text.

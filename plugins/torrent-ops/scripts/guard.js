@@ -6,28 +6,35 @@
  *   PreToolUse (Bash, Write, Edit, MultiEdit). Denies (exit 2, reason on stderr):
  *     1. raw HTTP from the agent to the configured qBittorrent or Prowlarr host:port: curl,
  *        wget, http/https/xh (httpie, `:PORT` shorthand included), nc/ncat/netcat/socat/telnet,
- *        and /dev/tcp. The host is a loopback name (127.0.0.1, localhost, ::1, 0.0.0.0) or the
- *        configured one; the ports come from qbittorrent.url and prowlarr.url.
- *     2. any `…/initialize.json` (a service's first-run setup endpoint), any host.
- *     3. qBittorrent `setPreferences`, or a Prowlarr `/api/v1/config/host` write, any host.
- *     4. Write/Edit/MultiEdit, a redirect, or a tee/cp/mv/sed -i/… target onto qbittorrent.ini.
+ *        and a /dev/tcp redirect. The host is loopback (127.0.0.0/8, localhost[.], ::1,
+ *        ::ffff:127.x, 0.0.0.0) or the configured one; the ports come from qbittorrent.url and
+ *        prowlarr.url.
+ *     2. `…/initialize.json` (a service's first-run setup endpoint) and 3. qBittorrent
+ *        `setPreferences`, any host, inside a network-client command or in a word holding a URL
+ *        (`scheme://…term`, heredoc bodies included) (R23). A Prowlarr `/api/v1/config/host`
+ *        write (method or body) from a network client is rule 3 too.
+ *     4. Write/Edit/MultiEdit, a redirect, or a tee/cp/mv (directory targets included)/sed -i/…
+ *        target onto qbittorrent.ini.
  *   Asks (exit 0, stdout hook JSON permissionDecision "ask") for `torrent-ops remove`, matched
- *   by the command word's basename. Every other torrent-ops verb is exempt from rule 1, one
- *   segment at a time: `torrent-ops status; curl …` still denies. Deny beats ask.
+ *   by the command word's basename, or by the script an interpreter runs (`sh …/torrent-ops`,
+ *   `node …/lib/cli.mjs`; R24). Every other torrent-ops verb is exempt from rule 1, one segment
+ *   at a time: `torrent-ops status; curl …` still denies. Deny beats ask.
  *
- * Seen through: VAR=x prefixes, sudo/doas/env/timeout/nice/nohup/time/command/exec/xargs/stdbuf
- * (value-taking flags included), sh/bash/zsh -c strings, eval, env -S, nix … -c, nix run --,
- * nix-shell --run, $( … ) and backtick substitutions (quoted or not; a single-quoted one is
- * scanned too, which errs toward deny), and a heredoc fed to a shell. Rules 2, 3 (setPreferences) and /dev/tcp scan the
- * whole command text, so they see through anything that leaves the word in it.
+ * Seen through: shell reserved words (! { } if then else elif do while until case …), VAR=x
+ * prefixes, wrappers with their value flags (sudo doas env timeout nice nohup time command exec
+ * xargs stdbuf arch caffeinate busybox watch), sh/bash/zsh -c strings (`-c --` too), eval,
+ * env -S, nix … -c, nix run -- (global value flags skipped), nix-shell --run, $( … ) and
+ * backtick substitutions (quoted or not; a single-quoted one is scanned too, which errs toward
+ * deny), a heredoc or here-string fed to a shell, and a pipeline into a shell reading stdin.
+ * Nesting deeper than MAX_DEPTH denies.
  *
- * Fails OPEN, silently: unparseable or unexpected hook input, an unreadable config, or a
- * configured URL that does not parse lets the call through (exit 0, no output), the same as
- * opera-bookmarks' guard. It is a lane-keeper for agents, not a sandbox (README § Guard gaps).
+ * Fails OPEN, silently, on bad INPUT: unparseable or unexpected hook JSON, an unreadable config,
+ * or a configured URL that does not parse (that target only) lets the call through (exit 0, no
+ * output), the same as opera-bookmarks' guard. It is a lane-keeper for agents, not a sandbox
+ * (README § Guard gaps).
  *
  * Settings come from ../lib/config.js, the one loader over ../config.schema.json (flat dotted
- * keys). `~/` in qbittorrent.ini is expanded here, as lib/settings.mjs does for the CLI (that
- * file is ESM; a CommonJS hook cannot require it synchronously on every supported Node).
+ * keys); `~/` expansion is ../lib/home.js, shared with the CLI's lib/settings.mjs.
  * Reasons never echo the command: it may carry an API key.
  */
 "use strict";
@@ -36,15 +43,33 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { parse, base, SHELLS } = require("./shell-split.js");
+const { expandHome } = require("../lib/home.js");
 
 const CLI = "torrent-ops";
 const MAX_DEPTH = 8;
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "0.0.0.0"]);
 const URL_TOOLS = new Set(["curl", "wget", "http", "https", "xh", "xhs"]);
 const SOCKET_TOOLS = new Set(["nc", "ncat", "netcat", "socat", "telnet"]);
 const LAST_TARGET = new Set(["cp", "mv", "install", "rsync", "ditto", "ln"]);
 const ALL_TARGETS = new Set(["tee", "truncate", "touch", "shred", "rm", "unlink", "chmod"]);
 const ALL_SHELLS = new Set([...SHELLS, "ksh", "fish"]);
+/** Shell reserved words that may precede a command word in a segment. */
+const RESERVED = new Set(["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "case", "esac"]);
+const POSTURE_TERM = /initialize\.json|setPreferences/i;
+/**
+ * A posture term inside a URL (`scheme://…term`, no whitespace between): linear on purpose, a
+ * single unanchored regex for this is quadratic on a long word.
+ * @param {string} text @returns {string | null} the term
+ */
+function urlTerm(text) {
+  if (!text || !POSTURE_TERM.test(text)) return null;
+  for (const tok of text.split(/\s+/)) {
+    const m = POSTURE_TERM.exec(tok);
+    if (!m) continue;
+    const s = tok.lastIndexOf("://", m.index);
+    if (s > 0 && /[a-z0-9+.-]/i.test(tok[s - 1])) return m[0];
+  }
+  return null;
+}
 /** Wrappers: flags that take a value, positionals to skip, whether VAR=x may follow. */
 /** @type {Record<string, { v?: string[], pos?: number, assign?: boolean }>} */
 const WRAP = {
@@ -60,23 +85,29 @@ const WRAP = {
   exec: { v: ["-a"] },
   xargs: { v: ["-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--max-lines"] },
   stdbuf: { v: ["-i", "-o", "-e"] },
+  arch: {},
+  caffeinate: { v: ["-t", "-w"] },
+  busybox: {},
 };
+/** nix global flags that take one value (`--option` takes two). */
+const NIX_V = new Set(["--extra-experimental-features", "--experimental-features", "--store", "-I", "--include", "--log-format", "--max-jobs", "-j", "--cores", "--eval-store"]);
+/** node flags that take a value. */
+const NODE_V = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--input-type", "--env-file", "-C", "--conditions", "--stack-size", "--title"]);
 
 const QBT_VERBS = "`torrent-ops status`, `list`, `add`, `pause`, `resume`, `recheck`, `reannounce` or `remove`";
 const POSTURE = "The stack's posture (binding, authentication, first-run setup) is nix-config's; check it with `torrent-ops doctor`.";
+const INI_REASON = "qBittorrent.ini is written only by nix-config's activation; never edit it from an agent. " + POSTURE;
+const DEPTH_REASON = `the command nests shells, evals or substitutions more than ${MAX_DEPTH} deep, too deep for the guard to check. Run the inner command directly; for the torrent stack use the \`torrent-ops\` verbs.`;
 
 /** @typedef {{ label: string, host: string, port: number }} Target */
 /** @typedef {{ targets: Target[], ini: string, cwd: string, home: string, ask: boolean }} Ctx */
-/** @typedef {import("./shell-split.js").Segment} Segment */
-
-/** @param {string} p @param {string} home */
-function expandHome(p, home) {
-  if (p === "~") return home;
-  return p.startsWith("~/") ? home + p.slice(1) : p;
-}
+/** Per-scan facts a command passes up: a shell reading its script from stdin. */
+/** @typedef {{ stdinShell: boolean }} Info */
 
 /** @param {string} h */
 const normHost = (h) => h.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+/** @param {string} h normalised host */
+const isLoopback = (h) => h === "localhost" || h === "localhost." || h === "::1" || h === "0.0.0.0" || /^127\./.test(h) || /^::ffff:(127\.|7f[0-9a-f]{2}:)/.test(h);
 
 /** @param {string} label @param {unknown} raw @returns {Target | null} */
 function target(label, raw) {
@@ -99,13 +130,18 @@ function resolvePath(p, ctx) {
 /** @param {string} p @param {Ctx} ctx */
 const isIni = (p, ctx) => !!p && !!ctx.ini && resolvePath(p, ctx) === ctx.ini;
 
-const INI_REASON = "qBittorrent.ini is written only by nix-config's activation; never edit it from an agent. " + POSTURE;
-
 /** @param {Target} t */
 function httpReason(t) {
   return t.label === "Prowlarr"
     ? `raw HTTP to Prowlarr (port ${t.port}) bypasses the CLI, which reads the API key in-process and masks it. Use \`torrent-ops search\` (and \`torrent-ops add\` to queue a result).`
     : `raw HTTP to qBittorrent's Web API (port ${t.port}) bypasses the CLI's fixed verbs. Use ${QBT_VERBS}.`;
+}
+
+/** @param {string} term the matched posture term */
+function termReason(term) {
+  return /initialize/i.test(term)
+    ? "`…/initialize.json` is a service's first-run setup endpoint; calling it re-runs setup and can reset authentication. " + POSTURE
+    : "qBittorrent's setPreferences changes its binding, authentication and limits. " + POSTURE;
 }
 
 /**
@@ -120,7 +156,13 @@ function urlTarget(word, ctx) {
   if (!m) return null;
   const host = normHost(m[2]);
   const port = m[3] ? Number(m[3]) : m[1] === "https" ? 443 : 80;
-  return ctx.targets.find((t) => t.port === port && (LOOPBACK.has(host) || host === t.host)) || null;
+  return ctx.targets.find((t) => t.port === port && (isLoopback(host) || host === t.host)) || null;
+}
+
+/** A /dev/tcp|udp/HOST/PORT path aimed at a configured target. @param {string} p @param {Ctx} ctx */
+function devTcp(p, ctx) {
+  const m = /^\/dev\/(?:tcp|udp)\/([^/\s]+)\/(\d+)/.exec(p);
+  return m ? urlTarget(`${m[1].includes(":") ? `[${m[1]}]` : m[1]}:${m[2]}`, ctx) : null;
 }
 
 /** A Prowlarr config write: a mutating method or a request body. @param {string} name @param {string[]} args */
@@ -131,6 +173,24 @@ function isWrite(name, args) {
   return args.some((a) => /^(PUT|POST|PATCH|DELETE)$/.test(a) || /^[A-Za-z0-9_.-]+:?=(?!=)/.test(a) || /^(-f|--form)$/.test(a));
 }
 
+/** torrent-ops words (command word first): `remove` asks, everything else is exempt. @param {string[]} w @param {Ctx} ctx */
+function cliWords(w, ctx) {
+  const verb = w.slice(1).find((a) => !a.startsWith("-")) || "";
+  if (verb === "remove") ctx.ask = true;
+  return null;
+}
+
+/** Files a cp/mv-style command writes, `-t DIR` and a directory destination included. @param {string[]} args */
+function copyTargets(args) {
+  const ti = args.findIndex((a) => a === "-t" || a === "--target-directory");
+  const td = ti >= 0 ? args[ti + 1] : (args.find((a) => a.startsWith("--target-directory=")) || "").slice(20);
+  const files = args.filter((a, i) => !a.startsWith("-") && !(ti >= 0 && i === ti + 1));
+  const [dest, srcs] = td ? [td, files] : [files[files.length - 1], files.slice(0, -1)];
+  if (!dest) return [];
+  // The destination itself (a file), and DEST/<basename of each source> (a directory).
+  return [dest, ...srcs.map((s) => path.join(dest, base(s)))];
+}
+
 /**
  * One simple command, wrappers already unwrapped.
  * @param {string[]} w @param {Ctx} ctx @returns {string | null}
@@ -139,10 +199,11 @@ function check(w, ctx) {
   const name = base(w[0] || "");
   const args = w.slice(1);
 
-  if (name === CLI) {
-    const verb = args.find((a) => !a.startsWith("-")) || "";
-    if (verb === "remove") ctx.ask = true;
-    return null; // exempt from rule 1; its redirects were checked by the caller
+  if (name === CLI) return cliWords(w, ctx); // exempt from rule 1; its redirects were checked by scan
+
+  if (URL_TOOLS.has(name) || SOCKET_TOOLS.has(name)) {
+    const term = args.map((a) => POSTURE_TERM.exec(a)).find(Boolean);
+    if (term) return termReason(term[0]);
   }
 
   if (URL_TOOLS.has(name)) {
@@ -160,7 +221,7 @@ function check(w, ctx) {
       const t = urlTarget(a, ctx);
       if (t && /:\d/.test(a)) return httpReason(t);
     }
-    const hostSeen = args.some((a) => LOOPBACK.has(normHost(a)) || ctx.targets.some((t) => t.host === normHost(a)));
+    const hostSeen = args.some((a) => isLoopback(normHost(a)) || ctx.targets.some((t) => t.host === normHost(a)));
     const t = hostSeen ? ctx.targets.find((x) => args.includes(String(x.port))) : null;
     if (t) return httpReason(t);
   }
@@ -168,26 +229,33 @@ function check(w, ctx) {
   /** @type {string[]} */
   const targets = [];
   const files = args.filter((a) => !a.startsWith("-"));
-  if (LAST_TARGET.has(name) && files.length) targets.push(files[files.length - 1]);
+  if (LAST_TARGET.has(name)) targets.push(...copyTargets(args));
   if (ALL_TARGETS.has(name)) targets.push(...files);
-  if ((name === "sed" || name === "perl") && args.some((a) => /^-[a-z]*i/.test(a))) targets.push(...files);
+  if ((name === "sed" || name === "perl") && args.some((a) => /^(-[a-z]*i|--in-place)/.test(a))) targets.push(...files);
   if (name === "dd") targets.push(...args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3)));
   if (targets.some((t) => isIni(t, ctx))) return INI_REASON;
   return null;
 }
 
 /**
- * Strip VAR=x and wrappers, follow shells / eval / nix, then check what runs.
- * @param {string[]} words @param {Ctx} ctx @param {number} depth
+ * Strip reserved words, VAR=x and wrappers, follow shells / eval / nix / interpreters, then
+ * check what runs.
+ * @param {string[]} words @param {Ctx} ctx @param {number} depth @param {Info} info
  * @param {string} [body] the heredoc this command reads (a shell runs it)
  * @returns {string | null}
  */
-function analyse(words, ctx, depth, body = "") {
-  if (depth > MAX_DEPTH) return null;
+function analyse(words, ctx, depth, info, body = "") {
+  if (depth > MAX_DEPTH) return DEPTH_REASON;
   const w = words.slice();
   for (;;) {
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w.shift();
+    while (w.length && (RESERVED.has(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]))) w.shift();
     const name = base(w[0] || "");
+    if (name === "watch") {
+      // watch runs its arguments through `sh -c`.
+      w.shift();
+      while (w.length && w[0].startsWith("-")) w.splice(0, /^(-n|--interval)$/.test(w[0]) ? 2 : 1);
+      return scan(w.join(" "), ctx, depth + 1);
+    }
     const spec = WRAP[name];
     if (!spec) break;
     w.shift();
@@ -213,22 +281,53 @@ function analyse(words, ctx, depth, body = "") {
   const rest = w.slice(1);
   if (ALL_SHELLS.has(name)) {
     const ci = rest.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
-    if (ci >= 0) return rest[ci + 1] === undefined ? null : scan(rest[ci + 1], ctx, depth + 1);
+    if (ci >= 0) {
+      const j = rest[ci + 1] === "--" ? ci + 2 : ci + 1;
+      return rest[j] === undefined ? null : scan(rest[j], ctx, depth + 1);
+    }
     if (body) return scan(body, ctx, depth + 1); // `bash <<EOF`: the heredoc is the script
+    let k = 0;
+    let stdin = false;
+    while (k < rest.length && /^[-+]/.test(rest[k])) {
+      if (rest[k] === "--") {
+        k++;
+        break;
+      }
+      if (/^-[A-Za-z]*s/.test(rest[k])) stdin = true;
+      k += /^[-+][oO]$/.test(rest[k]) ? 2 : 1;
+    }
+    if (stdin || k >= rest.length) {
+      info.stdinShell = true; // reads its script from a pipe (scan checks the other side)
+      return null;
+    }
+    // The operand: a script path (`sh …/torrent-ops remove`, R24) or a `<<<` here-string,
+    // which parse() leaves as a plain word; scanned as a script either way.
+    if (base(rest[k]) === CLI) return cliWords(rest.slice(k), ctx);
+    return scan(rest[k], ctx, depth + 1);
+  }
+  if (name === "node") {
+    let k = 0;
+    while (k < rest.length && rest[k].startsWith("-")) {
+      if (/^(-e|--eval|-p|--print)$/.test(rest[k])) return null; // interpreter-indirect: a stated gap
+      k += NODE_V.has(rest[k]) ? 2 : 1;
+    }
+    if (base(rest[k] || "") === "cli.mjs") return cliWords([CLI, ...rest.slice(k + 1)], ctx); // R24
+    return null;
   }
   if (name === "eval") return scan(rest.join(" "), ctx, depth + 1);
   if (name === "nix") {
-    const r = rest.indexOf("run");
-    if (r !== -1 && rest.slice(0, r).every((a) => a.startsWith("-"))) {
+    let r = 0;
+    while (r < rest.length && rest[r].startsWith("-")) r += rest[r] === "--option" ? 3 : NIX_V.has(rest[r]) ? 2 : 1;
+    if (rest[r] === "run") {
       // `nix run <installable> [-- args]` runs the installable's program with those args.
       const inst = rest.slice(r + 1).find((a) => !a.startsWith("-")) || "";
       const prog = inst.includes("#") ? inst.split("#").pop()?.split(".").pop() || "" : base(inst);
       const dd = rest.indexOf("--");
-      const hit = analyse([prog, ...(dd === -1 ? [] : rest.slice(dd + 1))], ctx, depth + 1);
+      const hit = analyse([prog, ...(dd === -1 ? [] : rest.slice(dd + 1))], ctx, depth + 1, info);
       if (hit) return hit;
     }
     const k = rest.findIndex((a) => a === "-c" || a === "--command");
-    return k === -1 ? null : analyse(rest.slice(k + 1), ctx, depth + 1);
+    return k === -1 ? null : analyse(rest.slice(k + 1), ctx, depth + 1, info);
   }
   if (name === "nix-shell") {
     for (let k = 0; k < rest.length; k++)
@@ -241,36 +340,62 @@ function analyse(words, ctx, depth, body = "") {
   return check(w, ctx);
 }
 
+/**
+ * Text fed to a shell on stdin (the other side of the pipe): any configured target, posture
+ * term, or command the scan rules catch.
+ * @param {string} word @param {Ctx} ctx @param {number} depth
+ */
+function piped(word, ctx, depth) {
+  for (const tok of word.split(/[\s'"`;|&()<>]+/)) {
+    const t = urlTarget(tok, ctx);
+    if (t) return httpReason(t);
+    const term = POSTURE_TERM.exec(tok);
+    if (term) return termReason(term[0]);
+  }
+  return scan(word, ctx, depth);
+}
+
 /** @param {string} cmd @param {Ctx} ctx @param {number} depth @returns {string | null} */
 function scan(cmd, ctx, depth) {
-  if (depth > MAX_DEPTH) return null;
-  for (const s of parse(cmd)) {
+  if (depth > MAX_DEPTH) return DEPTH_REASON;
+  const segs = parse(cmd);
+  /** @type {Info} */
+  const info = { stdinShell: false };
+  for (const s of segs) {
     if (s.redirects.some((t) => isIni(t, ctx))) return INI_REASON;
+    // /dev/tcp only where it opens a socket: a redirect target, or a word of an `exec` line.
+    const lead = s.words.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) || "";
+    const sockets = [...s.redirects, ...(base(lead) === "exec" ? s.words : [])];
+    for (const p of sockets) {
+      const t = devTcp(p, ctx);
+      if (t) return httpReason(t);
+    }
+    // R23: a posture term in a URL, in any word or heredoc body.
+    for (const x of [...s.words, ...s.redirects, s.body]) {
+      const term = urlTerm(x);
+      if (term) return termReason(term);
+    }
     // parse() keeps a quoted "$( … )" or a backtick span inside one word: re-scan any word that
     // holds one, with backticks turned into separators, so the command inside is seen too.
     // An unquoted backtick span is split across words, so the joined segment is re-scanned too.
     const all = [...s.words, ...s.redirects];
-    const subs = all.filter((w) => w.includes("$(") || w.includes("`"));
-    if (all.some((w) => w.includes("`"))) subs.push(all.join(" "));
-    for (const w of subs) {
-      const hit = scan(w.replace(/`/g, ";"), ctx, depth + 1);
+    const subs = all.filter((x) => x.includes("$(") || x.includes("`"));
+    if (all.some((x) => x.includes("`"))) subs.push(all.join(" "));
+    for (const x of subs) {
+      const hit = scan(x.replace(/`/g, ";"), ctx, depth + 1);
       if (hit) return hit;
     }
-    const hit = analyse(s.words, ctx, depth, s.body);
+    const hit = analyse(s.words, ctx, depth, info, s.body);
     if (hit) return hit;
   }
-  return null;
-}
-
-/** @param {string} cmd @param {Ctx} ctx @returns {string | null} */
-function wholeText(cmd, ctx) {
-  if (/initialize\.json/i.test(cmd))
-    return "`…/initialize.json` is a service's first-run setup endpoint; calling it re-runs setup and can reset authentication. " + POSTURE;
-  if (/setPreferences/i.test(cmd)) return "qBittorrent's setPreferences changes its binding, authentication and limits. " + POSTURE;
-  for (const m of cmd.matchAll(/\/dev\/(?:tcp|udp)\/([^/\s"']+)\/(\d+)/g)) {
-    const t = urlTarget(`${m[1]}:${m[2]}`, ctx);
-    if (t) return httpReason(t);
-  }
+  // A shell reading stdin with other commands on the line: parse() does not keep separators,
+  // so every other segment counts as the pipe's left side (`echo '…' | bash`).
+  if (info.stdinShell && segs.length > 1)
+    for (const s of segs)
+      for (const x of [...s.words, s.body]) {
+        const hit = x && piped(x, ctx, depth + 1);
+        if (hit) return hit;
+      }
   return null;
 }
 
@@ -294,8 +419,7 @@ function pre(input, cfg) {
     return isIni(p, ctx) ? { decision: "deny", reason: INI_REASON } : null;
   }
   if (tool !== "Bash" || typeof ti.command !== "string") return null;
-  const cmd = ti.command;
-  const reason = wholeText(cmd, ctx) || scan(cmd, ctx, 0);
+  const reason = scan(ti.command, ctx, 0);
   if (reason) return { decision: "deny", reason };
   if (ctx.ask)
     return { decision: "ask", reason: "`torrent-ops remove` drops torrents from qBittorrent (their files stay on disk for the orphan bin). Confirm the hashes before it runs." };
@@ -310,7 +434,7 @@ function main() {
     const { loadConfig } = require("../lib/config.js");
     verdict = pre(input, loadConfig().values);
   } catch {
-    process.exit(0); // fail open: a lane-keeper, not a sandbox
+    process.exit(0); // fail open on bad input: a lane-keeper, not a sandbox
   }
   if (!verdict) process.exit(0);
   // Written synchronously: an async write to a pipe can be cut short by process.exit.

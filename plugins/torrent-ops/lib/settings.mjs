@@ -2,18 +2,15 @@
 // thing it deliberately does not do, expanding a leading `~/` in path settings (R1). config.js
 // is a byte-identical copy shared with the opera plugins, so the expansion lives here.
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
 
-const config = createRequire(import.meta.url)("./config.js");
+const require = createRequire(import.meta.url);
+const config = require("./config.js");
 
 /** Path settings whose value may start with `~/`. */
 const PATH_KEYS = ["qbittorrent.ini", "prowlarr.configPath", "policy.path"];
 
-/** `~` or `~/x` becomes the home directory; `~user`, an inner `~` and "" pass through. */
-export function expandHome(p, home = homedir()) {
-  if (p === "~") return home;
-  return p.startsWith("~/") ? home + p.slice(1) : p;
-}
+/** `~` or `~/x` becomes the home directory (one copy in ./home.js, shared with the guard). */
+export const expandHome = require("./home.js").expandHome;
 
 /** @returns {{ values: Record<string, any>, sources: Record<string, string>, errors: string[], file: string }} */
 export function loadSettings() {

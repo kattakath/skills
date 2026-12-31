@@ -117,7 +117,26 @@ expect("input: Write without a file_path", "allow", run("Write", { content: "x" 
 // A configured URL that does not parse drops that target only; the other rules still hold.
 expect("input: unparseable qBittorrent URL drops its target", "allow", run("Bash", { command: "curl 127.0.0.1:8080/x" }, { TORRENT_OPS_QBT_URL: "::not a url::" }));
 expect("input: unparseable qBittorrent URL keeps Prowlarr", "deny", run("Bash", { command: "curl 127.0.0.1:9696/x" }, { TORRENT_OPS_QBT_URL: "::not a url::" }));
-expect("input: deep nesting stays bounded", "allow", run("Bash", { command: `${"bash -c ".repeat(40)}true` }));
+// Hostile sizes stay linear: a 100k-character word must not take the hook near its 10 s timeout.
+for (const [name, command] of [
+  ["size: long dotted host", `curl ${"a.".repeat(50000)}x`],
+  ["size: long host and port", `curl ${"a".repeat(100000)}:${"1".repeat(50000)}!`],
+  ["size: long /dev/tcp-like word", `/dev/tcp/${"a".repeat(100000)}`],
+]) {
+  const t0 = Date.now();
+  expect(name, "allow", run("Bash", { command }));
+  const ms = Date.now() - t0;
+  n++;
+  if (ms > 2000) {
+    fail++;
+    console.log(`FAIL ${name}: took ${ms} ms`);
+  }
+}
+
+// Nesting past the depth cap (8) denies rather than going unchecked; shallow nesting passes.
+expect("depth: nine evals deny at the cap", "deny", run("Bash", { command: `${"eval ".repeat(9)}true` }));
+expect("depth: three evals of a harmless command pass", "allow", run("Bash", { command: `${"eval ".repeat(3)}true` }));
+expect("depth: unquoted bash -c chain stays bounded", "allow", run("Bash", { command: `${"bash -c ".repeat(40)}true` }));
 
 if (process.argv.includes("--table")) console.log(["| want | result | case | input |", "|---|---|---|---|", ...table].join("\n"));
 console.log(`${n - fail}/${n} torrent-ops guard cases pass`);

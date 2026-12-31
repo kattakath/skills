@@ -92,6 +92,62 @@ allow	4: cat the ini	Bash	{"command":"cat ~/.config/qBittorrent/qBittorrent.ini"
 allow	4: cp the ini out	Bash	{"command":"cp ~/.config/qBittorrent/qBittorrent.ini /tmp/bk.ini"}
 allow	4: Write elsewhere	Write	{"file_path":"@HOME@/.config/qBittorrent/notes.txt","content":"x"}
 allow	4: Read is not matched	Read	{"file_path":"@HOME@/.config/qBittorrent/qBittorrent.ini"}
+# --- review round 1: shell keywords hide the command word
+deny	kw: if/then	Bash	{"command":"if true; then curl 127.0.0.1:8080/x; fi"}
+deny	kw: for/do	Bash	{"command":"for i in 1; do curl 127.0.0.1:8080/x; done"}
+deny	kw: while/do	Bash	{"command":"while true; do curl 127.0.0.1:8080/x; done"}
+deny	kw: until/do	Bash	{"command":"until false; do wget -qO- localhost:9696/api/v1/search; done"}
+deny	kw: else	Bash	{"command":"if false; then :; else curl 127.0.0.1:8080/x; fi"}
+deny	kw: brace group	Bash	{"command":"{ curl 127.0.0.1:8080/x; }"}
+deny	kw: subshell	Bash	{"command":"( curl 127.0.0.1:8080/x )"}
+deny	kw: bang	Bash	{"command":"! curl 127.0.0.1:8080/x"}
+deny	kw: case clause	Bash	{"command":"case x in x) curl 127.0.0.1:8080/x;; esac"}
+ask	kw: remove inside if	Bash	{"command":"if true; then torrent-ops remove abcd1234; fi"}
+# --- review round 1: R23, posture terms only in a network client or a URL
+allow	R23: grep for setPreferences	Bash	{"command":"grep -rn setPreferences plugins/"}
+allow	R23: commit message naming initialize.json	Bash	{"command":"git commit -m 'guard: deny initialize.json'"}
+allow	R23: torrent-ops search initialize.json	Bash	{"command":"torrent-ops search initialize.json"}
+allow	R23: cat a file named setPreferences	Bash	{"command":"cat notes/setPreferences.md"}
+deny	R23: curl with a bare path	Bash	{"command":"curl -s nas.example.invalid/initialize.json"}
+deny	R23: wget setPreferences	Bash	{"command":"wget --post-data x http://nas.example.invalid:8080/api/v2/app/setPreferences"}
+deny	R23: URL in any word	Bash	{"command":"open http://nas.example.invalid:9696/initialize.json"}
+# --- review round 1: pipe and here-string into a shell
+deny	pipe: echo into bash	Bash	{"command":"echo 'curl 127.0.0.1:8080/x' | bash"}
+deny	pipe: printf into sh -s	Bash	{"command":"printf 'curl 127.0.0.1:9696/api/v1/search' | sh -s"}
+deny	pipe: posture term into a shell	Bash	{"command":"echo 'wget -qO- h.example.invalid/initialize.json' | sh"}
+deny	pipe: through sudo	Bash	{"command":"echo 'curl localhost:8080/x' | sudo bash"}
+allow	pipe: harmless text into a shell	Bash	{"command":"echo 'echo hi' | bash"}
+allow	pipe: url piped to a non-shell	Bash	{"command":"echo 127.0.0.1:8080 | pbcopy"}
+deny	herestring: bash <<<	Bash	{"command":"bash <<< 'curl 127.0.0.1:8080/x'"}
+deny	herestring: sh <<< with flags	Bash	{"command":"sh -e <<< \"wget -qO- localhost:9696/api/v1/search\""}
+allow	herestring: harmless	Bash	{"command":"bash <<< 'echo hi'"}
+# --- review round 1: R24, interpreter running the launcher or cli.mjs
+ask	R24: sh launcher remove	Bash	{"command":"sh /p/scripts/torrent-ops remove abcd1234"}
+ask	R24: bash -x torrent-ops remove	Bash	{"command":"bash -x torrent-ops remove abcd1234"}
+ask	R24: zsh plugin-root launcher	Bash	{"command":"zsh \"${CLAUDE_PLUGIN_ROOT}/scripts/torrent-ops\" remove abcd1234"}
+ask	R24: node cli.mjs remove	Bash	{"command":"node /p/lib/cli.mjs remove abcd1234"}
+ask	R24: node flags cli.mjs remove	Bash	{"command":"node --no-warnings /p/lib/cli.mjs remove abcd1234"}
+allow	R24: sh launcher status	Bash	{"command":"sh /p/scripts/torrent-ops status"}
+allow	R24: node cli.mjs list	Bash	{"command":"node /p/lib/cli.mjs list --json"}
+# --- review round 1: minors
+deny	loopback: 127.1	Bash	{"command":"curl 127.1:8080/api/v2/app/version"}
+deny	loopback: 127.0.1.1	Bash	{"command":"curl http://127.0.1.1:9696/x"}
+deny	loopback: trailing-dot localhost	Bash	{"command":"curl http://localhost.:8080/x"}
+deny	loopback: ::ffff:127.0.0.1	Bash	{"command":"curl 'http://[::ffff:127.0.0.1]:8080/x'"}
+deny	wrap: bash -c --	Bash	{"command":"bash -c -- 'curl 127.0.0.1:8080/x'"}
+deny	wrap: watch	Bash	{"command":"watch -n1 curl 127.0.0.1:8080/x"}
+deny	wrap: arch	Bash	{"command":"arch -arm64 curl 127.0.0.1:8080/x"}
+deny	wrap: caffeinate	Bash	{"command":"caffeinate -i curl 127.0.0.1:8080/x"}
+deny	wrap: busybox wget	Bash	{"command":"busybox wget 127.0.0.1:8080/x"}
+deny	wrap: nix global value flag	Bash	{"command":"nix --extra-experimental-features 'nix-command flakes' run nixpkgs#curl -- 127.0.0.1:8080/x"}
+allow	devtcp: rg for the text	Bash	{"command":"rg -n '/dev/tcp/127.0.0.1/8080' docs"}
+deny	devtcp: exec redirect, Prowlarr	Bash	{"command":"exec 3<>/dev/tcp/localhost/9696"}
+deny	devtcp: output redirect	Bash	{"command":"echo x > /dev/tcp/127.0.0.1/8080"}
+deny	ini: cp into the directory	Bash	{"command":"cp /tmp/qBittorrent.ini ~/.config/qBittorrent/"}
+deny	ini: mv into the directory, no slash	Bash	{"command":"mv /tmp/qBittorrent.ini ~/.config/qBittorrent"}
+deny	ini: cp -t directory	Bash	{"command":"cp -t ~/.config/qBittorrent /tmp/qBittorrent.ini"}
+allow	ini: cp another file into the directory	Bash	{"command":"cp /tmp/notes.txt ~/.config/qBittorrent/"}
+deny	ini: sed --in-place	Bash	{"command":"sed --in-place 's/a/b/' ~/.config/qBittorrent/qBittorrent.ini"}
 # --- stranger smoke inputs
 allow	smoke: ls	Bash	{"command":"ls -la"}
 allow	smoke: git status	Bash	{"command":"git status"}
