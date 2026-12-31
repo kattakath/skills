@@ -23,6 +23,6 @@ export function readRanking(path) {
   const r = doc && typeof doc === "object" ? doc.ranking : undefined;
   if (!r || typeof r !== "object" || Array.isArray(r)) throw unavailable("no ranking in policy file");
   if (r.sort !== "seeders") throw unavailable("ranking.sort is not seeders");
-  if (!Number.isInteger(r.maxSizeBytes) || r.maxSizeBytes < 0) throw unavailable("ranking.maxSizeBytes is not an integer >= 0");
+  if (!Number.isSafeInteger(r.maxSizeBytes) || r.maxSizeBytes < 0) throw unavailable("ranking.maxSizeBytes is not an integer >= 0");
   return { sort: "seeders", maxSizeBytes: r.maxSizeBytes };
 }

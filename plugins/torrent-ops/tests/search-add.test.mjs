@@ -295,6 +295,43 @@ test("add: qBittorrent 415 and unreachable exit 1 add failed", async () => {
   });
 });
 
+test("add: qBittorrent >=5.2 JSON, 200 success prints added_torrent_ids[0] (R20)", () =>
+  withStack({ add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["c".repeat(40)] } } }, async ({ env }) => {
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`added ${"c".repeat(40)}`));
+  }));
+
+test("add: qBittorrent >=5.2 JSON, 202 pending is success; falls back to the btih", () =>
+  withStack({ add: { status: 202, body: { success_count: 0, pending_count: 1, failure_count: 0, added_torrent_ids: [] } } }, async ({ env }) => {
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`added ${HASH_B}`));
+  }));
+
+test("add: qBittorrent >=5.2 JSON, 409 all failed exits 1 add failed", () =>
+  withStack({ add: { status: 409, body: { success_count: 0, pending_count: 0, failure_count: 1, added_torrent_ids: [] } } }, async ({ env }) => {
+    const r = await run(["add", "q"], env);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /add failed/);
+  }));
+
+test("add: JSON 200 with failure_count > 0 or nothing added is a failure", async () => {
+  for (const body of [{ success_count: 1, pending_count: 0, failure_count: 1 }, { success_count: 0, pending_count: 0, failure_count: 0 }]) {
+    await withStack({ add: { body } }, async ({ env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, /add failed/);
+    });
+  }
+});
+
+test("search: a Prowlarr 500 whose body echoes the key leaks nothing", () =>
+  withStack({ search: { status: 500, body: `error for apikey ${KEY}` } }, async ({ env }) => {
+    const r = await run(["search", "q"], env);
+    assert.equal(r.status, 1);
+  }));
+
 test("add --json: hash only, no URL", () =>
   withStack({}, async ({ env }) => {
     const r = await run(["add", "q", "--json"], env);

@@ -66,8 +66,10 @@ async function main(argv) {
  * Failure to reach or read a service, one place for every verb: E_NONLOOPBACK is a usage-class
  * exit 2 on stderr; anything else is `could not measure` (exit 1, one stdout line).
  */
-async function measureFail(e, service) {
-  const { sanitize } = await import("./table.mjs");
+async function measureFail(e, service, key) {
+  const { sanitize: clean } = await import("./table.mjs");
+  const { mask } = await import("./http.mjs");
+  const sanitize = (t) => clean(mask(t, key));
   if (e.code === "E_NONLOOPBACK") {
     process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
     return 2;
@@ -134,7 +136,7 @@ async function searchAdd(verb, args) {
   try {
     ranked = rank(await prowlarrSearch(values["prowlarr.url"], key, query), ranking);
   } catch (e) {
-    return measureFail(e, "prowlarr");
+    return measureFail(e, "prowlarr", key);
   }
 
   if (verb === "search") {
@@ -167,11 +169,20 @@ async function searchAdd(verb, args) {
     process.stdout.write(`add failed: ${why}\n`);
     return 1;
   };
+  let qbtId;
   try {
     const base = values["qbittorrent.url"].replace(/\/+$/, "");
     const { status, body } = await request(`${base}/api/v2/torrents/add`, { method: "POST", form: { urls: target } });
-    if (status !== 200) return addFailed(`qbittorrent answered HTTP ${status}`);
-    if (String(body).trim() !== "Ok.") return addFailed("qbittorrent refused the torrent");
+    // R20: <5.2 answers 200 "Ok."/"Fails."; >=5.2 answers JSON counts, 200 (none pending) or 202 (pending).
+    if (status !== 200 && status !== 202) return addFailed(`qbittorrent answered HTTP ${status}`);
+    const j = body !== null && typeof body === "object" && !Array.isArray(body) ? body : null;
+    const ok = j
+      ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0
+      : status === 200 && String(body).trim() === "Ok.";
+    if (!ok) return addFailed("qbittorrent refused the torrent");
+    if (j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
+      qbtId = String(j.added_torrent_ids[0]).toLowerCase();
+    }
   } catch (e) {
     if (e.code === "E_NONLOOPBACK") {
       process.stderr.write(`torrent-ops: E_NONLOOPBACK: ${sanitize(e.message)}\n`);
@@ -179,7 +190,7 @@ async function searchAdd(verb, args) {
     }
     return addFailed(e.code === "E_UNREACHABLE" ? "qbittorrent unreachable" : "qbittorrent request failed");
   }
-  const hash = hashOf(chosen, target);
+  const hash = qbtId ?? hashOf(chosen, target);
   process.stdout.write(json ? JSON.stringify({ added: true, hash }) + "\n" : `added ${hash}\n`);
   return 0;
 }
