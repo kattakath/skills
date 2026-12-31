@@ -80,7 +80,7 @@ const TORRENT_HASH = createHash("sha1").update(INFO).digest("hex");
 // A stateful qBittorrent: an accepted add shows up in /torrents/info unless `drop` (the live bug:
 // "Ok." answered, torrent never listed). The listed hash is the magnet's btih or the uploaded
 // torrent's infohash, else `fallbackHash`.
-function qbtRoutes({ add, drop, fallbackHash, preexisting = [] }) {
+function qbtRoutes({ add, drop, fallbackHash, listAs, preexisting = [] }) {
   const listed = preexisting.map((hash) => ({ hash, name: "x", state: "stalledUP", size: 1, ratio: 0, added_on: 1 }));
   return {
     "POST /api/v2/torrents/add": (rec) => {
@@ -91,7 +91,7 @@ function qbtRoutes({ add, drop, fallbackHash, preexisting = [] }) {
           const at = rec.rawBuf.indexOf("\r\n\r\n");
           if (at >= 0) hash = infoHashOf(rec.rawBuf.subarray(at + 4));
         }
-        hash = hash ?? fallbackHash;
+        hash = listAs ?? hash ?? fallbackHash;
         if (hash) listed.push({ hash, name: "new", state: "metaDL", size: 0, ratio: 0, added_on: 2 });
       }
       return add;
@@ -103,7 +103,7 @@ function qbtRoutes({ add, drop, fallbackHash, preexisting = [] }) {
 }
 
 async function withStack(opts, fn) {
-  const { results = RESULTS, add = { body: "Ok." }, search, download = magnetRedirect, drop = false, fallbackHash, preexisting } = opts;
+  const { results = RESULTS, add = { body: "Ok." }, search, download = magnetRedirect, drop = false, fallbackHash, listAs, preexisting } = opts;
   let prow;
   const withBase = (rs) => JSON.parse(JSON.stringify(rs).split(PROXY_BASE).join(prow.url));
   prow = await startStub({
@@ -111,7 +111,7 @@ async function withStack(opts, fn) {
     "GET /1/download": download,
     "GET /2/download": download,
   });
-  const qbt = await startStub(qbtRoutes({ add, drop, fallbackHash, preexisting }));
+  const qbt = await startStub(qbtRoutes({ add, drop, fallbackHash, listAs, preexisting }));
   try {
     const env = {
       TORRENT_OPS_PROWLARR_URL: prow.url,
@@ -394,6 +394,27 @@ test("add: no hash knowable (magnet without btih): success is a torrent new sinc
       assert.ok(qbt.requests.indexOf(info[0]) < qbt.requests.indexOf(posts(qbt)[0]), "snapshot was not taken before the post");
     },
   ));
+
+test("add: qBittorrent's added_torrent_ids[0] wins over the computed hash (v2-only / wrong infoHash)", () =>
+  withStack(
+    {
+      listAs: "9".repeat(40),
+      add: { body: { success_count: 1, pending_count: 0, failure_count: 0, added_torrent_ids: ["9".repeat(40)] } },
+    },
+    async ({ env }) => {
+      const r = await run(["add", "q"], env);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, `added ${"9".repeat(40)}\n`);
+    },
+  ));
+
+test("add: a loopback redirect to another origin (port) is refused", () =>
+  withStack({ download: () => ({ status: 302, headers: { location: `http://127.0.0.1:1/x?apikey=${KEY}` } }) }, async ({ qbt, env }) => {
+    const r = await run(["add", "q", "--pick", ID_A], env);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "add failed: indexer redirect not loopback\n");
+    assert.equal(posts(qbt).length, 0);
+  }));
 
 test("btihOf: hex is lowercased, base32 converts to hex, junk is undefined", () => {
   assert.equal(btihOf(`magnet:?xt=urn:btih:${"A".repeat(40)}`), "a".repeat(40));

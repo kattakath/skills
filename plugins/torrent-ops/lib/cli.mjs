@@ -398,7 +398,9 @@ async function searchAdd(verb, args) {
       ? j.failure_count === 0 && Number(j.success_count) + Number(j.pending_count) > 0
       : status === 200 && String(body).trim() === "Ok.";
     if (!ok) return addFailed("qbittorrent refused the torrent");
-    if (!target.hash && j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
+    // qBittorrent's own id (>=5.2) wins: it is the listed hash even for a v2-only torrent, where
+    // sha1(info) is not, or when an indexer's infoHash is wrong.
+    if (j && Array.isArray(j.added_torrent_ids) && /^[0-9a-f]{40}$/i.test(String(j.added_torrent_ids[0]))) {
       target.hash = String(j.added_torrent_ids[0]).toLowerCase();
     }
   } catch (e) {

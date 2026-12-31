@@ -96,8 +96,8 @@ const looksLikeTorrent = (buf, ct) =>
 
 /**
  * Resolve the chosen result. Order: a raw magnet: in magnetUrl is used as is; otherwise the
- * result's link (magnetUrl, else downloadUrl) is fetched on loopback, following only loopback
- * http redirects (at most 3), a magnet: Location ending the walk.
+ * result's link (magnetUrl, else downloadUrl) is fetched on loopback, following only redirects to
+ * the same loopback origin (at most 3), a magnet: Location ending the walk.
  * The result's own 40-hex infoHash is kept as the hash when the target carries none of its own.
  * Throws E_GRAB with an apikey-masked one-line reason; never returns a URL to print.
  * @returns {Promise<{kind:"magnet", magnet:string, hash?:string} | {kind:"torrent", data:Buffer, hash?:string}>}
@@ -127,8 +127,11 @@ export async function resolveTarget(result, key, { timeoutMs = DOWNLOAD_TIMEOUT_
       if (/^magnet:/i.test(loc)) return { kind: "magnet", magnet: loc, hash: btihOf(loc) ?? own };
       let next;
       try {
-        next = new URL(loc, url).toString();
-        assertLoopback(next);
+        const n = new URL(loc, url);
+        assertLoopback(n.toString());
+        // Follow only within the same loopback origin (Prowlarr itself), never to another local port.
+        if (n.origin !== new URL(url).origin) throw new Error("other origin");
+        next = n.toString();
       } catch {
         throw grabFail("indexer redirect not loopback", key);
       }
