@@ -27,7 +27,6 @@
     "plugins/ci-watch/scripts/ci-watch.js",
     "plugins/ci-watch/scripts/poll-guard.js",
     "plugins/tool-habits/scripts/edit-habit.js",
-    "plugins/totp/scripts/totp-guard.js",
     "plugins/opera-bookmarks/scripts/guard.js",
     "plugins/opera-bookmarks/scripts/shell-split.js",
     "plugins/opera-pinboards/scripts/shell-split.js",
