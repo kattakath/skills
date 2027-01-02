@@ -15,9 +15,12 @@
  *   MERGED        0  merged
  *   RED           1  a required check's bucket is `fail` or `cancel` (named, with its link),
  *                    even while others still run; or DEQUEUED: it was armed or queued, and is
- *                    now open with neither (the queue's removal reason is named)
+ *                    now open with neither (the queue's removal reason is named); or CONFLICT:
+ *                    GitHub reads it as conflicting with its base (`DIRTY`) two polls running
  *   STILL_RUNNING 4  the timeout passed with the PR still open (what is still pending is named)
- *   QUOTA_EXHAUSTED 5 / WATCH_FAILED 9  `gh` kept failing: rate limit, or anything else
+ *   QUOTA_EXHAUSTED 5 / WATCH_FAILED 9  `gh` kept failing: rate limit, or anything else (also
+ *                    when the timeout falls while the last poll failed: a blind watcher never
+ *                    reports STILL_RUNNING)
  *   CLOSED        7  closed without merging
  *   READY         8  never armed, and every required check passed: nothing will merge it, so
  *                    a person must (held for PR_WATCH_READY_GRACE_S first, so a PR that
@@ -28,7 +31,8 @@
  * `gh pr checks --required --json` (gh's own notion of required, rulesets included). Measured
  * on gh 2.106.1: with --json a failing check still exits 0, and a PR with no checks yet exits
  * 1 with "no (required) checks reported on the '<branch>' branch", which counts as pending.
- * A push to the PR branch needs no new watch: each poll reads the current head's checks.
+ * A push to the PR branch WHILE it waits needs no new watch: each poll reads the current head's
+ * checks. Once it has ended (RED, DEQUEUED, CONFLICT), start a new one after the fix or re-arm.
  *
  * Tunables (env, seconds): PR_WATCH_POLL_S 30, PR_WATCH_TIMEOUT_S 2700 (or --timeout),
  * PR_WATCH_READY_GRACE_S 120; count: PR_WATCH_MAX_FAILS 5 consecutive gh failures.
@@ -50,14 +54,14 @@ const OK_BUCKETS = new Set(["pass", "skipping"]);
 const NO_CHECKS = /no (required )?checks reported/i;
 
 const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
-  state title url isDraft autoMergeRequest{enabledAt} mergeQueueEntry{state}
+  state title url isDraft mergeStateStatus autoMergeRequest{enabledAt} mergeQueueEntry{state}
   timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{reason}}}}}}`;
 
 /** @param {string[]} args */
 const gh = (args) => execFileSync(GH, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 << 20, timeout: 30_000 });
 
 /**
- * @typedef {{ state: string, title: string, url: string, isDraft: boolean, autoMergeRequest: object | null,
+ * @typedef {{ state: string, title: string, url: string, isDraft: boolean, mergeStateStatus?: string, autoMergeRequest: object | null,
  *   mergeQueueEntry: { state: string } | null, timelineItems: { nodes: { reason?: string }[] } }} Pr
  * @typedef {{ name: string, bucket: string, link?: string, workflow?: string }} Check
  */
@@ -110,6 +114,9 @@ function watch(repo, number, timeoutS) {
   const deadline = Date.now() + timeoutS * 1000;
   let everArmed = false;
   let unarmedPolls = 0;
+  let dirtyPolls = 0;
+  /** @type {unknown} */
+  let lastErr = null;
   /** @type {number | null} */
   let readySince = null;
   let fails = 0;
@@ -128,6 +135,7 @@ function watch(repo, number, timeoutS) {
       quota = false;
     } catch (e) {
       fails++;
+      lastErr = e;
       quota = QUOTA_TEXT.test(errMsg(e));
       if (fails >= T.maxFails) {
         const status = quota ? "QUOTA_EXHAUSTED" : "WATCH_FAILED";
@@ -139,6 +147,10 @@ function watch(repo, number, timeoutS) {
     }
     const bad = checks.filter((c) => RED_BUCKETS.has(c.bucket));
     if (bad.length) return { code: EXIT.RED, text: line("RED", label, pr, `required check(s) ${bad.map(named).join("; ")}`) };
+    // GitHub computes mergeability lazily (UNKNOWN first), so DIRTY must hold two polls running.
+    if (pr.mergeStateStatus === "DIRTY") {
+      if (++dirtyPolls >= 2) return { code: EXIT.RED, text: line("CONFLICT", label, pr, "it conflicts with its base branch; nothing will merge it until a person resolves that") };
+    } else dirtyPolls = 0;
 
     if (pr.autoMergeRequest || pr.mergeQueueEntry) {
       everArmed = true;
@@ -159,10 +171,12 @@ function watch(repo, number, timeoutS) {
     if (Date.now() + T.poll * 1000 > deadline) break;
     sleep(T.poll);
   }
+  if (fails) {
+    const status = quota ? "QUOTA_EXHAUSTED" : "WATCH_FAILED";
+    return { code: quota ? EXIT.QUOTA_EXHAUSTED : EXIT.WATCH_FAILED, text: line(status, label, null, `timed out after ${timeoutS}s with gh failing (${fails}x): ${errMsg(lastErr)}`) };
+  }
   const pending = checks.filter((c) => !OK_BUCKETS.has(c.bucket) && !RED_BUCKETS.has(c.bucket));
-  const detail = fails
-    ? `timed out after ${timeoutS}s while gh was failing`
-    : `open after ${timeoutS}s; ${pending.length ? `pending: ${pending.map(named).join("; ")}` : checks.length ? "required checks pass" : "no required checks reported"}${everArmed ? ", armed" : ", not armed"}`;
+  const detail = `open after ${timeoutS}s; ${pending.length ? `pending: ${pending.map(named).join("; ")}` : checks.length ? "required checks pass" : "no required checks reported"}${everArmed ? ", armed" : ", not armed"}`;
   return { code: EXIT.STILL_RUNNING, text: line("STILL_RUNNING", label, pr, detail) };
 }
 

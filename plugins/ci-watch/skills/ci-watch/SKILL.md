@@ -158,15 +158,18 @@ on the FIRST of these, printing one line `pr-watch <STATUS>: <owner/repo>#<n> "<
 | Status | Exit | Meaning | Do |
 |---|---|---|---|
 | `MERGED` | 0 | Merged | Nothing. A one-line FYI |
-| `RED` | 1 | A required check's bucket is `fail` or `cancel`, even while others still run. The line names each one with its link | Fix forward on the PR branch. The same watch keeps reading the new head, so no new watch is needed unless this one has ended |
-| `DEQUEUED` | 1 | It was armed or queued, and is now open with neither for two polls running. The line names the queue's removal reason (`failed_checks`, `checks_timed_out`, `manual`) | A merge-queue check failed where the PR's own checks can't show it: read the `merge_group` run. Fix, then re-arm |
-| `STILL_RUNNING` | 4 | Still open at the timeout (default 2700 s). The line names what is still pending | Watch it again; don't assume either outcome |
-| `QUOTA_EXHAUSTED` / `WATCH_FAILED` | 5 / 9 | `gh` failed 5 polls in a row: a rate limit, or anything else | Watch it again once `gh` works |
+| `RED` | 1 | A required check's bucket is `fail` or `cancel`, even while others still run. The line names each one with its link | Fix forward on the PR branch, then start a NEW watch: this one has ended |
+| `DEQUEUED` | 1 | It was armed or queued, and is now open with neither for two polls running. The line names the queue's removal reason (`failed_checks`, `checks_timed_out`, `manual`) | A merge-queue check failed where the PR's own checks can't show it: read the `merge_group` run. Fix, re-arm, then start a new watch |
+| `CONFLICT` | 1 | GitHub reads the PR as conflicting with its base (`mergeStateStatus` `DIRTY`) two polls running | Rebase or resolve, push, then start a new watch |
+| `STILL_RUNNING` | 4 | Still open at the timeout (default 2700 s). The line names what is still pending, and whether it is armed. An armed, green PR that something else holds (a required review, a branch behind its base) ends here | Read the PR; watch it again; don't assume either outcome |
+| `QUOTA_EXHAUSTED` / `WATCH_FAILED` | 5 / 9 | `gh` failed 5 polls in a row, or was failing when the timeout fell: a rate limit, or anything else | Watch it again once `gh` works |
 | `CLOSED` | 7 | Closed without merging | Tell the user if it was not you |
 | `READY` | 8 | Never armed, and every required check passed or skipped for 120 s: nothing will merge it | A person must merge it. A hub never does: tell the operator |
 
-"No required checks reported yet" counts as pending, never as a pass or RED. Tunables are in
-the script's header.
+"No required checks reported yet" counts as pending, never as a pass or RED. A push to the PR
+branch while the watch is still waiting needs no new watch: each poll reads the current
+head's checks. A draft with green checks reads `READY` (it cannot auto-merge). Tunables are
+in the script's header.
 
 ## Pitfalls
 

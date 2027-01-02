@@ -72,13 +72,15 @@ Auto-merge and the merge queue look like a wait, but two outcomes never end it:
 
 `pr-watch.js --pr <n>`, run in the background, ends on the FIRST of MERGED, CLOSED, RED (a
 `fail` or `cancel` bucket among the required checks, named with links), DEQUEUED (armed or
-queued, then open with neither for two polls), READY (never armed, all required checks
-green: a person must merge it) or the timeout. It reuses ci-watch.js's exit table and `gh`
+queued, then open with neither for two polls), CONFLICT (`DIRTY` two polls running), READY
+(never armed, all required checks green: a person must merge it) or the timeout. A watcher
+blind because `gh` is failing ends as WATCH_FAILED or QUOTA_EXHAUSTED, never as the
+timeout's STILL_RUNNING. It reuses ci-watch.js's exit table and `gh`
 override, and the statuses are one table in SKILL.md § Watching a PR.
 - **Measured on gh 2.106.1:** `gh pr checks --required --json` exits 0 with a failing check
   in the list. A PR with no checks yet exits 1 with "no (required) checks reported", which the
   watcher reads as pending.
-- **Tests:** 35 cases on the gh stub (`tests/pr-watch-cases.sh`). Mutants that drop the RED
+- **Tests:** 41 cases on the gh stub (`tests/pr-watch-cases.sh`). Mutants that drop the RED
   branch, the DEQUEUED branch, the two-poll disarm or the no-checks-yet case each fail it.
 
 ### `scripts/poll-guard.js`: no foreground CI polling (since 1.4.0)

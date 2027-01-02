@@ -30,8 +30,9 @@ st() {
   [ "$3" = auto ] && am='{"enabledAt":"2027-01-02T00:00:00Z"}'
   [ "$3" = queue ] && mq='{"state":"AWAITING_CHECKS"}'
   [ -n "${4:-}" ] && nodes="[{\"reason\":\"$4\"}]"
-  printf '{"data":{"repository":{"pullRequest":{"state":"%s","title":"bump x","url":"https://github.com/o/r/pull/7","isDraft":false,"autoMergeRequest":%s,"mergeQueueEntry":%s,"timelineItems":{"nodes":%s}}}}}' \
-    "$2" "$am" "$mq" "$nodes" >"$F/pr-state.$1.json"
+  # $MSS sets mergeStateStatus (default CLEAN); $DRAFT=true marks a draft.
+  printf '{"data":{"repository":{"pullRequest":{"state":"%s","title":"bump x","url":"https://github.com/o/r/pull/7","isDraft":%s,"mergeStateStatus":"%s","autoMergeRequest":%s,"mergeQueueEntry":%s,"timelineItems":{"nodes":%s}}}}}' \
+    "$2" "${DRAFT:-false}" "${MSS:-CLEAN}" "$am" "$mq" "$nodes" >"$F/pr-state.$1.json"
 }
 # ck <k> <name:bucket>... | NONE | FAIL  -> pr-checks.<k>.json
 ck() {
@@ -103,6 +104,23 @@ fx flaky; st 1 OPEN auto; st 3 MERGED none; ck 1 FAIL; ck 2 gate:pending; pw --p
 check "flaky: one gh failure is retried, not reported" "$RC:$(grep -c '^pr-watch MERGED' <<<"$OUT")" "0:1"
 fx broken; st 1 OPEN auto; ck 1 FAIL; PR_WATCH_MAX_FAILS=3 pw --pr 7 --repo o/r
 check "broken: gh failing N times in a row is WATCH_FAILED (exit 9), never a timeout" "$RC:$(grep -c '^pr-watch WATCH_FAILED.*3x in a row.*502' <<<"$OUT")" "9:1"
+
+fx deadline; st 1 OPEN auto; ck 1 FAIL; TMO=0 pw --pr 7 --repo o/r
+check "gh failing when the timeout falls: WATCH_FAILED (9), never STILL_RUNNING" "$RC:$(grep -c '^pr-watch WATCH_FAILED.*timed out after 0s with gh failing.*502' <<<"$OUT")" "9:1"
+fx quota; st 1 OPEN auto; printf 'API rate limit exceeded' >"$F/pr-checks.1.json"
+printf '#!/bin/sh\ncase "$1 $2" in "pr checks") echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1;; esac\nexec node %s "$@"\n' "$STUB" >"$F/gh"; chmod +x "$F/gh"
+OUT=$(env CI_WATCH_FIXTURE="$F" CI_WATCH_GH="$F/gh" PR_WATCH_POLL_S=0 PR_WATCH_MAX_FAILS=2 PR_WATCH_TIMEOUT_S=5 node "$PW" --pr 7 --repo o/r 2>/dev/null); RC=$?
+check "quota: a rate-limited gh is QUOTA_EXHAUSTED (5), not WATCH_FAILED" "$RC:$(grep -c '^pr-watch QUOTA_EXHAUSTED.*rate limit' <<<"$OUT")" "5:1"
+fx gqlerr; printf '{"errors":[{"message":"Could not resolve to a PullRequest with the number of 7."}]}' >"$F/pr-state.1.json"; PR_WATCH_MAX_FAILS=2 pw --pr 7 --repo o/r
+check "graphql errors body: counted as a gh failure, ends WATCH_FAILED" "$RC:$(grep -c '^pr-watch WATCH_FAILED.*no pull request o/r#7' <<<"$OUT")" "9:1"
+
+# ── CONFLICT and drafts ──────────────────────────────────────────────────────────────────────
+fx dirty; MSS=DIRTY st 1 OPEN auto; ck 1 gate:pass; pw --pr 7 --repo o/r
+check "conflict: DIRTY two polls running is CONFLICT (exit 1)" "$RC:$(grep -c '^pr-watch CONFLICT.*conflicts with its base' <<<"$OUT"):$(polls)" "1:1:2"
+fx dirtyonce; MSS=DIRTY st 1 OPEN auto; MSS=CLEAN st 2 OPEN auto; st 3 MERGED none; ck 1 gate:pass; pw --pr 7 --repo o/r
+check "conflict: one DIRTY read that clears is not CONFLICT" "$RC:$(grep -c '^pr-watch MERGED' <<<"$OUT")" "0:1"
+fx draft; DRAFT=true st 1 OPEN none; ck 1 gate:pass; pw --pr 7 --repo o/r
+check "draft: green and unarmed is READY, marked (draft)" "$RC:$(grep -c '^pr-watch READY.*(draft)' <<<"$OUT")" "8:1"
 
 # ── usage and repo resolution ────────────────────────────────────────────────────────────────
 fx url; st 1 MERGED none; pw --pr https://github.com/acme/tool/pull/12
