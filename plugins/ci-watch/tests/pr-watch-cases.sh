@@ -117,8 +117,8 @@ check "graphql errors body: counted as a gh failure, ends WATCH_FAILED" "$RC:$(g
 # ── CONFLICT and drafts ──────────────────────────────────────────────────────────────────────
 fx dirty; MSS=DIRTY st 1 OPEN auto; ck 1 gate:pass; pw --pr 7 --repo o/r
 check "conflict: DIRTY two polls running is CONFLICT (exit 1)" "$RC:$(grep -c '^pr-watch CONFLICT.*conflicts with its base' <<<"$OUT"):$(polls)" "1:1:2"
-fx dirtyonce; MSS=DIRTY st 1 OPEN auto; MSS=CLEAN st 2 OPEN auto; st 3 MERGED none; ck 1 gate:pass; pw --pr 7 --repo o/r
-check "conflict: one DIRTY read that clears is not CONFLICT" "$RC:$(grep -c '^pr-watch MERGED' <<<"$OUT")" "0:1"
+fx dirtyonce; MSS=DIRTY st 1 OPEN auto; MSS=CLEAN st 2 OPEN auto; MSS=DIRTY st 3 OPEN auto; st 4 MERGED none; ck 1 gate:pass; pw --pr 7 --repo o/r
+check "conflict: DIRTY, clear, DIRTY is not two in a row (the count resets)" "$RC:$(grep -c '^pr-watch MERGED' <<<"$OUT")" "0:1"
 fx draft; DRAFT=true st 1 OPEN none; ck 1 gate:pass; pw --pr 7 --repo o/r
 check "draft: green and unarmed is READY, marked (draft)" "$RC:$(grep -c '^pr-watch READY.*(draft)' <<<"$OUT")" "8:1"
 
