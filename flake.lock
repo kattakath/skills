@@ -71,11 +71,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798871732,
-        "narHash": "sha256-zV7jNUBRhx37yPXhCMKhZtFVdjjwt+LO9+S7n7ssG7c=",
+        "lastModified": 1798879306,
+        "narHash": "sha256-3s6Cg19IawqMgV75Z7wHTgxKzUkXIF6ZADns44HTQuw=",
         "owner": "kattakath",
         "repo": "plugin-lib",
-        "rev": "30d307e06aaad8ff802f223473d691057849a7c5",
+        "rev": "3eccfa82fd09102ee068fcb3d48365ef93702402",
         "type": "github"
       },
       "original": {
@@ -92,11 +92,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1798516052,
-        "narHash": "sha256-KShdv4vN8TDwtXE6Rib88PeFTddHTlPjaPFixFK4V+I=",
+        "lastModified": 1798877118,
+        "narHash": "sha256-YWansqUqIUrmB0mZkG3vANphMn4F5GfYY5whMDOLQTI=",
         "owner": "ismailkattakath",
         "repo": "repo-kit",
-        "rev": "fd47d3925f5d3d8bfd0d8291c369d5cb7c9addc7",
+        "rev": "4c9e382a6a5cd5fc442ff33b6ea78ad5c10069ca",
         "type": "github"
       },
       "original": {
