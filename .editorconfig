@@ -17,3 +17,4 @@ indent_size = 4
 
 [Makefile]
 indent_style = tab
+# TEST-ONLY DRIFT: write-files must regenerate this line away (v1.9.0 finish-push proof)
