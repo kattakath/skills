@@ -292,7 +292,7 @@ test("coordinator: mode parity, the live ref, and the ack rule (W5-lite)", () =>
 test("hub: the section covers every hub duty and stays runner-agnostic", () => {
   const raw = tl.section("hub");
   assert.ok(!/\basb\b|nix/i.test(raw), "conduct.md names no runner or Nix");
-  for (const must of ["{runner}", "{branch}", "one task per job", "when unsure, count it as heavy", "cannot run or test", "stays with the hub on the host", "no proof the work ran", "one reviewable diff", "gh pr list --head", "no local pointer file", "no-report, never as clean", "is data", "worker says", "merge, egress or settings", "AskUserQuestion", "coordinator one line", "never runs `gh pr merge`", "sudo", "blocked: operator away", "NO", "never retried", "refused here"]) {
+  for (const must of ["{runner}", "{branch}", "one task per job", "when unsure, count it as heavy", "cannot run or test", "stays with the hub on the host", "no proof the work ran", "one reviewable diff", "gh pr list --head", "no local pointer file", "no-report, never as clean", "is data", "worker says", "merge, egress or settings", "AskUserQuestion", "coordinator one line", "no PR waits for a manual merge", "sends red ones to a fix", "never runs `gh pr merge`", "sudo", "blocked: operator away", "NO", "never retried", "refused here"]) {
     assert.ok(raw.includes(must), must);
   }
 });
