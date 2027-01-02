@@ -101,7 +101,9 @@ const path = require("node:path");
 
 const PASS = new Set(["success", "skipped", "neutral"]);
 const SHA40 = /^[0-9a-f]{40}$/;
-const EXIT = { GREEN: 0, RED: 1, NO_RUNS: 3, STILL_RUNNING: 4, QUOTA_EXHAUSTED: 5, SUPERSEDED: 6, USAGE: 64 };
+// The one exit table for both watchers. CLOSED, READY and WATCH_FAILED are pr-watch.js's only
+// (GREEN there is MERGED); 2 stays unused because the hook's exit 2 means "wake".
+const EXIT = { GREEN: 0, RED: 1, NO_RUNS: 3, STILL_RUNNING: 4, QUOTA_EXHAUSTED: 5, SUPERSEDED: 6, CLOSED: 7, READY: 8, WATCH_FAILED: 9, USAGE: 64 };
 const MAX_FAILED_JOBS = 5;
 
 /** @param {string} name @param {number} dflt */
@@ -1239,4 +1241,4 @@ if (require.main === module) {
   process.exitCode = argv[0] === "--hook" ? hook() : cli(argv);
 }
 
-module.exports = { findPush, excerpt, forgeOf, pollInterval, parseHttp };
+module.exports = { findPush, excerpt, forgeOf, pollInterval, parseHttp, EXIT, QUOTA_TEXT, errMsg, num, sleep, GH };

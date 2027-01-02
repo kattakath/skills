@@ -134,6 +134,31 @@ if (args[0] === "api" && args[1] === "--hostname") {
   const gc = /^projects\/42\/repository\/commits\/([^/?]+)$/.exec(ep);
   if (gc) send(fs.existsSync(path.join(dir, `gl-commit-${gc[1]}.json`)) ? `gl-commit-${gc[1]}.json` : "gl-commit.json");
 }
+// pr-watch.js: `api graphql` (call k) -> pr-state.<k>.json, `pr checks` (call k) ->
+// pr-checks.<k>.json, both clamped like the run list. A pr-checks file holding NONE answers
+// gh's "no required checks" (exit 1); one holding FAIL answers an HTTP 502 (exit 1).
+/** @param {string} prefix */
+const sequenced = (prefix) => {
+  const counter = path.join(dir, `.${prefix}-count`);
+  const k = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
+  fs.writeFileSync(counter, String(k));
+  let i = k;
+  while (i > 1 && !fs.existsSync(path.join(dir, `${prefix}.${i}.json`))) i--;
+  const p = path.join(dir, `${prefix}.${i}.json`);
+  if (!fs.existsSync(p)) send(`${prefix}.${i}.json`);
+  const body = fs.readFileSync(p, "utf8").trim();
+  if (body === "NONE") {
+    process.stderr.write("no required checks reported on the 'feature' branch\n");
+    process.exit(1);
+  }
+  if (body === "FAIL") {
+    process.stderr.write("HTTP 502: Bad Gateway\n");
+    process.exit(1);
+  }
+  out(body);
+};
+if (args[0] === "api" && args[1] === "graphql") sequenced("pr-state");
+if (args[0] === "pr" && args[1] === "checks") sequenced("pr-checks");
 if (args[0] === "repo" && args[1] === "view") send("repo.json");
 if (args[0] === "run" && args[1] === "list") counted("run-list");
 if (args[0] === "run" && args[1] === "view") send(`run-view-${args[2]}.json`);

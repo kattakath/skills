@@ -60,6 +60,27 @@ waking the session twice. So it outlives its watch on purpose. Before 1.8.0 noth
 them: 906 had piled up on one machine by 2026-12-21. Now every watched push deletes markers
 older than 2 hours, past the ~52-minute worst-case watch.
 
+### `scripts/pr-watch.js`: an armed PR is not a wait that ends on its own (since 1.12.0)
+
+Auto-merge and the merge queue look like a wait, but two outcomes never end it:
+- **A red required check.** GitHub neither merges nor closes the PR. Measured: nix-config
+  #1184's required check went red 20 s after opening, and a merged/closed-only watcher hid
+  it until the operator looked (2027-01-02).
+- **A merge-queue ejection.** The PR is left open, unarmed and silent, and its own checks can
+  still read green because the failure is on the `merge_group` run. `failed_checks` removals:
+  skills #175 and #204, nix-config #1131 and #1157.
+
+`pr-watch.js --pr <n>`, run in the background, ends on the FIRST of MERGED, CLOSED, RED (a
+`fail` or `cancel` bucket among the required checks, named with links), DEQUEUED (armed or
+queued, then open with neither for two polls), READY (never armed, all required checks
+green: a person must merge it) or the timeout. It reuses ci-watch.js's exit table and `gh`
+override, and the statuses are one table in SKILL.md § Watching a PR.
+- **Measured on gh 2.106.1:** `gh pr checks --required --json` exits 0 with a failing check
+  in the list. A PR with no checks yet exits 1 with "no (required) checks reported", which the
+  watcher reads as pending.
+- **Tests:** 35 cases on the gh stub (`tests/pr-watch-cases.sh`). Mutants that drop the RED
+  branch, the DEQUEUED branch, the two-poll disarm or the no-checks-yet case each fail it.
+
 ### `scripts/poll-guard.js`: no foreground CI polling (since 1.4.0)
 
 A `PreToolUse` (Bash) hook that **denies** waiting on CI inside a turn, with the fix in the

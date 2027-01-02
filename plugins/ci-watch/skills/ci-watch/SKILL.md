@@ -6,7 +6,9 @@ description: >-
   a one-line FYI on green, a resolved report when something is wrong. Use when the user says "push to main", "don't wait for the checks", "watch CI
   in the background", "interrupt me only if it fails", "no PR, just push", or when a
   `ci-watch GREEN` / `RED` / `SUPERSEDED` / `NO_RUNS` / `STILL_RUNNING` / `QUOTA_EXHAUSTED` / `WATCH_FAILED` reminder arrives and has to be acted on.
-  Also use to watch a commit by hand: "is CI green for <sha>", "watch the checks on main".
+  Also use to watch a commit by hand: "is CI green for <sha>", "watch the checks on main";
+  and to watch a pull request after opening or arming it ("watch this PR", "wait for the
+  auto-merge", "tell me if the PR goes red"), or when a `pr-watch` line arrives.
   Covers the pre-push leak gates, what each wake-up means, and how to fix forward.
 ---
 
@@ -64,8 +66,15 @@ by hand (below).
 
 **After landing, nothing waits.** Follow-up steps (activating a host, the next task) start
 straight away; only a step whose input CI produces, such as a deploy that needs a warmed
-binary cache, waits for that one workflow. Where the repo arms auto-merge on a PR, the armed
-merge IS the wait.
+binary cache, waits for that one workflow.
+
+**An armed PR is NOT a wait that ends on its own.** GitHub neither merges nor closes an
+auto-merge PR whose required check went red, and a PR the merge queue ejects stays open,
+unarmed and silent. Measured: nix-config #1184's required check went red 20 s after opening,
+and a watcher that ended only on merged/closed hid it until the operator looked
+(2027-01-02). Queue ejections on `failed_checks`: skills #175 and #204, nix-config #1131 and
+#1157. So after opening or arming a PR, start ONE `pr-watch.js` in the background
+(§ Watching a PR).
 
 **Never poll CI in the foreground**: no `sleep` loop, no foreground `gh pr checks --watch` or
 `gh run watch`, no re-running `gh pr view`. A foreground poll blocks the user's keyboard for
@@ -135,6 +144,29 @@ Without `--repo`, the checkout's `origin` URL picks the forge. Run it with `run_
 4 still running, 5 quota exhausted, 6 superseded (its line on stdout; never 0, so a script
 cannot read a cancelled build as green), 64 usage or lookup error. The report lands in `$CLAUDE_PLUGIN_DATA`, or
 `<tmp>/ci-watch` outside a hook.
+
+## Watching a PR
+
+```bash
+node "<plugin>/scripts/pr-watch.js" --pr <number | PR url> [--repo owner/name] [--timeout <s>]
+```
+
+Run it with `run_in_background: true`: its exit is the wake-up, so nothing polls in the
+foreground. It polls every 30 s (one GraphQL read, plus `gh pr checks --required`) and ends
+on the FIRST of these, printing one line `pr-watch <STATUS>: <owner/repo>#<n> "<title>" — …`:
+
+| Status | Exit | Meaning | Do |
+|---|---|---|---|
+| `MERGED` | 0 | Merged | Nothing. A one-line FYI |
+| `RED` | 1 | A required check's bucket is `fail` or `cancel`, even while others still run. The line names each one with its link | Fix forward on the PR branch. The same watch keeps reading the new head, so no new watch is needed unless this one has ended |
+| `DEQUEUED` | 1 | It was armed or queued, and is now open with neither for two polls running. The line names the queue's removal reason (`failed_checks`, `checks_timed_out`, `manual`) | A merge-queue check failed where the PR's own checks can't show it: read the `merge_group` run. Fix, then re-arm |
+| `STILL_RUNNING` | 4 | Still open at the timeout (default 2700 s). The line names what is still pending | Watch it again; don't assume either outcome |
+| `QUOTA_EXHAUSTED` / `WATCH_FAILED` | 5 / 9 | `gh` failed 5 polls in a row: a rate limit, or anything else | Watch it again once `gh` works |
+| `CLOSED` | 7 | Closed without merging | Tell the user if it was not you |
+| `READY` | 8 | Never armed, and every required check passed or skipped for 120 s: nothing will merge it | A person must merge it. A hub never does: tell the operator |
+
+"No required checks reported yet" counts as pending, never as a pass or RED. Tunables are in
+the script's header.
 
 ## Pitfalls
 

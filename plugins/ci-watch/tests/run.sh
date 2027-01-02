@@ -597,6 +597,15 @@ pg_fail=$(printf '%s' "$pg_line" | sed -n 's/.* \([0-9]*\) failed$/\1/p')
 pass=$((pass + ${pg_pass:-0}))
 fail=$((fail + ${pg_fail:-1}))
 
+# scripts/pr-watch.js's cases (the armed-PR watcher; the same gh stub), counted in too.
+pw_out=$(bash "$(dirname "$0")/pr-watch-cases.sh" 2>&1)
+printf '%s\n' "$pw_out" | grep '^FAIL' || true
+pw_line=$(printf '%s\n' "$pw_out" | tail -1)
+pw_pass=$(printf '%s' "$pw_line" | sed -n 's/^pr-watch: \([0-9]*\) passed.*/\1/p')
+pw_fail=$(printf '%s' "$pw_line" | sed -n 's/.* \([0-9]*\) failed$/\1/p')
+pass=$((pass + ${pw_pass:-0}))
+fail=$((fail + ${pw_fail:-1}))
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
-FLOOR=250
+FLOOR=285
 [ "$fail" -eq 0 ] && [ "$pass" -ge "$FLOOR" ] || { [ "$pass" -lt "$FLOOR" ] && echo "case floor: $pass < $FLOOR"; exit 1; }

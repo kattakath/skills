@@ -1,8 +1,8 @@
 {
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "ci-watch",
-  "version": "1.11.0",
-  "description": "Push to main and keep working: a PostToolUse asyncRewake hook watches every CI run the pushed commit triggered (GitHub Actions through gh, gitlab.com pipelines through glab) and wakes the session on every outcome, green included, with a resolved report on anything else. Deterministic, no model in the loop. The statuses are listed in skills/ci-watch/SKILL.md.",
+  "version": "1.12.0",
+  "description": "Push to main and keep working: a PostToolUse asyncRewake hook watches every CI run the pushed commit triggered (GitHub Actions through gh, gitlab.com pipelines through glab) and wakes the session on every outcome, green included, with a resolved report on anything else; pr-watch.js does the same for one PR (merged, closed, a red required check, a merge-queue ejection, ready for a person, or a timeout). Deterministic, no model in the loop. The statuses are listed in skills/ci-watch/SKILL.md.",
   "author": {
     "name": "Ismail Kattakath"
   },

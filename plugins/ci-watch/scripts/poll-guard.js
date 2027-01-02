@@ -21,7 +21,7 @@
 const fs = require("node:fs");
 
 const REASON =
-  "poll-guard: this waits on CI in the foreground, which holds the turn for the whole run. A push to the default branch is already watched by ci-watch; otherwise start ONE watch in the background (`node <ci-watch>/scripts/ci-watch.js --sha <sha>`, or this command with run_in_background: true) and carry on.";
+  "poll-guard: this waits on CI in the foreground, which holds the turn for the whole run. A push to the default branch is already watched by ci-watch; otherwise start ONE watch in the background (`node <ci-watch>/scripts/ci-watch.js --sha <sha>`; for a PR, `node <ci-watch>/scripts/pr-watch.js --pr <n>`, which also ends on a red required check; or this command with run_in_background: true) and carry on.";
 
 /**
  * The command with every heredoc body removed (`<<EOF`, `<<-'EOF'`, `<<"EOF"` through its line).

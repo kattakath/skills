@@ -26,6 +26,7 @@
     "plugins/brain-signals/scripts/ask-shape.js",
     "plugins/ci-watch/scripts/ci-watch.js",
     "plugins/ci-watch/scripts/poll-guard.js",
+    "plugins/ci-watch/scripts/pr-watch.js",
     "plugins/tool-habits/scripts/edit-habit.js",
     "plugins/opera-bookmarks/scripts/guard.js",
     "plugins/opera-bookmarks/scripts/shell-split.js",
