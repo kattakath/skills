@@ -69,21 +69,24 @@ jobs:
   quick:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10 # was 5; a Nix install and flake fetch now run here
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # shape, deps and version-bump live in kattakath/plugin-lib (flake.lock pins it), so the
+      # quick job needs Nix too. Same installer pin as the validate job's.
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Plugin version bumped
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 -I scripts/check-version-bump.py "origin/$BASE_REF"
+        run: nix run .#plugin-checks -- version-bump --root . "origin/$BASE_REF"
       - name: Runner specs pinned
         run: python3 -I scripts/check-pins.py
       - name: Plugin dependencies met in-tree
-        run: python3 -I scripts/check-deps.py
+        run: nix run .#plugin-checks -- deps --root .
       - name: Plugin shape (agent descriptions, requires-fleet, hook matchers)
-        run: python3 -I scripts/check-plugin-shape.py
+        run: nix run .#plugin-checks -- shape --root .
       - name: Index up to date
         run: python3 scripts/build-index.py --check
 
@@ -408,21 +411,15 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         env:
           BASE_REF: ${{ (github.event_name == 'push' && github.event.before) || github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
-        run: |
-          python3 -I scripts/check-version-bump.py --self-test
-          python3 -I scripts/check-version-bump.py "$BASE_REF"
+        # plugin-lib's script (its self-tests run in plugin-lib's own CI, their one home).
+        run: nix run .#plugin-checks -- version-bump --root . "$BASE_REF"
 
-      # An unpinned `npx -y foo` / `uvx foo` ships whatever the registry serves today to
-      # every user, with no PR here. Dependabot cannot see these specs (it reads manifests,
-      # not .mcp.json args or shell launchers), so this gate is the only pin keeper.
+      # Plugin dependencies met in-tree and Plugin shape run as flake checks (plugin-deps,
+      # plugin-shape: plugin-lib's lib.pluginChecks) in the flake-check job, which gate needs.
       # A dependency range (`{"name": "x", "version": "^2.1.0"}`) checks only at load time on
       # a client, where an unmet one leaves the dependent disabled. stable is fast-forwarded
       # to a whole green main commit, so a commit that meets every range in-tree cannot ship
       # a dependent ahead of its dependency on either channel.
-      - name: Plugin dependencies met in-tree
-        run: |
-          python3 -I scripts/check-deps.py --self-test
-          python3 -I scripts/check-deps.py
 
       # foundation-audit D4: cross-repo twins (the repo list is an input, never built in).
       - name: foundation-audit twins self-test
@@ -436,16 +433,9 @@ jobs:
           python3 -I plugins/history-scrub/tests/residue-rule.py --self-test
           python3 -I plugins/history-scrub/tests/residue-rule.py
 
-      # Rules `claude plugin validate` does not know (scripts/check-plugin-shape.py header):
-      # owned agent descriptions <= 150 B (each is loaded into every session's agent list),
-      # the `requires-fleet` keyword present exactly when a plugin needs a fleet-only CLI, and
-      # no exact-name tool matcher entry that names a bare MCP tool (it would never fire).
-      # --self-test is the mutation proof: each rule must fail on its bad shape.
-      - name: Plugin shape (agent descriptions, requires-fleet, hook matchers)
-        run: |
-          python3 -I scripts/check-plugin-shape.py --self-test
-          python3 -I scripts/check-plugin-shape.py
-
+      # An unpinned `npx -y foo` / `uvx foo` ships whatever the registry serves today to
+      # every user, with no PR here. Dependabot cannot see these specs (it reads manifests,
+      # not .mcp.json args or shell launchers), so this gate is the only pin keeper.
       - name: Runner specs pinned
         run: |
           python3 -I scripts/check-pins.py --self-test

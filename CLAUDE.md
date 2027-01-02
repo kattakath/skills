@@ -89,8 +89,13 @@ cli=$(cat .github/claude-cli-version)
 npx -y "@anthropic-ai/claude-code@$cli" plugin validate .
 for p in plugins/*/; do npx -y "@anthropic-ai/claude-code@$cli" plugin validate "$p"; done
 python3 scripts/build-index.py --check
+nix flake check                                   # plugin-shape, plugin-deps, plugin-lib-parity, …
+nix run .#plugin-checks -- version-bump --root . origin/main
 npm ci --ignore-scripts --omit=optional && npx --no-install tsc -p tsconfig.hooks.json
 ```
+
+The shape, deps and version-bump checks are `kattakath/plugin-lib`'s (their one home since
+#131; `flake.lock` pins the rev), never a copy here.
 
 The last line type-checks the safety-floor hook scripts (superhook, nix-flake-kit,
 brain-signals) against the hook types in `@anthropic-ai/claude-agent-sdk`, pinned in the root
@@ -146,7 +151,7 @@ cached copy **until the string changes**, so a push without a bump makes `claude
 report `already at the latest version` while serving stale files — silent and unbounded
 (measured 2026-09-30). The answer now is a gate rather than no version at all:
 
-- **`Plugin version bumped`** (`scripts/check-version-bump.py`, in `validate`) fails a PR that
+- **`Plugin version bumped`** (plugin-lib's `plugin-checks version-bump`, in `validate`) fails a PR that
   changes anything under `plugins/<name>/` unless that plugin's version rises. New plugins need
   only a valid `MAJOR.MINOR.PATCH`. It also fails if a marketplace entry grows a `version`:
   `plugin.json` wins over the entry at install time and the entry is ignored without warning.
@@ -156,7 +161,7 @@ report `already at the latest version` while serving stale files — silent and 
   (`{"name": "x", "version": "^1.2"}`) resolves against those tags, not `plugin.json`.
   A client checks it at load time; an unmet range leaves the dependent **disabled** (shown in
   `claude plugin list`), and `claude plugin validate` never resolves it. **`Plugin
-  dependencies met in-tree`** (`scripts/check-deps.py`) fails a commit whose own tree misses
+  dependencies met in-tree`** (plugin-lib's `plugin-deps` flake check) fails a commit whose own tree misses
   a range, so raise the dependency's version in the same commit as the dependent's range.
   `stable` moves as a whole green commit, so that is enough to keep the channels in step.
   A machine can still lag: its marketplace clone moves only on refresh (§ Shipping a change).

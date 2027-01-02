@@ -4,6 +4,8 @@
 #                           § Validating before you push)
 #   nix fmt               → treefmt (nixfmt) over this flake only — never plugins/**
 #   nix flake check       → treefmt + toolchain-complete + the generated-file drift checks
+#                           + plugin-lib's plugin-shape / plugin-deps + plugin-lib-parity
+#   nix run .#plugin-checks -- version-bump --root . <BASE_REF> → plugin-lib's bump gate
 #   nix run .#write-files → regenerate LICENSE, .envrc, .editorconfig, devcontainer.json,
 #                           .github/dependabot.yml
 #   nix run .#sync-plugin-lib → copy the files vendored from kattakath/plugin-lib (VENDORED
@@ -116,6 +118,10 @@
             ) VENDORED
           );
           pluginLib = inputs'.plugin-lib.packages.default;
+          pluginChecks = inputs.plugin-lib.lib.pluginChecks {
+            inherit pkgs;
+            root = ./.;
+          };
           vendoredSrc = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions (map (x: ./. + "/plugins/${x.p}/${x.f}") pairs);
@@ -128,6 +134,16 @@
           };
 
           treefmt.settings.global.excludes = [ "plugins/**" ];
+
+          # The marketplace checks `claude plugin validate` does not know live in plugin-lib (their
+          # one home since #131): shape (agent descriptions, requires-fleet, hook matchers) and
+          # deps (every dependency range met in this tree) run here as flake checks; version-bump
+          # needs git history, so CI runs it through packages.plugin-checks below.
+          checks.plugin-shape = pluginChecks.plugin-shape;
+          checks.plugin-deps = pluginChecks.plugin-deps;
+          # `nix run .#plugin-checks -- <shape|deps|version-bump> --root . [BASE_REF]`, at the rev
+          # flake.lock pins (the one pin; the weekly lock bump moves it).
+          packages.plugin-checks = inputs'.plugin-lib.packages.plugin-checks;
 
           # Every vendored copy equals plugin-lib's file at the locked rev; every drift is listed.
           checks.plugin-lib-parity = pkgs.runCommand "plugin-lib-parity" { } ''

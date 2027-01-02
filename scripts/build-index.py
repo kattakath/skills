@@ -8,7 +8,7 @@ Every route step must resolve, to a local entry or to a source in sources.json.
 It also owns the catalog copy of each plugin's own metadata. The fields in SHARED that an
 entry repeats from its plugin.json are DERIVED from that plugin.json: plugin.json ships
 inside the plugin's tree, every edit to it is forced through a version bump
-(check-version-bump.py), and the installed copy reads it. The entry's copy exists only so
+(plugin-lib's version-bump check), and the installed copy reads it. The entry's copy exists only so
 the marketplace can show a plugin before it is installed. Write mode re-syncs the copies;
 --check fails on any drift (13 of 43 descriptions had drifted by 2026-11-28, with only one
 plugin's own test watching).
@@ -176,7 +176,8 @@ def ships(name):
     if (d / "hooks" / "hooks.json").exists():
         out.append("hooks")
     # `requires-fleet`: a CLI or MCP binary only the operator's fleet installs; the keyword is
-    # enforced both ways by scripts/check-plugin-shape.py, so this column is a fact.
+    # enforced both ways by plugin-lib's shape check (flake check plugin-shape), so this column
+    # is a fact.
     if "requires-fleet" in json.loads((d / ".claude-plugin" / "plugin.json").read_text()).get("keywords", []):
         out.append("**needs a fleet CLI**")
     if not out:
